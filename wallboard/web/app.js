@@ -987,8 +987,11 @@ function renderActive() {
   renderChores();
 
 
-  // Meals today sits under the chores, where the middle column has room.
-  $('act-meals').innerHTML = todayCard(server?.meals, todayKey());
+  // Today's nutrition sits under the chores, where the middle column has room.
+  // Today's nutrition: only once someone has a target.
+  const track = todayCard(server?.meals, todayKey());
+  $('act-meals').hidden = !track;
+  $('act-meals').innerHTML = track;
 
   // Right column: leave-by, countdowns. Eva's bubble sits above
   // these in its own mount (#act-bubble), so a re-render never restarts her.

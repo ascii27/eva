@@ -13,7 +13,7 @@ Nozomi amber (Haven `warm`), Michael blue (Haven `cool`). Always shown with name
 | State | Trigger | Shows |
 |---|---|---|
 | Ambient | default; 60 s after last touch | Clock, weather now, one live countdown (leave-by), Eva's note, next 3 events, chore progress strip, one countdown, dimmed memory photo behind |
-| Active | any tap on ambient | Hourly weather, full day schedule, tappable chores per person, Eva, leave-by, meals today (under chores), countdowns |
+| Active | any tap on ambient | Hourly weather, full day schedule, tappable chores per person, Eva, leave-by, today's nutrition per person with a target (under chores), countdowns |
 | Night | 22:00–06:00 (or ambient light sensor if exposed) | Clock, tomorrow's first commitment, weather. Pure black, warm dim text, no photo. Tap → dimmed active view |
 
 ## Themes by time of day

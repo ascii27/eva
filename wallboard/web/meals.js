@@ -189,6 +189,31 @@ export function todayRows(mv, today) {
   });
 }
 
+/**
+ * Today's tracking for the active view, one row per person with a target (none: the
+ * card hides): eaten so far (photo logs) and planned, against the target's
+ * calories and protein grams. Bars are fractions of the target, capped at 1.
+ */
+export function trackRows(mv, today) {
+  const ZERO = { kcal: 0, protein: 0, fat: 0, carbs: 0 };
+  const ids = Object.keys(mv?.targets ?? {});
+  const who = [...ORDER.filter((p) => ids.includes(p)), ...ids.filter((p) => !ORDER.includes(p)).sort()];
+  return who.map((w) => {
+    const target = mv.targets[w];
+    const grams = target.grams ?? targetGrams(target);
+    const tot = mv?.totals?.[today]?.[w] ?? {};
+    const planned = tot.planned ?? ZERO;
+    const eaten = tot.eaten ?? null;
+    const frac = (n, of) => (of > 0 ? Math.min(1, n / of) : 0);
+    return {
+      who: w, target, grams, planned, eaten,
+      bar: { eaten: frac(eaten?.kcal ?? 0, target.kcal), planned: frac(planned.kcal, target.kcal) },
+      protein: { eaten: frac(eaten?.protein ?? 0, grams.protein), planned: frac(planned.protein, grams.protein) },
+      verdict: dayVerdict(planned, target),
+    };
+  });
+}
+
 /** "1,770" */
 export const kcal = (n) => Math.round(n).toLocaleString('en-US');
 

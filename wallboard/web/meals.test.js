@@ -149,8 +149,16 @@ test('details, form and today card render; grid meals open details', async () =>
   const pickDetail = mealsSheet({ ...base, pick: { day: '2026-11-30', slot: 'lunch', who: ['michael'], page: 0 }, detail: { id: 'salmon' } }, mv, '2026-11-30');
   assert.match(pickDetail, /Add it/);
   assert.match(mealsSheet({ ...base, form: { name: '<x>', slot: null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [{ name: 'a', grams: '1' }] } }, mv, '2026-11-30'), /value="&lt;x&gt;"/);
-  assert.match(todayCard(mv, '2026-11-30'), /Grilled salmon<span class="ml-who">Mi/);
-  assert.match(todayCard(mv, '2026-12-01'), /Nothing planned today/);
+  assert.equal(todayCard(mv, '2026-11-30'), ''); // no targets: no card
+  const withT = { ...mv, targets: { michael: { kcal: 2000, protein: 36, fat: 28, carbs: 36, grams: { protein: 180, fat: 62, carbs: 180 } } },
+    totals: { '2026-11-30': { michael: { planned: { kcal: 1500, protein: 120, fat: 40, carbs: 150 }, eaten: { kcal: 500, protein: 45, fat: 15, carbs: 50 } } } } };
+  const card = todayCard(withT, '2026-11-30');
+  assert.match(card, /Michael/);
+  assert.doesNotMatch(card, /Mariko/);
+  assert.match(card, /500<\/span><span class="muted"> \/ 2,000 kcal/);
+  assert.match(card, /45<\/span><span class="muted"> \/ 180 g/);
+  assert.match(card, /width:75%"><\/span><span class="ml-teat" style="width:25%/);
+  assert.match(todayCard(withT, '2026-12-01'), /Nothing logged yet · Planned 0 kcal/);
 });
 
 test('per person: take one eater off a shared meal, share with one more', async () => {

@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
 import {
   SLOTS, SLOT_ICON, SLOT_LABEL, dayHead, dayShort, dayVerdict, eatenAsPlanned, kcal, macroSplit, mealMeta, mealOf,
-  pickerPage, shownDays, slotItems, targetGrams, todayRows, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
+  pickerPage, shownDays, slotItems, targetGrams, trackRows, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
 } from './meals.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -353,13 +353,26 @@ export function formBody(f) {
 
 // ---- the active view's card ----------------------------------------------------
 
-/** "Meals today": one column per slot, under the chores. */
+/**
+ * "Today's nutrition", under the chores: per person with a target, what's been
+ * eaten (photo logs) and what's planned, against their day. Empty (the card
+ * hides) until someone has a target.
+ */
 export function todayCard(mv, today) {
-  const rows = todayRows(mv, today);
-  const cols = rows.length ? `<div class="ml-tcols">${SLOTS.map((slot) => {
-    const r = rows.find((x) => x.slot === slot);
-    return `<div class="ml-tcol${r ? '' : ' empty'}"><span class="ml-tk">${icon(SLOT_ICON[slot], 24, 1.9)}${SLOT_LABEL[slot]}</span>
-      ${r ? r.items.map((it) => `<span class="ml-tv">${esc(it.name)}${everyone(it.who) ? '' : `<span class="ml-who">${it.who.map((w) => esc(person(w).ini)).join(' ')}</span>`}</span>`).join('') : '<span class="ml-tv muted">–</span>'}</div>`;
-  }).join('')}</div>` : '<div class="ml-tempty">Nothing planned today · tap to plan the week</div>';
-  return `<div class="card-head"><span class="ico-muted">${icon('dinner', 32)}</span><span class="card-title">Meals today</span><span class="wk-all">Plan${icon('next', 22, 2)}</span></div>${cols}`;
+  const rows = trackRows(mv, today);
+  if (!rows.length) return '';
+  const bar = (b, label) => `<span class="ml-ttrack" aria-label="${esc(label)}"><span class="ml-tplan" style="width:${Math.round(b.planned * 100)}%"></span><span class="ml-teat" style="width:${Math.round(b.eaten * 100)}%"></span></span>`;
+  const cols = rows.map((r) => {
+    const ate = r.eaten;
+    return `<div class="ml-tcol">
+      <span class="ml-tp">${avatar(r.who, 36, 14)}<span>${esc(person(r.who).name)}</span></span>
+      <span class="ml-tline"><span class="ml-tn">${kcal(ate?.kcal ?? 0)}</span><span class="muted"> / ${kcal(r.target.kcal)} kcal</span></span>
+      ${bar(r.bar, 'Calories eaten and planned')}
+      <span class="ml-tline p"><span class="k">Protein</span><span class="ml-tn sm">${Math.round(ate?.protein ?? 0)}</span><span class="muted"> / ${r.grams.protein} g</span></span>
+      ${bar(r.protein, 'Protein eaten and planned')}
+      <span class="ml-tsub">${ate ? '' : 'Nothing logged yet · '}Planned ${kcal(r.planned.kcal)} kcal${r.verdict && r.planned.kcal ? ` · <b class="${r.verdict.tone}">${esc(r.verdict.word)}</b>` : ''}</span></div>`;
+  }).join('');
+  return `<div class="card-head"><span class="ico-muted">${icon('dinner', 32)}</span><span class="card-title">Today’s nutrition</span>
+    <span class="ml-tkey"><span class="ml-teat"></span>Eaten<span class="ml-tplan"></span>Planned</span><span class="wk-all">Plan${icon('next', 22, 2)}</span></div>
+    <div class="ml-tcols" style="grid-template-columns: repeat(${rows.length}, minmax(0, 1fr))">${cols}</div>`;
 }
