@@ -42,3 +42,21 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  # hermes-side scripts (standard library only), run on the hermes host.
+  hermes:
+    name: hermes scripts (unittest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: unittest in every hermes script directory
+        run: |
+          set -e
+          for d in hermes/poller hermes/skills/*/scripts; do
+            ls "$d"/test_*.py >/dev/null 2>&1 || continue
+            echo "== $d"
+            (cd "$d" && python -m unittest -v)
+          done
