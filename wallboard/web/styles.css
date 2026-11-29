@@ -640,3 +640,262 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .mc-blk { position: absolute; min-height: 0; padding: 2px 8px; border: 1px solid var(--surface-100); border-radius: 8px; overflow: hidden; font-size: 16px; line-height: 20px; font-weight: 600; }
 /* The Today card says it opens the month. */
 .act-schedule .wk-all { margin-left: auto; }
+
+/* ---- Meal planner (ASC-69) — drafted, awaiting approval ----------------------
+   No design file yet: built from the month sheet's and the Tokyo sheets' tokens
+   (CLAUDE.md "Meal planner"). "Meals today" card in the active view's right
+   column → a sheet with the week grid, a picker per slot, and targets. */
+/* "Today", under the chores: small, so Chores keeps its height (2026-11-29, after the Echo). */
+.act-meals { flex: none; padding: 14px 18px 14px 22px; display: flex; align-items: center; gap: 16px; transition: transform .12s ease; }
+.act-meals:active { transform: scale(.99); }
+.act-meals[hidden] { display: none; }
+.ml-ticon { flex: none; display: flex; color: var(--ink-muted); }
+.ml-tgo { flex: none; display: flex; color: var(--ink-muted); }
+.ml-tcols { flex: 1; min-width: 0; display: grid; gap: 12px; }
+.ml-tcol { min-width: 0; padding: 10px 16px 12px; border-radius: 16px; background: var(--surface-200); display: flex; flex-direction: column; gap: 4px; }
+.ml-tp { display: flex; align-items: center; gap: 10px; font-size: 19px; line-height: 24px; font-weight: 700; min-width: 0; }
+.ml-tv { margin-left: auto; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-tv.good { color: var(--accent); }
+.ml-tv.warn { color: var(--warm); }
+.ml-tline { display: flex; align-items: center; gap: 6px; font-size: 15px; line-height: 22px; white-space: nowrap; }
+.ml-tnum { font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.ml-tnum.p { color: var(--accent); }
+.ml-ttrack { flex: 1; min-width: 40px; margin-left: 6px; position: relative; height: 8px; border-radius: 4px; background: var(--surface-100); overflow: hidden; }
+.ml-tfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--ink-muted); }
+.ml-tfill.p { background: var(--accent); }
+
+.ml-range { margin-left: 18px; font-family: var(--font-sans); font-size: 24px; font-weight: 600; letter-spacing: 0; color: var(--ink-muted); }
+.ml-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.ml-bar { flex: none; min-height: 72px; display: flex; align-items: center; gap: 16px; }
+.ml-bar .pill-btn[disabled] { opacity: .4; }
+.ml-suggest { padding: 0 0 0 20px; border-radius: 999px; background: var(--accent-soft); }
+.ml-eva { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--surface-100); color: var(--accent); }
+.ml-bt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ml-bh { font-size: 22px; line-height: 28px; font-weight: 600; }
+.ml-bs { font-size: 18px; line-height: 24px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-go { background: var(--accent); color: var(--on-accent); }
+
+.ml-dh { display: flex; align-items: center; gap: 8px; padding: 0 6px; border-radius: 14px; border: 2px solid transparent; background: none; }
+.ml-dh .mc-wd { padding-left: 0; }
+.ml-dh.today .mc-n { background: var(--accent); color: var(--on-accent); }
+.ml-dh.on { border-color: var(--accent); }
+.ml-slot { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; color: var(--ink-muted); }
+.ml-slot .ico { display: flex; }
+.ml-cn { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ml-who { flex-basis: 100%; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+
+/* The tapped day, per person: planned vs target, then what was eaten. */
+.ml-pk { font-family: var(--font-display); font-size: 26px; line-height: 30px; font-variant-numeric: tabular-nums; }
+.ml-pk .muted { font-size: 20px; }
+.ml-track { position: relative; height: 12px; border-radius: 6px; background: var(--surface-200); }
+.ml-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--ink-muted); }
+.ml-fill.good { background: var(--accent); }
+.ml-fill.warn { background: var(--warm); }
+/* The target sits at 80% of the track, so "over" has room to show. */
+.ml-goal { position: absolute; left: 80%; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.ml-verdict { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--ink-muted); }
+.ml-verdict.good { color: var(--accent); }
+.ml-verdict.warn { color: var(--warm); }
+
+/* Picker: who's eating, what's planned, then the library, 4 × 3 a page. */
+.ml-pick { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; }
+.ml-whorow { flex: none; display: flex; align-items: center; gap: 14px; }
+.ml-whorow .eyebrow { margin-right: 8px; }
+.ml-wb { height: 64px; padding: 0 22px 0 10px; border-radius: 999px; display: flex; align-items: center; gap: 10px; background: var(--surface-200); border: 2px solid var(--line); font-size: 22px; font-weight: 600; opacity: .55; transition: transform .12s ease; }
+.ml-wb:active { transform: scale(.96); }
+.ml-wb.on { opacity: 1; border-color: var(--accent); background: var(--accent-soft); }
+.ml-current { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ml-current .eyebrow { margin-right: 8px; }
+.ml-cur { height: 56px; padding: 0 6px 0 20px; border-radius: 999px; background: var(--surface-200); display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; }
+.ml-x { width: 48px; height: 48px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--surface-300); color: var(--ink-muted); transition: transform .12s ease; }
+.ml-x:active { transform: scale(.94); }
+.ml-libh { flex: none; display: flex; align-items: center; gap: 6px; }
+.ml-tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ml-tile { position: relative; min-width: 0; min-height: 0; border-radius: 20px; background: var(--surface-200); border: 1px solid var(--line); overflow: hidden; }
+.ml-tile.std { border: 2px solid var(--warm); }
+.ml-tb { width: 100%; height: 100%; padding: 16px 72px 14px 20px; text-align: left; display: flex; flex-direction: column; gap: 6px; background: none; transition: transform .12s ease; }
+.ml-tb:active { transform: scale(.97); }
+.ml-tn { font-size: 22px; line-height: 28px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ml-tm { font-size: 18px; line-height: 24px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-src { display: flex; align-items: center; gap: 6px; font-size: 16px; color: var(--ink-faint); }
+.ml-star { position: absolute; top: 8px; right: 8px; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--ink-faint); }
+.ml-star.on { color: var(--warm); }
+.ml-star.on svg { fill: currentColor; }
+.ml-none { flex: none; display: flex; align-items: center; gap: 18px; padding: 24px; border-radius: 20px; background: var(--surface-200); font-size: 22px; line-height: 30px; color: var(--ink-muted); }
+.ml-none b { color: var(--ink); }
+
+/* Targets: one row per person, −/+ steppers, percent of calories. */
+.ml-targets { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.ml-trow { display: flex; align-items: center; gap: 28px; padding: 16px 24px; border-radius: 24px; background: var(--surface-200); }
+.ml-trow.none { opacity: .85; }
+.ml-tname { width: 140px; font-size: 26px; font-weight: 600; }
+.ml-step { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ml-sk { font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
+.ml-sc { display: flex; align-items: center; gap: 10px; }
+.ml-sb { width: 64px; height: 64px; font-size: 34px; font-weight: 600; background: var(--surface-100); color: var(--ink); }
+.ml-sv { min-width: 116px; display: flex; align-items: baseline; justify-content: center; gap: 4px; }
+.ml-sv .n { font-family: var(--font-display); font-size: 40px; line-height: 48px; font-variant-numeric: tabular-nums; }
+.ml-sv .u { font-size: 18px; color: var(--ink-muted); }
+.ml-ss { font-size: 18px; line-height: 22px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.ml-tclear { margin-left: auto; }
+.ml-tnote { margin: 4px 0 0; font-size: 20px; line-height: 28px; color: var(--ink-muted); }
+
+/* Grid chips are buttons of their own (details); the cell around them opens the picker. */
+.ml-link { padding: 0; background: none; text-align: left; font: inherit; color: inherit; }
+.ml-new { margin-left: auto; }
+.ml-info { position: absolute; right: 8px; bottom: 8px; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--ink-muted); }
+.ml-star.big { position: static; width: 72px; height: 72px; }
+
+/* Details: nutrition and ingredients left, what to do with it right. */
+.ml-dtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ml-detail { gap: 32px; }
+.ml-dmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 24px; overflow: hidden; }
+.ml-dk { display: flex; align-items: baseline; gap: 12px; }
+.ml-dk .n { font-family: var(--font-display); font-size: 88px; line-height: 92px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ml-dk .u { font-size: 24px; color: var(--ink-muted); }
+.ml-dmacs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.ml-dmac { padding: 16px 20px; border-radius: 20px; background: var(--surface-200); display: flex; flex-direction: column; gap: 8px; }
+.ml-dmac .k { font-size: 18px; line-height: 22px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
+.ml-dmac .g { font-family: var(--font-display); font-size: 44px; line-height: 48px; font-variant-numeric: tabular-nums; }
+.ml-dmac.p { background: var(--accent-soft); }
+.ml-dmac .pc { font-size: 18px; line-height: 22px; color: var(--ink-muted); }
+.ml-dmac .ml-track { background: var(--surface-100); }
+.ml-est { display: flex; align-items: center; gap: 16px; padding: 24px; border-radius: 20px; background: var(--accent-soft); font-size: 24px; line-height: 32px; font-weight: 600; }
+.ml-ings { display: flex; flex-direction: column; gap: 6px; }
+.ml-ing { display: flex; justify-content: space-between; gap: 16px; max-width: 560px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 28px; }
+.ml-facts { margin-top: auto; display: flex; flex-wrap: wrap; gap: 10px 28px; font-size: 20px; line-height: 26px; color: var(--ink-muted); }
+.ml-facts > span { display: flex; align-items: center; gap: 8px; }
+.ml-note { flex-basis: 100%; color: var(--ink); }
+.ml-dside { gap: 12px; }
+.ml-ctx { font-family: var(--font-display); font-size: 32px; line-height: 40px; font-weight: 600; }
+.ml-ctxwho { display: flex; gap: 6px; }
+.ml-dact { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.ml-manage { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--line); }
+.ml-dact .pill-btn { height: 64px; padding: 0 24px; }
+
+/* Add / edit: the only typing on the wall (Silk's on-screen keyboard). Fields sit high, the keyboard covers the bottom. */
+.ml-form { gap: 32px; }
+.ml-fcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+.ml-fl { display: flex; flex-direction: column; gap: 10px; }
+.ml-in { height: 64px; padding: 0 20px; border-radius: 16px; border: 2px solid var(--line); background: var(--surface-200); color: var(--ink); font: inherit; font-size: 26px; font-weight: 600; min-width: 0; }
+.ml-in:focus { outline: none; border-color: var(--accent); background: var(--surface-100); }
+.ml-in.name { height: 76px; font-size: 32px; }
+.ml-nfs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.ml-nf { display: flex; flex-direction: column; gap: 6px; }
+.ml-nf .k { font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
+.ml-nin { position: relative; display: flex; }
+.ml-nin .ml-in { width: 100%; padding-right: 60px; font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+.ml-nin .u { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); font-size: 18px; color: var(--ink-muted); pointer-events: none; }
+.ml-hint { display: flex; align-items: center; gap: 10px; font-size: 20px; line-height: 26px; color: var(--ink-muted); }
+.ml-fside { gap: 12px; }
+.ml-irow { display: grid; grid-template-columns: minmax(0, 1fr) 130px 48px; gap: 10px; align-items: center; }
+.ml-irow .ml-in { height: 56px; font-size: 22px; }
+.ml-addi { align-self: flex-start; height: 60px; }
+.ml-save[disabled] { opacity: .55; }
+.ml-nin.guess .ml-in { color: var(--ink-muted); font-style: italic; }
+
+/* One day at a time, a column per person (2026-11-29, after the Echo: a week of names didn't fit). */
+.ml-strip { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.ml-strip .ml-dh { height: 64px; justify-content: center; gap: 10px; background: var(--surface-200); position: relative; }
+.ml-strip .ml-dh.on { background: var(--accent-soft); }
+.ml-strip .ml-dh.past { opacity: .6; }
+.ml-strip .mc-wd { font-size: 18px; }
+.ml-dot { position: absolute; bottom: 6px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; }
+.ml-dot.on { background: var(--accent); }
+.ml-phn { font-size: 22px; line-height: 26px; font-weight: 700; }
+.ml-pm { display: flex; gap: 12px; font-size: 18px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ml-pm .p { color: var(--accent); }
+.ml-pm .muted { font-weight: 400; }
+.ml-cm { font-size: 15px; line-height: 20px; font-weight: 500; color: var(--ink-muted); }
+.ml-shared { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--accent); }
+.ml-sh-h { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.ml-dwho { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ml-wb.sm { height: 52px; padding: 0 14px 0 8px; font-size: 18px; }
+.ml-pm > span { white-space: nowrap; }
+.ml-hact { margin-left: auto; display: flex; gap: 12px; }
+.ml-hact .pill-btn[disabled] { opacity: .4; }
+.ml-hact + .mc-nav { margin-left: 12px; }
+.ml-hnote { margin-left: auto; font-size: 20px; color: var(--ink-muted); }
+.ml-title-sm .ml-range { display: none; }
+.ml-pm { gap: 10px; font-size: 17px; }
+/* Pictures (cached by the board), portion, recipe site. */
+.ml-dtop { display: flex; gap: 28px; align-items: flex-start; }
+.ml-dpic { flex: none; width: 360px; height: 270px; object-fit: cover; border-radius: 20px; background: var(--surface-200); }
+.ml-dnum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.ml-dtop .ml-dmacs { gap: 12px; }
+.ml-dtop .ml-dmac { padding: 12px 14px; }
+.ml-dtop .ml-dmac .g { font-size: 36px; line-height: 40px; }
+.ml-portion { display: flex; flex-direction: column; gap: 4px; font-size: 24px; line-height: 30px; font-weight: 600; }
+.ml-tb.pic { padding-left: 132px; }
+.ml-tpic { position: absolute; left: 0; top: 0; bottom: 0; width: 116px; height: 100%; object-fit: cover; }
+
+/* One person at a time (2026-11-29, after the Echo: four columns didn't fit their meals).
+   A rail of people on the left; the chosen one's day on the right, a full-width row per slot. */
+.ml-pday { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.ml-rail { flex: none; width: 270px; display: flex; flex-direction: column; gap: 10px; }
+.ml-ptab { flex: none; min-height: 96px; padding: 12px 16px; border-radius: 20px; background: var(--surface-200); border: 2px solid transparent; display: flex; align-items: center; gap: 14px; text-align: left; transition: transform .12s ease; }
+.ml-ptab:active { transform: scale(.97); }
+.ml-ptab.on { background: var(--accent-soft); border-color: var(--accent); }
+.ml-ptb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ml-ptab .ml-pk { font-size: 20px; line-height: 24px; }
+.ml-ptab .ml-pk .muted { font-size: 16px; }
+.ml-track.sm { height: 8px; }
+.ml-pcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.ml-psum { flex: none; min-height: 56px; display: flex; align-items: center; gap: 18px; padding: 0 8px; white-space: nowrap; }
+.ml-psum .ml-track { width: 200px; flex: none; }
+.ml-pg { font-family: var(--font-display); font-size: 24px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ml-pg .muted { font-family: var(--font-sans); font-size: 18px; color: var(--ink-muted); }
+.ml-psum .ml-verdict { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 20px; }
+.ml-psum .ml-pk { font-size: 28px; line-height: 32px; }
+.ml-rows { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ml-row { min-height: 0; display: flex; align-items: stretch; gap: 12px; padding: 10px; border-radius: 20px; background: var(--surface-200); }
+.ml-row.past { opacity: .6; }
+.ml-row.preview { background: none; border: 2px dashed var(--accent); }
+.ml-row .ml-slot { flex: none; width: 150px; padding-left: 8px; }
+.ml-ritems { flex: 1; min-width: 0; display: flex; gap: 12px; }
+.ml-card { flex: 0 1 360px; min-width: 0; position: relative; overflow: hidden; padding: 10px 16px; border-radius: 14px; background: var(--surface-100); text-align: left; display: flex; transition: transform .12s ease; }
+.ml-card:active { transform: scale(.97); }
+.ml-card.sh { box-shadow: inset 4px 0 0 var(--accent); }
+.ml-card.pic { padding-left: 128px; }
+.ml-cpic { position: absolute; left: 0; top: 0; bottom: 0; width: 112px; height: 100%; object-fit: cover; }
+.ml-cb { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.ml-card .ml-cn { flex: none; font-size: 21px; line-height: 26px; font-weight: 600; }
+.ml-card .ml-cm { font-size: 16px; line-height: 20px; }
+.ml-card .ml-shared { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-add { flex: none; width: 88px; border-radius: 14px; border: 2px dashed var(--line); background: none; color: var(--ink-muted); display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 600; transition: transform .12s ease; }
+.ml-add.wide { flex: 1; justify-content: flex-start; padding-left: 24px; }
+.ml-add:active { transform: scale(.97); }
+.ml-rnone { align-self: center; font-size: 18px; color: var(--ink-faint); }
+
+/* The foot of the rail: targets, set rarely, so small (2026-11-29). */
+.ml-tlink { margin-top: auto; align-self: flex-start; height: 52px; padding: 0 18px 0 14px; border-radius: 999px; background: none; display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; color: var(--ink-muted); }
+.ml-tlink:active { background: var(--surface-200); }
+/* Quick add beside "+": a one-off, not a meal to keep. */
+.ml-qadd { width: auto; padding: 0 18px; font-size: 18px; }
+.ml-add.wide + .ml-qadd { flex: none; }
+.ml-one { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--ink-muted); }
+.ml-nfs.two { grid-template-columns: repeat(2, minmax(0, 220px)); }
+.ml-quick .ml-fside { width: 520px; }
+
+/* Week view, one person: a column per day, a row per slot, the day's calories at the foot. */
+.ml-week { flex: 1; min-height: 0; display: grid; grid-template-rows: 56px repeat(4, minmax(0, 1fr)) 36px; gap: 8px; }
+.ml-wh { display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; background: var(--surface-200); border: 2px solid transparent; }
+.ml-wh .mc-wd { padding-left: 0; }
+.ml-wh.today { border-color: var(--accent); }
+.ml-wh.today .mc-n { background: var(--accent); color: var(--on-accent); }
+.ml-wh.past { opacity: .6; }
+.ml-wcell { min-width: 0; min-height: 0; overflow: hidden; padding: 6px; border-radius: 14px; background: var(--surface-200); display: flex; flex-direction: column; gap: 6px; transition: transform .12s ease; }
+.ml-wcell:active { transform: scale(.97); }
+.ml-wcell.empty { align-items: center; justify-content: center; color: var(--ink-faint); }
+.ml-wcell.past { opacity: .6; }
+.ml-wcell.preview { background: none; border: 2px dashed var(--accent); }
+.ml-wchip { flex: none; min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface-100); text-align: left; display: flex; flex-direction: column; gap: 1px; }
+.ml-wchip.sh { box-shadow: inset 3px 0 0 var(--accent); }
+.ml-wchip .ml-cn { flex: none; font-size: 17px; line-height: 21px; font-weight: 600; -webkit-line-clamp: 2; }
+.ml-wchip .ml-cm { font-size: 14px; line-height: 18px; }
+.ml-wfl { display: flex; align-items: center; padding-left: 8px; font-size: 16px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
+.ml-wfoot { display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.ml-wfoot .muted { font-family: var(--font-sans); font-size: 14px; margin-left: 4px; }
+.ml-wfoot.good { color: var(--accent); }
+.ml-wfoot.warn { color: var(--warm); }
+.ml-wnote { margin-left: auto; font-size: 18px; color: var(--ink-muted); }

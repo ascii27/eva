@@ -19,6 +19,7 @@
 
 import { firstOnOrAfter, nextAfter, parseSchedule, tokyoDay, type Schedule } from './schedule.ts';
 import { weekReview, type WeekReview } from './week.ts';
+import { emptyMeals, mealsView, pruneMeals, reviveMeals, type MealsState, type MealsView } from './meals.ts';
 import { planList, prune, requestAdd, requestRemove, resolve, revivePlans, type EventSnapshot, type Plan, type Plans, type Report } from './plans.ts';
 
 export interface ChoreDef {
@@ -75,6 +76,8 @@ export interface BoardState {
   panels: Record<string, Panel>;
   /** Tokyo events the family asked Eva to add to or take off the calendar (plans.ts). */
   plans: Plans;
+  /** The family's weekly meal planner (meals.ts, ASC-69). */
+  meals: MealsState;
 }
 
 export type Action =
@@ -88,13 +91,16 @@ export type Action =
   | { type: 'plan.add'; event: EventSnapshot; day: string; at: number }
   | { type: 'plan.remove'; id: string; at: number }
   | { type: 'plan.resolve'; id: string; report: Report; at: number }
-  | { type: 'plans.prune'; at: number };
+  | { type: 'plans.prune'; at: number }
+  /** A meals change, already computed by meals.ts (the caller turns its errors into 400s). */
+  | { type: 'meals.set'; meals: MealsState }
+  | { type: 'meals.prune'; at: number };
 
 /** Log `who` for a chore that belongs to nobody in particular. */
 const ANYONE = 'anyone';
 
 export function emptyState(logId: string): BoardState {
-  return { version: 0, logId, seq: 0, chores: [], log: [], panels: {}, plans: {} };
+  return { version: 0, logId, seq: 0, chores: [], log: [], panels: {}, plans: {}, meals: emptyMeals() };
 }
 
 type NewEvent = LogEvent extends infer E ? (E extends LogEvent ? Omit<E, 'seq'> : never) : never;
@@ -256,6 +262,12 @@ export function apply(s: BoardState, a: Action): BoardState | null {
       const plans = prune(s.plans, tokyoDay(a.at));
       return plans ? { ...s, version: s.version + 1, plans } : null;
     }
+    case 'meals.set':
+      return a.meals === s.meals ? null : { ...s, version: s.version + 1, meals: a.meals };
+    case 'meals.prune': {
+      const meals = pruneMeals(s.meals, tokyoDay(a.at));
+      return meals ? { ...s, version: s.version + 1, meals } : null;
+    }
   }
 }
 
@@ -304,12 +316,13 @@ export interface ViewChore {
 
 /**
  * What the board shows at `at`: today's chores (due or done today), balances,
- * panels, plans, and the week so far (week.ts; the board shows it on Sundays).
+ * panels, plans, the week so far (week.ts; the board shows it on Sundays) and
+ * the meal planner (meals.ts).
  */
 export function view(
   s: BoardState,
   at: number,
-): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview } {
+): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview; meals: MealsView } {
   const today = tokyoDay(at);
   const chores = s.chores.flatMap((c): ViewChore[] => {
     const done = c.doneOn === today;
@@ -318,7 +331,7 @@ export function view(
   });
   // Days that have passed are pruned at midnight; this hides them in the minute before that runs.
   const plans = planList(s.plans).filter((p) => p.day >= today);
-  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at) };
+  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today) };
 }
 
 /** Events with seq > after, oldest first, plus what hermes needs to spot a reset board. */
@@ -407,5 +420,6 @@ export function reviveState(raw: unknown, newLogId: string): BoardState {
     log,
     panels: s.panels as Record<string, Panel>,
     plans: revivePlans(s.plans),
+    meals: reviveMeals(s.meals),
   };
 }
