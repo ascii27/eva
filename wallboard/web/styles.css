@@ -847,3 +847,13 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-pm { gap: 10px; font-size: 17px; }
 .ml-cell:not(.empty) { position: relative; padding-right: 44px; }
 .ml-cell:not(.empty) .ml-plus { position: absolute; right: 10px; top: 50%; margin: -10px 0 0; color: var(--ink-muted); }
+/* Pictures (cached by the board), portion, recipe site. */
+.ml-dtop { display: flex; gap: 28px; align-items: flex-start; }
+.ml-dpic { flex: none; width: 360px; height: 270px; object-fit: cover; border-radius: 20px; background: var(--surface-200); }
+.ml-dnum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.ml-dtop .ml-dmacs { gap: 12px; }
+.ml-dtop .ml-dmac { padding: 12px 14px; }
+.ml-dtop .ml-dmac .g { font-size: 36px; line-height: 40px; }
+.ml-portion { display: flex; flex-direction: column; gap: 4px; font-size: 24px; line-height: 30px; font-weight: 600; }
+.ml-tb.pic { padding-left: 132px; }
+.ml-tpic { position: absolute; left: 0; top: 0; bottom: 0; width: 116px; height: 100%; object-fit: cover; }

@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { activityAfter, apply, balances, boardPayConflict, emptyState, isYen, parseChores, planCheck, reviveState, view, MAX_YEN, PANEL_NAME, type Action, type BoardState } from './state.ts';
 import { parseReport, planList, type EventSnapshot } from './plans.ts';
 import { tokyoDay } from './schedule.ts';
@@ -21,7 +21,7 @@ import { ChoreReactor, sendToHermes } from './react.ts';
 import {
   approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, restoreMeal, copyWeek, dismissSuggestion, logActual, mealsView, parseActual, parseItems, parseMeal,
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
-  upsertMeal, weekPlan, type DayPlan, type MealsState, type Slot,
+  upsertMeal, weekPlan, imagesWanted, setImageFile, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
 import sharp from 'sharp';
 
@@ -201,8 +201,39 @@ function validPayment(b: { who?: unknown; amount?: unknown; note?: unknown; id?:
 /** Answer a meals change: 400 for a refused one, else store it (null changes nothing). */
 function mealsResult(res: ServerResponse, r: MealsState | null | string, extra: Record<string, unknown> = {}): void {
   if (typeof r === 'string') return json(res, 400, { error: r });
-  if (r) dispatch({ type: 'meals.set', meals: r });
+  if (r) { dispatch({ type: 'meals.set', meals: r }); void cacheMealImages(); }
   json(res, 200, { ok: true, changed: !!r, ...extra });
+}
+
+// ---- meal pictures (server/meals.ts imagesWanted) ------------------------------
+//
+// Each picture hermes names is fetched once, shrunk to a board-sized JPEG and
+// kept next to the state file; the board shows only its own copy. A URL that
+// fails is not retried until the server restarts (hermes can give another).
+
+const MEAL_IMAGES = join(dirname(DATA), 'meal-images');
+const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+const imageTried = new Set<string>();
+
+async function cacheMealImages(): Promise<void> {
+  for (const url of imagesWanted(state.meals)) {
+    if (imageTried.has(url)) continue;
+    imageTried.add(url);
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { accept: 'image/*', 'user-agent': 'Mozilla/5.0 (kitchen board)' } });
+      if (!r.ok || !/^image\//.test(r.headers.get('content-type') ?? '')) throw new Error(`HTTP ${r.status} ${r.headers.get('content-type')}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > IMAGE_MAX_BYTES) throw new Error(`too big (${buf.length} bytes)`);
+      const out = await sharp(buf).rotate().resize(800, 600, { fit: 'cover' }).jpeg({ quality: 78 }).toBuffer();
+      const file = `${createHash('sha1').update(url).digest('hex').slice(0, 16)}.jpg`;
+      await mkdir(MEAL_IMAGES, { recursive: true });
+      await writeFile(join(MEAL_IMAGES, file), out);
+      const next = setImageFile(state.meals, url, file);
+      if (next && typeof next !== 'string') dispatch({ type: 'meals.set', meals: next });
+    } catch (e) {
+      console.warn(`[meals] picture ${url}: ${(e as Error).message}`);
+    }
+  }
 }
 
 /**
@@ -557,6 +588,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' });
   if (method !== 'GET') return json(res, 405, { error: 'method not allowed' });
+  const pic = pathname.match(/^\/meal-images\/([a-f0-9]{16}\.jpg)$/);
+  if (pic) {
+    try {
+      const buf = await readFile(join(MEAL_IMAGES, pic[1]));
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' });
+      return void res.end(buf);
+    } catch { return json(res, 404, { error: 'not found' }); }
+  }
   return serveStatic(res, pathname);
 }
 
@@ -573,6 +612,7 @@ server.listen(PORT, () => {
   if (!BOARD_TOKEN) console.warn('[wallboard] BOARD_TOKEN unset — board is open (dev only)');
   if (!HERMES_TOKEN) console.warn('[wallboard] HERMES_TOKEN unset — push API is open (dev only)');
   console.log(`[wallboard] chore reactions ${reactor ? 'on' : 'off'}`);
+  void cacheMealImages();
 });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

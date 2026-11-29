@@ -38,6 +38,33 @@ python3 eva_meals.py log --who michael --name 'Tonkotsu ramen' --kcal 900 --prot
 Put JSON in single quotes. Meal ids are short slugs (`saba-miso`,
 `natto-rice`): letters, digits, `-` and `_`.
 
+## Every meal is a recipe
+
+The family cooks from the board, so **every meal in the library has**:
+
+- `ingredients`: everything in **one serving**, each with `grams`;
+- `portion`: the recommended serving in words, `"1 bowl (about 350 g)"`;
+- `image`: an https picture of the dish (the board downloads and keeps its own copy);
+- `recipeUrl`: the recipe page it comes from, when there is one.
+
+**Find dishes on real recipe and healthy-eating sites, not from memory.** Use
+web search and pick recipes that are simple (weeknight-easy, few steps) and
+use ingredients from an ordinary Japanese supermarket (Ozeki, Sagaya):
+Kurashiru (kurashiru.com), Delish Kitchen, Shirogohan.com, Just One Cookbook,
+Ajinomoto Park, Kikkoman, Orange Page, or a dietitian's or health ministry
+page. The picture is the recipe page's own photo (its `og:image`); never make
+one up, and leave `image` out rather than guess a URL. Take the ingredient
+list from the recipe, scaled to one serving, and work the nutrition out from
+it (`build`, using per-100 g values from the 日本食品標準成分表 or the recipe's
+own nutrition panel when it has one).
+
+**Fill in what's missing.** School lunch is the exception: no recipe or
+picture, just a typical portion and ingredients. `read` marks library meals that lack any of these
+(`MISSING: ingredients, portion, picture`). Whenever you see one, look it up and
+save it with `meal <id>`, keeping its name and nutrition unless the recipe
+shows they were wrong. Ingredients you had to estimate the weight of get
+`"guessed": true`.
+
 ## Numbers
 
 - **Nutrition is per serving**, in grams for protein, fat and carbohydrate.
@@ -67,16 +94,26 @@ suggest meals for the week of …"* (or someone asks you directly).
    - Weekday lunch: the girls have **school lunch** (use the library's school
      lunch meal if there is one); Michael and Nozomi may differ. Use `who`.
    - Leave a slot empty rather than invent something nobody will make.
+   - **Plan per person.** People eat differently (targets, tastes, school
+     lunch), so each item names its eaters in `who`. When several eat the same
+     dish, make it one item with all of them in `who` (the board shows it as
+     shared); when one person's meal differs, give them their own item.
 3. Write the week to a file and `suggest --file`. New meals go in `meals` with
-   an `id`, `name` and per-serving `nutrition` (and `ingredients` when you know
-   them); they only join the library if the family taps **Use it**. Existing
+   an `id`, `name`, per-serving `nutrition`, `ingredients` and `portion` (both
+   **required**: the board refuses a new meal without them), plus `image` and
+   `recipeUrl` from the recipe page; they only join the library if the family taps **Use it**. Existing
    meals are referenced by id. `note` is one short line for the board ("Fish
    twice, tofu Tuesday, protein-first").
 
    ```json
    {"week": "2026-11-30", "note": "Fish twice, protein-first",
     "meals": [{"id": "saba-miso", "name": "Saba miso-ni", "slot": "dinner",
-               "nutrition": {"kcal": 540, "protein": 36, "fat": 28, "carbs": 30}}],
+               "nutrition": {"kcal": 540, "protein": 36, "fat": 28, "carbs": 30},
+               "ingredients": [{"name": "Saba fillet", "grams": 120}, {"name": "Miso", "grams": 15},
+                               {"name": "Ginger", "grams": 5}, {"name": "Mirin", "grams": 10}],
+               "portion": "1 fillet with sauce (about 160 g)",
+               "recipeUrl": "https://www.kurashiru.com/recipes/…",
+               "image": "https://video.kurashiru.com/production/…/image.jpg"}],
     "days": {"2026-11-30": {"breakfast": [{"mealId": "natto-rice", "who": ["mariko","sarina","nozomi","michael"]}],
                             "dinner": [{"mealId": "saba-miso", "who": ["mariko","sarina","nozomi","michael"]}]}}}
    ```
@@ -86,8 +123,9 @@ suggest meals for the week of …"* (or someone asks you directly).
 
 ## Adding a meal
 
-- **By name** ("add oyakodon to the planner"): estimate a normal home portion's
-  nutrition and `meal` it. Say it's an estimate.
+- **By name** ("add oyakodon to the planner"): find a simple recipe for it
+  (see *Every meal is a recipe*), and `meal` it with ingredients, portion,
+  picture and nutrition. Say the numbers are an estimate.
 - **From ingredients and weights** ("chicken breast 150 g, cabbage 100 g,
   sesame dressing 15 g"): look up per-100 g values, `build` to sum them, then
   `meal` with the printed `nutrition` and `ingredients`.

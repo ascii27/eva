@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  boardMeal, boardMealId, estimateMessage, needsEstimate, parseBoardMeal, restoreMeal,
+  boardMeal, boardMealId, estimateMessage, needsEstimate, imagesWanted, missingDetails, setImageFile, parseBoardMeal, restoreMeal,
   approveSuggestion, archiveMeal, cancelRequest, copyWeek, eatenFor, emptyMeals, logActual, macroSplit, matchPlan, mealsView,
   mondayOf, parseActual, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
   reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
@@ -139,7 +139,9 @@ test('a suggested week: new meals ride along, join the library only when approve
   assert.ok(requestSuggestion(m, MON, 100 + REASK_MS));                    // later, it asks again
   const body = {
     week: MON, note: 'Protein-first week, fish twice',
-    meals: [{ id: 'tofu-steak', name: 'Tofu steak', nutrition: { kcal: 420, protein: 30, fat: 20, carbs: 25 } },
+    meals: [{ id: 'tofu-steak', name: 'Tofu steak', nutrition: { kcal: 420, protein: 30, fat: 20, carbs: 25 },
+      ingredients: [{ name: 'Momen tofu', grams: 200 }, { name: 'Soy sauce', grams: 10 }], portion: '1 steak (about 220 g)',
+      recipeUrl: 'https://www.example.jp/recipes/tofu-steak', image: 'https://www.example.jp/img/tofu.jpg' },
       { id: 'salmon', name: 'Renamed salmon', nutrition: { kcal: 1, protein: 1, fat: 1, carbs: 1 } }],
     days: { '2026-12-01': { dinner: [{ mealId: 'tofu-steak', who: ALL }], breakfast: [{ mealId: 'natto-rice', who: ALL }] } },
   };
@@ -295,4 +297,27 @@ test('an ingredient with no weight: Eva guesses it, the guess is marked, a typed
   assert.deepEqual(m.library['curry-1'].ingredients[0], { name: 'Rice', grams: 180 });
   assert.equal(m.library['curry-1'].estimating, false);
   assert.match(String(parseBoardMeal({ name: 'X', ingredients: [{ name: '', grams: 3 }] })), /needs a name/);
+});
+
+test('a new dish in a suggested week needs ingredients and a portion; pictures are cached once', () => {
+  const m0 = lib();
+  const base = { week: MON, days: { '2026-12-01': { dinner: [{ mealId: 'oyako', who: ALL }] } } };
+  const dish = { id: 'oyako', name: 'Oyakodon', nutrition: { kcal: 650, protein: 35, fat: 18, carbs: 85 } };
+  assert.match(String(parseSuggestion({ ...base, meals: [dish] }, m0)), /ingredients are required/);
+  assert.match(String(parseSuggestion({ ...base, meals: [{ ...dish, ingredients: [{ name: 'Chicken thigh', grams: 100 }] }] }, m0)), /portion is required/);
+  assert.match(String(parseSuggestion({ ...base, meals: [{ ...dish, ingredients: [{ name: 'Egg', grams: 100 }], portion: '1 bowl', image: 'http://x.jp/a.jpg' }] }, m0)), /image must be an https URL/);
+  const ok1 = parseSuggestion({ ...base, meals: [{ ...dish, ingredients: [{ name: 'Egg', grams: 100 }], portion: '1 bowl (about 400 g)', image: 'https://x.jp/a.jpg' }] }, m0);
+  let m = suggest(m0, ok1 as Exclude<typeof ok1, string>, 1);
+  assert.deepEqual(imagesWanted(m), ['https://x.jp/a.jpg']);
+  m = ok(setImageFile(m, 'https://x.jp/a.jpg', '0123456789abcdef.jpg'));
+  assert.equal(m.suggestion!.meals[0].imageFile, '0123456789abcdef.jpg');
+  assert.deepEqual(imagesWanted(m), []);
+  m = ok(approveSuggestion(m, 2));
+  assert.deepEqual([m.library.oyako.portion, m.library.oyako.imageFile], ['1 bowl (about 400 g)', '0123456789abcdef.jpg']);
+  assert.deepEqual(missingDetails(m.library.oyako), []);
+  assert.deepEqual(missingDetails(m.library.salmon), ['ingredients', 'portion', 'picture']);
+  // a new picture drops the old cached copy
+  m = ok(upsertMeal(m, 'oyako', { ...dish, image: 'https://x.jp/b.jpg' }, 3));
+  assert.equal(m.library.oyako.imageFile, null);
+  assert.equal(reviveMeals(JSON.parse(JSON.stringify(m))).library.oyako.portion, '1 bowl (about 400 g)');
 });

@@ -54,6 +54,13 @@ export interface Meal {
   source: 'eva' | 'photo' | 'suggestion' | 'board';
   /** Added on the board without nutrition: zeros until hermes estimates it. */
   estimating: boolean;
+  /** The recommended serving, in words: "1 bowl (about 350 g)". */
+  portion: string | null;
+  /** The recipe it came from (a healthy-eating site), shown as its site name. */
+  recipeUrl: string | null;
+  /** A picture of the dish (https), and the board's cached copy of it (served at /meal-images/<file>). */
+  image: string | null;
+  imageFile: string | null;
   note: string | null;
   archived: boolean;
   createdAt: number;
@@ -204,7 +211,12 @@ export interface MealInput {
   ingredients?: Ingredient[];
   standard?: boolean;
   note?: string | null;
+  portion?: string | null;
+  recipeUrl?: string | null;
+  image?: string | null;
 }
+
+const URL_RE = /^https:\/\/[^\s"'<>]{4,600}$/;
 
 const isSlot = (v: unknown): v is Slot => typeof v === 'string' && (SLOTS as readonly string[]).includes(v);
 
@@ -221,6 +233,9 @@ export function parseMeal(body: unknown): MealInput | string {
   if (b.slot != null) { if (!isSlot(b.slot)) return `slot must be one of ${SLOTS.join(', ')}`; out.slot = b.slot; }
   if (b.standard != null) { if (typeof b.standard !== 'boolean') return 'standard must be true or false'; out.standard = b.standard; }
   if (b.note != null) { const note = text(b.note, 200); if (!note) return 'note must be a string of at most 200 characters'; out.note = note; }
+  if (b.portion != null) { const portion = text(b.portion, 80); if (!portion) return 'portion must be a string of at most 80 characters'; out.portion = portion; }
+  if (b.recipeUrl != null) { if (typeof b.recipeUrl !== 'string' || !URL_RE.test(b.recipeUrl)) return 'recipeUrl must be an https URL'; out.recipeUrl = b.recipeUrl; }
+  if (b.image != null) { if (typeof b.image !== 'string' || !URL_RE.test(b.image)) return 'image must be an https URL'; out.image = b.image; }
   if (b.ingredients != null) {
     if (!Array.isArray(b.ingredients) || b.ingredients.length > 30) return 'ingredients must be a list of at most 30';
     const list: Ingredient[] = [];
@@ -265,6 +280,7 @@ function newMeal(id: string, input: MealInput, source: Meal['source'], at: numbe
   return {
     id, name: input.name, icon: input.icon ?? null, slot: input.slot ?? null, nutrition: input.nutrition,
     ingredients: input.ingredients ?? [], standard: input.standard ?? false, source, note: input.note ?? null,
+    portion: input.portion ?? null, recipeUrl: input.recipeUrl ?? null, image: input.image ?? null, imageFile: null,
     archived: false, estimating: false, createdAt: at, updatedAt: at,
   };
 }
@@ -315,6 +331,10 @@ export function upsertMeal(m: MealsState, id: string, input: MealInput, at: numb
       ...(input.ingredients !== undefined ? { ingredients: markGuesses(old.ingredients, input.ingredients) } : {}),
       ...(input.standard !== undefined ? { standard: input.standard } : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),
+      ...(input.portion !== undefined ? { portion: input.portion } : {}),
+      ...(input.recipeUrl !== undefined ? { recipeUrl: input.recipeUrl } : {}),
+      // A new picture drops the cached copy of the old one.
+      ...(input.image !== undefined ? { image: input.image, imageFile: input.image === old.image ? old.imageFile : null } : {}),
     }
     : newMeal(id, input, source, at);
   if (old && sameJson({ ...old, updatedAt: 0 }, { ...meal, updatedAt: 0 })) return null;
@@ -328,6 +348,7 @@ export interface BoardMealInput {
   slot: Slot | null;
   ingredients: Ingredient[];
   note: string | null;
+  portion: string | null;
 }
 
 /** A meal typed on the board. Nutrition is all four numbers or none (then Eva estimates it). */
@@ -340,7 +361,7 @@ export function parseBoardMeal(body: unknown): BoardMealInput | string {
   if (typeof ingredients === 'string') return ingredients;
   const base = parseMeal({ ...b, ingredients: null, nutrition: nutrition ?? { kcal: 0, protein: 0, fat: 0, carbs: 0 } });
   if (typeof base === 'string') return base;
-  return { name: base.name, nutrition, slot: base.slot ?? null, ingredients, note: base.note ?? null };
+  return { name: base.name, nutrition, slot: base.slot ?? null, ingredients, note: base.note ?? null, portion: base.portion ?? null };
 }
 
 /** A new meal's id from its name: readable, and unique however many "Curry" there are. */
@@ -358,7 +379,7 @@ export function boardMeal(m: MealsState, id: string, input: BoardMealInput, at: 
   const old = m.library[id];
   if (!old && Object.values(m.library).filter((x) => !x.archived).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
   const fields = {
-    name: input.name, slot: input.slot, ingredients: input.ingredients, note: input.note,
+    name: input.name, slot: input.slot, ingredients: input.ingredients, note: input.note, portion: input.portion,
     nutrition: input.nutrition ?? ZERO, estimating: needsEstimate(input.nutrition, input.ingredients),
   };
   const meal: Meal = old
@@ -528,6 +549,11 @@ export function parseSuggestion(body: unknown, m: MealsState): SuggestionInput |
       if (typeof id !== 'string' || !ID.test(id)) return `meals[${i}].id must match ${ID}`;
       const input = parseMeal(raw);
       if (typeof input === 'string') return `meals[${i}]: ${input}`;
+      // A new dish must come with what's in it and how much to eat: the family cooks from this.
+      if (!m.library[id] || m.library[id].archived) {
+        if (!input.ingredients?.length) return `meals[${i}] (${id}): ingredients are required for a new meal (one serving, in grams)`;
+        if (!input.portion) return `meals[${i}] (${id}): portion is required for a new meal ("1 bowl (about 350 g)")`;
+      }
       meals.push({ id, input });
     }
   }
@@ -711,6 +737,10 @@ export function reviveMeals(raw: unknown): MealsState {
       nutrition: x.nutrition, ingredients: Array.isArray(x.ingredients) ? x.ingredients : [], standard: x.standard === true,
       source: x.source === 'photo' || x.source === 'suggestion' || x.source === 'board' ? x.source : 'eva', note: typeof x.note === 'string' ? x.note : null,
       estimating: x.estimating === true,
+      portion: typeof x.portion === 'string' ? x.portion : null,
+      recipeUrl: typeof x.recipeUrl === 'string' && URL_RE.test(x.recipeUrl) ? x.recipeUrl : null,
+      image: typeof x.image === 'string' && URL_RE.test(x.image) ? x.image : null,
+      imageFile: typeof x.imageFile === 'string' && /^[a-f0-9]{16}\.(jpg|png|webp|gif)$/.test(x.imageFile) ? x.imageFile : null,
       archived: x.archived === true, createdAt: Number(x.createdAt) || 0, updatedAt: Number(x.updatedAt) || 0,
     };
   }
@@ -737,4 +767,35 @@ export function reviveMeals(raw: unknown): MealsState {
   const q = r.request as MealsState['request'];
   const request = q && typeof q === 'object' && typeof q.week === 'string' && isMonday(q.week) ? { week: q.week, at: Number(q.at) || 0 } : null;
   return { library, days, targets, actuals, suggestion, request };
+}
+
+// ---- pictures ----------------------------------------------------------------------
+//
+// hermes gives a dish's picture as a URL on a recipe site. The board never
+// hotlinks it (Silk on the wall, sites that block it): index.ts downloads each
+// once and records the cached file here.
+
+/** Pictures still to fetch: in the library or the suggested week, with no cached copy. */
+export function imagesWanted(m: MealsState): string[] {
+  const all = [...Object.values(m.library).filter((x) => !x.archived), ...(m.suggestion?.meals ?? [])];
+  return [...new Set(all.filter((x) => x.image && !x.imageFile).map((x) => x.image as string))];
+}
+
+/** A picture arrived: every meal showing it gets the cached file. */
+export function setImageFile(m: MealsState, url: string, file: string): Result {
+  let changed = false;
+  const fix = (x: Meal) => (x.image === url && x.imageFile !== file ? ((changed = true), { ...x, imageFile: file }) : x);
+  const library = Object.fromEntries(Object.entries(m.library).map(([id, x]) => [id, fix(x)]));
+  const suggestion = m.suggestion ? { ...m.suggestion, meals: m.suggestion.meals.map(fix) } : null;
+  return changed ? { ...m, library, suggestion } : null;
+}
+
+/** What hermes still owes a meal: anything the family cooks or eats from. Empty when complete. */
+export function missingDetails(x: Meal): string[] {
+  return [
+    x.estimating ? 'nutrition' : '',
+    !x.ingredients.length || x.ingredients.some((g) => g.grams == null) ? 'ingredients' : '',
+    !x.portion ? 'portion' : '',
+    !x.image ? 'picture' : '',
+  ].filter(Boolean);
 }

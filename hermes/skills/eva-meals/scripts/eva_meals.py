@@ -17,7 +17,8 @@ Commands:
   library                      every meal in the library with its nutrition, as JSON
   meal ID --json '{...}'       add or edit a library meal: {"name", "nutrition":
                                {"kcal","protein","fat","carbs"} per serving (grams),
-                               "slot"?, "icon"?, "ingredients"? [{"name","grams"}],
+                               "slot"?, "icon"?, "ingredients"? [{"name","grams","guessed"?}],
+                               "portion"?, "recipeUrl"?, "image"? (https)
                                "standard"?, "note"?}
   archive ID                   take a meal out of the picker (past plans keep it)
   build --json '[...]'         nutrition for a meal built from ingredients:
@@ -102,6 +103,17 @@ def split(n: dict):
     return {"protein": round(p / s * 100), "fat": round(f / s * 100), "carbs": round(c / s * 100)}
 
 
+def missing(m: dict) -> list:
+    """What a library meal still lacks for the family to cook and eat from it (fill these in)."""
+    ings = m.get("ingredients") or []
+    return [k for k, gone in (
+        ("nutrition", m.get("estimating")),
+        ("ingredients", not ings or any(g.get("grams") is None for g in ings)),
+        ("portion", not m.get("portion")),
+        ("picture", not m.get("image")),
+    ) if gone]
+
+
 def summary(v: dict) -> dict:
     """What `read` prints: names instead of ids, and each person's day against their target."""
     names = {m["id"]: m["name"] for m in v.get("library", [])}
@@ -135,7 +147,7 @@ def summary(v: dict) -> dict:
         "request": v.get("request"),
         "library": [f"{m['id']}: {m['name']} · {m['nutrition']['kcal']} kcal, {m['nutrition']['protein']} g protein"
                     + (" · standard" if m.get("standard") else "")
-                    + (" · ESTIMATING: fill in nutrition / missing weights" if m.get("estimating") else "") for m in v.get("library", []) if not m.get("archived")],
+                    + (f" · MISSING: {', '.join(missing(m))}" if missing(m) else "") for m in v.get("library", []) if not m.get("archived")],
     }
 
 

@@ -30,7 +30,10 @@ class Summary(unittest.TestCase):
         s = em.summary(v)
         self.assertEqual(s["plan"]["2026-11-30"], {"2026-11-30": {"dinner": ["Grilled salmon (michael)"]}})
         self.assertEqual(s["totals"]["2026-11-30"]["michael"]["planned_split"], {"protein": 26, "fat": 34, "carbs": 41})
-        self.assertEqual(s["library"], ["salmon: Grilled salmon · 620 kcal, 38 g protein · standard"])
+        self.assertEqual(s["library"], ["salmon: Grilled salmon · 620 kcal, 38 g protein · standard · MISSING: ingredients, portion, picture"])
+        full = {"ingredients": [{"name": "Salmon", "grams": 120}], "portion": "1 fillet", "image": "https://x.jp/a.jpg"}
+        self.assertEqual(em.missing(full), [])
+        self.assertEqual(em.missing({**full, "ingredients": [{"name": "Salmon", "grams": None}]}), ["ingredients"])
 
 
 if __name__ == "__main__":

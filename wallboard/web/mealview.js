@@ -163,7 +163,7 @@ function picker(v, mv) {
   }).join('')}</div>` : '';
   const pg = pickerPage(mv, slot, v.pick.page ?? 0);
   const tiles = pg.items.map((m) => `<div class="ml-tile${m.standard ? ' std' : ''}">
-      <button type="button" class="ml-tb" data-action="ml-add" data-id="${esc(m.id)}"><span class="ml-tn">${esc(m.name)}</span><span class="ml-tm">${esc(mealMeta(m))}</span>${m.source === 'photo' ? `<span class="ml-src">${icon('photo', 18, 1.9)}From a photo</span>` : ''}</button>
+      <button type="button" class="ml-tb${m.imageFile ? ' pic' : ''}" data-action="ml-add" data-id="${esc(m.id)}">${m.imageFile ? `<img class="ml-tpic" src="/meal-images/${esc(m.imageFile)}" alt="">` : ''}<span class="ml-tn">${esc(m.name)}</span><span class="ml-tm">${esc(mealMeta(m))}</span>${m.source === 'photo' ? `<span class="ml-src">${icon('photo', 18, 1.9)}From a photo</span>` : ''}</button>
       <button type="button" class="ml-star ${m.standard ? 'on' : ''}" data-action="ml-star" data-id="${esc(m.id)}" aria-pressed="${m.standard}" aria-label="${m.standard ? 'Standard' : 'Make it a standard'}">${icon('star', 28, 2)}</button>
       <button type="button" class="ml-info" data-action="ml-meal" data-id="${esc(m.id)}" aria-label="About ${esc(m.name)}">${icon('info', 26, 2)}</button></div>`).join('');
   const empty = pg.total ? '' : `<div class="ml-none"><span class="ml-eva">${icon('eva', 40, 1.9)}</span><span><b>No meals yet.</b> Tap <b>New meal</b>, or send Eva a photo of a meal on Slack, and it lands here.</span></div>`;
@@ -229,7 +229,10 @@ function detailView(v, mv) {
   const ings = m.ingredients?.length ? `<div class="ml-ings"><span class="eyebrow">Ingredients · one serving</span>${m.ingredients.map((g) =>
     `<div class="ml-ing"><span>${esc(g.name)}</span><span class="muted">${g.grams == null ? 'Eva is guessing' : `${g.guessed ? '~' : ''}${fmtG(g.grams)} g${g.guessed ? ' · Eva’s guess' : ''}`}</span></div>`).join('')}</div>` : '';
   const [srcIcon, srcText] = SOURCE[m.source] ?? SOURCE.eva;
-  const facts = `<div class="ml-facts"><span>${icon(srcIcon, 22, 1.9)}${esc(srcText)}</span>${m.slot ? `<span>${icon(SLOT_ICON[m.slot], 22, 1.9)}Usually ${esc(SLOT_LABEL[m.slot].toLowerCase())}</span>` : ''}${m.note ? `<span class="ml-note">${esc(m.note)}</span>` : ''}</div>`;
+  const site = recipeSite(m.recipeUrl);
+  const pic = m.imageFile ? `<img class="ml-dpic" src="/meal-images/${esc(m.imageFile)}" alt="">` : '';
+  const portion = m.portion ? `<div class="ml-portion"><span class="eyebrow">One serving</span><span>${esc(m.portion)}</span></div>` : '';
+  const facts = `<div class="ml-facts"><span>${icon(srcIcon, 22, 1.9)}${esc(srcText)}</span>${site ? `<span>${icon('book', 22, 1.9)}Recipe: ${esc(site)}</span>` : ''}${m.slot ? `<span>${icon(SLOT_ICON[m.slot], 22, 1.9)}Usually ${esc(SLOT_LABEL[m.slot].toLowerCase())}</span>` : ''}${m.note ? `<span class="ml-note">${esc(m.note)}</span>` : ''}</div>`;
 
   // Where it was opened from decides the main action.
   let context = '';
@@ -255,8 +258,13 @@ function detailView(v, mv) {
   }
   const manage = inLib ? `<div class="ml-dact ml-manage"><button type="button" class="pill-btn pill-neutral" data-action="ml-edit" data-id="${esc(m.id)}">${icon('pen', 24, 2)}Edit</button>
     <button type="button" class="pill-btn pill-neutral" data-action="ml-archive" data-id="${esc(m.id)}">Remove from list</button></div>` : '';
-  return `<div class="mc ml">${head}<div class="mc-body ml-detail"><div class="ml-dmain">${nutrition}${ings}${facts}</div>
+  return `<div class="mc ml">${head}<div class="mc-body ml-detail"><div class="ml-dmain"><div class="ml-dtop">${pic}<div class="ml-dnum">${nutrition}${portion}</div></div>${ings}${facts}</div>
     <div class="mc-side ml-dside">${context}${manage}</div></div></div>`;
+}
+
+/** "kurashiru.com" from a recipe URL (the board shows where, it doesn't open it). */
+export function recipeSite(url) {
+  try { return url ? new URL(url).hostname.replace(/^www\./, '') : null; } catch { return null; }
 }
 
 const fmtG = (g) => (Math.round(g * 10) / 10).toLocaleString('en-US');
@@ -287,6 +295,7 @@ function formView(v, mv, busy) {
   return `<div class="mc ml">${head}<div class="mc-body ml-form">
     <div class="ml-fcol">
       <label class="ml-fl"><span class="eyebrow">Name</span><input class="ml-in name" data-f="name" autocomplete="off" maxlength="80" value="${esc(f.name)}" placeholder="e.g. Okonomiyaki"></label>
+      <label class="ml-fl"><span class="eyebrow">Portion · optional</span><input class="ml-in" data-f="portion" autocomplete="off" maxlength="80" value="${esc(f.portion)}" placeholder="e.g. 1 bowl, about 350 g"></label>
       <div class="ml-fl"><span class="eyebrow">Usually eaten at</span><div class="evd-days">${slots}</div></div>
       <div class="ml-fl"><span class="eyebrow">Nutrition · one serving</span>
         <div class="ml-nfs">${field('kcal', 'Calories', 'kcal')}${field('protein', 'Protein', 'g')}${field('fat', 'Fat', 'g')}${field('carbs', 'Carbs', 'g')}</div>
@@ -300,10 +309,10 @@ function formView(v, mv, busy) {
 
 /** The form's starting state: blank for a new meal (in this slot), or the meal's own values. */
 export function formFor(meal, slot, addTo = null) {
-  if (!meal) return { name: '', slot: slot ?? null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [], addTo };
+  if (!meal) return { name: '', slot: slot ?? null, portion: '', kcal: '', protein: '', fat: '', carbs: '', ingredients: [], addTo };
   const n = meal.estimating && !meal.nutrition.kcal ? null : meal.nutrition;
   return {
-    id: meal.id, name: meal.name, slot: meal.slot ?? null,
+    id: meal.id, name: meal.name, slot: meal.slot ?? null, portion: meal.portion ?? '',
     kcal: n ? String(n.kcal) : '', protein: n ? String(n.protein) : '', fat: n ? String(n.fat) : '', carbs: n ? String(n.carbs) : '',
     ingredients: (meal.ingredients ?? []).map((g) => ({ name: g.name, grams: g.grams == null ? '' : String(g.grams), ...(g.guessed ? { guessed: true } : {}) })), addTo: null,
   };
@@ -338,7 +347,8 @@ export function formBody(f) {
     if (!Number.isFinite(grams) || grams <= 0 || grams > 5000) return `How many grams of ${iname}?`;
     ingredients.push({ name: iname.slice(0, 80), grams, ...(g.guessed ? { guessed: true } : {}) });
   }
-  return { name, slot: f.slot ?? null, nutrition, ingredients };
+  const portion = String(f.portion ?? '').trim().slice(0, 80);
+  return { name, slot: f.slot ?? null, nutrition, ingredients, ...(portion ? { portion } : {}) };
 }
 
 // ---- the active view's card ----------------------------------------------------
