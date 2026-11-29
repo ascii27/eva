@@ -807,3 +807,4 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-irow .ml-in { height: 56px; font-size: 22px; }
 .ml-addi { align-self: flex-start; height: 60px; }
 .ml-save[disabled] { opacity: .55; }
+.ml-nin.guess .ml-in { color: var(--ink-muted); font-style: italic; }

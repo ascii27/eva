@@ -31,7 +31,12 @@ export type Slot = (typeof SLOTS)[number];
 /** Per serving. Grams for the macros. */
 export interface Nutrition { kcal: number; protein: number; fat: number; carbs: number }
 
-export interface Ingredient { name: string; grams: number }
+/**
+ * One serving's worth. `grams` is null when the family typed an ingredient
+ * without a weight (hermes then guesses it); `guessed` marks Eva's guess, until
+ * someone types the real weight.
+ */
+export interface Ingredient { name: string; grams: number | null; guessed?: boolean }
 
 export interface Meal {
   id: string;
@@ -223,12 +228,38 @@ export function parseMeal(body: unknown): MealInput | string {
       const g = raw as Record<string, unknown> | null;
       const iname = text(g?.name, 80);
       if (!iname || !num(g?.grams, 5000)) return `ingredients[${i}] must be {name, grams}`;
-      list.push({ name: iname, grams: g!.grams as number });
+      list.push({ name: iname, grams: g!.grams as number, ...(g!.guessed === true ? { guessed: true } : {}) });
     }
     out.ingredients = list;
   }
   return out;
 }
+
+/** The board's ingredient rows: like hermes', but a weight may be left out (null). */
+function parseBoardIngredients(raw: unknown): Ingredient[] | string {
+  if (raw == null) return [];
+  if (!Array.isArray(raw) || raw.length > 30) return 'ingredients must be a list of at most 30';
+  const list: Ingredient[] = [];
+  for (const [i, r] of raw.entries()) {
+    const g = r as Record<string, unknown> | null;
+    const iname = text(g?.name, 80);
+    if (!iname) return `ingredients[${i}] needs a name`;
+    if (g?.grams == null) { list.push({ name: iname, grams: null }); continue; }
+    if (!num(g.grams, 5000)) return `ingredients[${i}].grams must be from 0 to 5000`;
+    list.push({ name: iname, grams: g.grams as number, ...(g.guessed === true ? { guessed: true } : {}) });
+  }
+  return list;
+}
+
+/** Weights hermes filled in where the board had none count as guesses, even if it forgot to say so. */
+function markGuesses(old: Ingredient[], next: Ingredient[]): Ingredient[] {
+  const blank = new Set(old.filter((g) => g.grams == null).map((g) => g.name.toLowerCase()));
+  return next.map((g) => (g.grams != null && !g.guessed && blank.has(g.name.toLowerCase()) ? { ...g, guessed: true } : g));
+}
+
+/** Whether hermes still has something to work out: the nutrition, or a weight. */
+export const needsEstimate = (nutrition: Nutrition | null, ingredients: Ingredient[]) =>
+  nutrition === null || ingredients.some((g) => g.grams == null);
 
 function newMeal(id: string, input: MealInput, source: Meal['source'], at: number): Meal {
   return {
@@ -281,7 +312,7 @@ export function upsertMeal(m: MealsState, id: string, input: MealInput, at: numb
       ...old, name: input.name, nutrition: input.nutrition, archived: false, estimating: false, updatedAt: at,
       ...(input.icon !== undefined ? { icon: input.icon } : {}),
       ...(input.slot !== undefined ? { slot: input.slot } : {}),
-      ...(input.ingredients !== undefined ? { ingredients: input.ingredients } : {}),
+      ...(input.ingredients !== undefined ? { ingredients: markGuesses(old.ingredients, input.ingredients) } : {}),
       ...(input.standard !== undefined ? { standard: input.standard } : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),
     }
@@ -305,9 +336,11 @@ export function parseBoardMeal(body: unknown): BoardMealInput | string {
   if (!b || typeof b !== 'object') return 'expected a JSON body';
   const nutrition = b.nutrition == null ? null : parseNutrition(b.nutrition);
   if (typeof nutrition === 'string') return nutrition;
-  const base = parseMeal({ ...b, nutrition: nutrition ?? { kcal: 0, protein: 0, fat: 0, carbs: 0 } });
+  const ingredients = parseBoardIngredients(b.ingredients);
+  if (typeof ingredients === 'string') return ingredients;
+  const base = parseMeal({ ...b, ingredients: null, nutrition: nutrition ?? { kcal: 0, protein: 0, fat: 0, carbs: 0 } });
   if (typeof base === 'string') return base;
-  return { name: base.name, nutrition, slot: base.slot ?? null, ingredients: base.ingredients ?? [], note: base.note ?? null };
+  return { name: base.name, nutrition, slot: base.slot ?? null, ingredients, note: base.note ?? null };
 }
 
 /** A new meal's id from its name: readable, and unique however many "Curry" there are. */
@@ -326,7 +359,7 @@ export function boardMeal(m: MealsState, id: string, input: BoardMealInput, at: 
   if (!old && Object.values(m.library).filter((x) => !x.archived).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
   const fields = {
     name: input.name, slot: input.slot, ingredients: input.ingredients, note: input.note,
-    nutrition: input.nutrition ?? ZERO, estimating: input.nutrition === null,
+    nutrition: input.nutrition ?? ZERO, estimating: needsEstimate(input.nutrition, input.ingredients),
   };
   const meal: Meal = old
     ? { ...old, ...fields, archived: false, updatedAt: at }
@@ -337,10 +370,18 @@ export function boardMeal(m: MealsState, id: string, input: BoardMealInput, at: 
 
 /** What the board sends hermes when a meal is added or edited without nutrition. */
 export function estimateMessage(meal: Meal): string {
-  const ing = meal.ingredients.length ? ` Ingredients for one serving: ${meal.ingredients.map((i) => `${i.name} ${i.grams} g`).join(', ')}.` : '';
-  return `From the kitchen board: the family added the meal "${meal.name}" (id ${meal.id}) to the meal planner without nutrition.${ing} `
-    + 'Use your eva-meals skill: estimate one serving (kcal, protein, fat, carbs in grams) as a normal home portion, '
-    + `and save it with \`meal ${meal.id}\`, keeping the name, slot and ingredients. Reply with one short line; nothing else is needed.`;
+  const blanks = meal.ingredients.filter((i) => i.grams == null).map((i) => i.name);
+  const ing = meal.ingredients.length
+    ? ` Ingredients for one serving: ${meal.ingredients.map((i) => (i.grams == null ? `${i.name} (no weight given)` : `${i.name} ${i.grams} g${i.guessed ? ' (your earlier guess)' : ''}`)).join(', ')}.` : '';
+  const hasNumbers = meal.nutrition.kcal > 0;
+  const missing = [!hasNumbers ? 'nutrition' : '', blanks.length ? 'some ingredient weights' : ''].filter(Boolean).join(' and ');
+  const steps = [
+    blanks.length ? `guess a reasonable weight for one home serving of ${blanks.join(', ')} and mark each guessed ingredient "guessed": true` : '',
+    hasNumbers ? `keep the nutrition they typed (${meal.nutrition.kcal} kcal, ${meal.nutrition.protein} g protein, ${meal.nutrition.fat} g fat, ${meal.nutrition.carbs} g carbs)`
+      : 'estimate one serving (kcal, protein, fat, carbs in grams) from the ingredients as a normal home portion',
+  ].filter(Boolean).join(', then ');
+  return `From the kitchen board: the family added the meal "${meal.name}" (id ${meal.id}) to the meal planner without ${missing}.${ing} `
+    + `Use your eva-meals skill: ${steps}, and save it with \`meal ${meal.id}\` (all ingredients, with weights), keeping the name and slot. Reply with one short line; nothing else is needed.`;
 }
 
 /** Undo of an archive. */

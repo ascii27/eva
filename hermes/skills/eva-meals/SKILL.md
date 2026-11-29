@@ -97,13 +97,21 @@ suggest meals for the week of …"* (or someone asks you directly).
 
 ## Meals the family typed on the board
 
-A meal added on the board without numbers is `estimating` (0 kcal until you
-fill it in). The board wakes you with *"From the kitchen board: the family
-added the meal "…" (id …) to the meal planner without nutrition."* Estimate one
-serving as a normal home portion, using the ingredients and weights when given
-(`build` sums per-100 g values), and save it with `meal <id>`, keeping its name,
-slot and ingredients. That clears `estimating`. `read` lists any still waiting
-(`library` shows `"estimating": true`); fill those in whenever you see them.
+A meal added on the board without numbers, or with an ingredient but no
+weight, is `estimating` (0 kcal until you fill it in). The board wakes you with
+*"From the kitchen board: the family added the meal "…" (id …) to the meal
+planner without nutrition / some ingredient weights."*
+
+1. For each ingredient with no weight, guess a reasonable weight for one home
+   serving, and mark it `"guessed": true` so the board shows it as your guess
+   (the family can correct it later; a typed weight drops the mark).
+2. If they typed the nutrition, keep it. Otherwise estimate one serving from
+   the ingredients (`build` sums per-100 g values; pass `"guessed": true`
+   through on the guessed rows).
+3. Save with `meal <id>`: name, slot, nutrition and **every** ingredient with a
+   weight. That clears `estimating`.
+
+`read` marks any still waiting (`ESTIMATING`); fill those in whenever you see them.
 
 ## Logging a food photo (plan vs actual)
 

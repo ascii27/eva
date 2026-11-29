@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  boardMeal, boardMealId, estimateMessage, parseBoardMeal, restoreMeal,
+  boardMeal, boardMealId, estimateMessage, needsEstimate, parseBoardMeal, restoreMeal,
   approveSuggestion, archiveMeal, cancelRequest, copyWeek, eatenFor, emptyMeals, logActual, macroSplit, matchPlan, mealsView,
   mondayOf, parseActual, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
   reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
@@ -272,4 +272,27 @@ test('archive from the board, and its undo', () => {
   assert.equal(back.library.salmon.archived, false);
   assert.equal(restoreMeal(back, 'salmon', 3), null);
   assert.match(String(restoreMeal(back, 'ghost', 3)), /no such meal/);
+});
+
+test('an ingredient with no weight: Eva guesses it, the guess is marked, a typed weight clears it', () => {
+  const typed = parseBoardMeal({ name: 'Curry', nutrition: { kcal: 700, protein: 25, fat: 25, carbs: 90 }, ingredients: [{ name: 'Rice', grams: null }, { name: 'Pork', grams: 80 }] });
+  assert.ok(typeof typed === 'object');
+  assert.deepEqual(typed.ingredients, [{ name: 'Rice', grams: null }, { name: 'Pork', grams: 80 }]);
+  assert.equal(needsEstimate(typed.nutrition, typed.ingredients), true);
+  let m = ok(boardMeal(lib(), 'curry-1', typed as Exclude<typeof typed, string>, 1));
+  assert.equal(m.library['curry-1'].estimating, true);
+  const msg = estimateMessage(m.library['curry-1']);
+  assert.match(msg, /without some ingredient weights/);
+  assert.match(msg, /Rice \(no weight given\), Pork 80 g/);
+  assert.match(msg, /keep the nutrition they typed \(700 kcal/);
+  // hermes saves its guess but forgets the flag: the board marks it anyway
+  m = ok(upsertMeal(m, 'curry-1', { ...meal('Curry', 700, 25, 25, 90), ingredients: [{ name: 'Rice', grams: 200 }, { name: 'Pork', grams: 80 }] }, 2));
+  assert.deepEqual(m.library['curry-1'].ingredients, [{ name: 'Rice', grams: 200, guessed: true }, { name: 'Pork', grams: 80 }]);
+  assert.equal(m.library['curry-1'].estimating, false);
+  // the family corrects it on the board (no guessed flag sent): plain weight
+  const fixed = parseBoardMeal({ name: 'Curry', nutrition: { kcal: 700, protein: 25, fat: 25, carbs: 90 }, ingredients: [{ name: 'Rice', grams: 180 }, { name: 'Pork', grams: 80 }] });
+  m = ok(boardMeal(m, 'curry-1', fixed as Exclude<typeof fixed, string>, 3));
+  assert.deepEqual(m.library['curry-1'].ingredients[0], { name: 'Rice', grams: 180 });
+  assert.equal(m.library['curry-1'].estimating, false);
+  assert.match(String(parseBoardMeal({ name: 'X', ingredients: [{ name: '', grams: 3 }] })), /needs a name/);
 });

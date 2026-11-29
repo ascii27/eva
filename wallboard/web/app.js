@@ -1339,7 +1339,11 @@ $('sheet').addEventListener('input', (e) => {
   if (!f || !k) return;
   if (k === 'ing-name' || k === 'ing-grams') {
     const row = f.ingredients[Number(e.target.dataset.i)];
-    if (row) row[k === 'ing-name' ? 'name' : 'grams'] = e.target.value;
+    if (row) {
+      row[k === 'ing-name' ? 'name' : 'grams'] = e.target.value;
+      // Typing a weight replaces Eva's guess; renaming the ingredient makes it a new one.
+      if (row.guessed) { delete row.guessed; e.target.closest('.ml-nin')?.classList.remove('guess'); }
+    }
   } else f[k] = e.target.value;
   armIdle();
 });

@@ -177,4 +177,4 @@ export function todayRows(mv, today) {
 export const kcal = (n) => Math.round(n).toLocaleString('en-US');
 
 /** "620 kcal · 38 g protein" for a picker tile. */
-export const mealMeta = (m) => (m.estimating ? 'Eva is working out the nutrition' : `${kcal(m.nutrition.kcal)} kcal · ${Math.round(m.nutrition.protein)} g protein`);
+export const mealMeta = (m) => (m.estimating && !m.nutrition.kcal ? 'Eva is working out the nutrition' : `${kcal(m.nutrition.kcal)} kcal · ${Math.round(m.nutrition.protein)} g protein`);

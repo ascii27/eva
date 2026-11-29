@@ -123,7 +123,9 @@ test('the add form: name required, nutrition all four or none, blank ingredient 
   assert.equal(formBody({ ...f, name: 'X', kcal: 'lots', protein: '1', fat: '1', carbs: '1' }), 'Numbers only, please');
   assert.deepEqual(formBody({ ...f, name: ' Okonomiyaki ', ingredients: [{ name: 'Cabbage', grams: '150' }, { name: '', grams: '' }] }),
     { name: 'Okonomiyaki', slot: 'dinner', nutrition: null, ingredients: [{ name: 'Cabbage', grams: 150 }] });
-  assert.equal(formBody({ ...f, name: 'X', ingredients: [{ name: 'Pork', grams: '' }] }), 'How many grams of Pork?');
+  assert.deepEqual(formBody({ ...f, name: 'X', ingredients: [{ name: 'Pork', grams: '' }, { name: 'Rice', grams: '150', guessed: true }] }).ingredients,
+    [{ name: 'Pork', grams: null }, { name: 'Rice', grams: 150, guessed: true }]);
+  assert.equal(formBody({ ...f, name: 'X', ingredients: [{ name: 'Pork', grams: 'lots' }] }), 'How many grams of Pork?');
   assert.deepEqual(formBody({ ...f, name: 'X', kcal: '620', protein: '38,5', fat: '22', carbs: '60' }).nutrition, { kcal: 620, protein: 38.5, fat: 22, carbs: 60 });
   const edit = formFor(meal('x', 'Saba', { estimating: false, ingredients: [{ name: 'Saba', grams: 120 }] }));
   assert.deepEqual([edit.id, edit.kcal, edit.ingredients[0].grams], ['x', '500', '120']);

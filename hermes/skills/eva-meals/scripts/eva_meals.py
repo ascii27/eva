@@ -88,7 +88,7 @@ def build(ingredients: list) -> dict:
             raise ValueError(f"ingredient {i}: needs a name and grams >= 0")
         for k in total:
             total[k] += float(per.get(k, 0)) * grams / 100
-        out.append({"name": name, "grams": round(grams)})
+        out.append({"name": name, "grams": round(grams), **({"guessed": True} if ing.get("guessed") is True else {})})
     n = {"kcal": round(total["kcal"]), **{k: round(total[k], 1) for k in ("protein", "fat", "carbs")}}
     return {"nutrition": n, "ingredients": out}
 
@@ -134,7 +134,8 @@ def summary(v: dict) -> dict:
         "suggestion": v.get("suggestion") and {"week": v["suggestion"]["week"], "note": v["suggestion"].get("note"), "plan": plan(v["suggestion"]["days"])},
         "request": v.get("request"),
         "library": [f"{m['id']}: {m['name']} · {m['nutrition']['kcal']} kcal, {m['nutrition']['protein']} g protein"
-                    + (" · standard" if m.get("standard") else "") for m in v.get("library", []) if not m.get("archived")],
+                    + (" · standard" if m.get("standard") else "")
+                    + (" · ESTIMATING: fill in nutrition / missing weights" if m.get("estimating") else "") for m in v.get("library", []) if not m.get("archived")],
     }
 
 

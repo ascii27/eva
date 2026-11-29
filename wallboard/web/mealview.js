@@ -207,7 +207,7 @@ function detailView(v, mv) {
 
   const n = m.nutrition;
   const split = macroSplit(n);
-  const nutrition = m.estimating
+  const nutrition = m.estimating && !m.nutrition.kcal
     ? `<div class="ml-est"><span class="ml-eva">${icon('eva', 32, 1.9)}</span>Eva is working out the nutrition. It shows here in a few minutes.</div>`
     : `<div class="ml-dk"><span class="n">${kcal(n.kcal)}</span><span class="u">kcal per serving</span></div>
       <div class="ml-dmacs">${['protein', 'fat', 'carbs'].map((k) => `<div class="ml-dmac${k === 'protein' ? ' p' : ''}">
@@ -215,7 +215,7 @@ function detailView(v, mv) {
         <span class="ml-track"><span class="ml-fill ${k === 'protein' ? 'good' : ''}" style="width:${split ? split[k] : 0}%"></span></span>
         <span class="pc">${split ? `${split[k]}% of calories` : '–'}</span></div>`).join('')}</div>`;
   const ings = m.ingredients?.length ? `<div class="ml-ings"><span class="eyebrow">Ingredients · one serving</span>${m.ingredients.map((g) =>
-    `<div class="ml-ing"><span>${esc(g.name)}</span><span class="muted">${fmtG(g.grams)} g</span></div>`).join('')}</div>` : '';
+    `<div class="ml-ing"><span>${esc(g.name)}</span><span class="muted">${g.grams == null ? 'Eva is guessing' : `${g.guessed ? '~' : ''}${fmtG(g.grams)} g${g.guessed ? ' · Eva’s guess' : ''}`}</span></div>`).join('')}</div>` : '';
   const [srcIcon, srcText] = SOURCE[m.source] ?? SOURCE.eva;
   const facts = `<div class="ml-facts"><span>${icon(srcIcon, 22, 1.9)}${esc(srcText)}</span>${m.slot ? `<span>${icon(SLOT_ICON[m.slot], 22, 1.9)}Usually ${esc(SLOT_LABEL[m.slot].toLowerCase())}</span>` : ''}${m.note ? `<span class="ml-note">${esc(m.note)}</span>` : ''}</div>`;
 
@@ -259,7 +259,7 @@ function formView(v, mv, busy) {
   const slots = SLOTS.map((sl) => `<button type="button" class="evd-day ${f.slot === sl ? 'on' : ''}" data-action="ml-f-slot" data-slot="${sl}">${SLOT_LABEL[sl]}</button>`).join('');
   const ings = f.ingredients.map((g, i) => `<div class="ml-irow">
     <input class="ml-in" data-f="ing-name" data-i="${i}" autocomplete="off" maxlength="80" value="${esc(g.name)}" placeholder="Ingredient" aria-label="Ingredient ${i + 1}">
-    <span class="ml-nin"><input class="ml-in num" data-f="ing-grams" data-i="${i}" inputmode="decimal" autocomplete="off" value="${esc(g.grams)}" aria-label="Grams"><span class="u">g</span></span>
+    <span class="ml-nin${g.guessed ? ' guess' : ''}"><input class="ml-in num" data-f="ing-grams" data-i="${i}" inputmode="decimal" autocomplete="off" value="${esc(g.grams)}" placeholder="?" aria-label="Grams${g.guessed ? ' (Eva’s guess)' : ''}"><span class="u">${g.guessed ? '~g' : 'g'}</span></span>
     <button type="button" class="ml-x" data-action="ml-f-uning" data-i="${i}" aria-label="Remove ingredient">${icon('close', 22, 2.4)}</button></div>`).join('');
   const addTo = f.addTo ? ` and add to ${SLOT_LABEL[f.addTo.slot].toLowerCase()}` : '';
   const head = `<div class="mc-head"><button type="button" class="pill-btn pill-neutral" data-action="ml-f-cancel">${icon('prev', 26, 2)}Cancel</button>
@@ -275,24 +275,25 @@ function formView(v, mv, busy) {
     </div>
     <div class="mc-side ml-fside"><span class="eyebrow">Ingredients · optional</span>${ings}
       ${f.ingredients.length < MAX_FORM_INGREDIENTS ? `<button type="button" class="pill-btn pill-neutral ml-addi" data-action="ml-f-ing">${icon('plus', 24, 2.2)}Add ingredient</button>` : ''}
-      <span class="ml-hint">Weights for one serving help Eva get the numbers right.</span></div>
+      <span class="ml-hint">Weights for one serving. Not sure? Leave it empty and Eva guesses${f.ingredients.some((g) => g.guessed) ? '; ~g is her guess, type over it to correct' : ''}.</span></div>
   </div></div>`;
 }
 
 /** The form's starting state: blank for a new meal (in this slot), or the meal's own values. */
 export function formFor(meal, slot, addTo = null) {
   if (!meal) return { name: '', slot: slot ?? null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [], addTo };
-  const n = meal.estimating ? null : meal.nutrition;
+  const n = meal.estimating && !meal.nutrition.kcal ? null : meal.nutrition;
   return {
     id: meal.id, name: meal.name, slot: meal.slot ?? null,
     kcal: n ? String(n.kcal) : '', protein: n ? String(n.protein) : '', fat: n ? String(n.fat) : '', carbs: n ? String(n.carbs) : '',
-    ingredients: (meal.ingredients ?? []).map((g) => ({ name: g.name, grams: String(g.grams) })), addTo: null,
+    ingredients: (meal.ingredients ?? []).map((g) => ({ name: g.name, grams: g.grams == null ? '' : String(g.grams), ...(g.guessed ? { guessed: true } : {}) })), addTo: null,
   };
 }
 
 /**
  * The form as a request body, or an error to show. Nutrition is all four or
- * none; ingredient rows with no name are dropped.
+ * none; ingredient rows with no name are dropped, and a row with no weight is
+ * sent as null for Eva to guess. Her guess stays marked until someone types over it.
  */
 export function formBody(f) {
   const name = String(f.name ?? '').trim();
@@ -312,9 +313,11 @@ export function formBody(f) {
   for (const g of f.ingredients ?? []) {
     const iname = String(g.name ?? '').trim();
     if (!iname) continue;
-    const grams = Number(String(g.grams ?? '').trim().replace(',', '.'));
+    const typed = String(g.grams ?? '').trim().replace(',', '.');
+    if (!typed) { ingredients.push({ name: iname.slice(0, 80), grams: null }); continue; }
+    const grams = Number(typed);
     if (!Number.isFinite(grams) || grams <= 0 || grams > 5000) return `How many grams of ${iname}?`;
-    ingredients.push({ name: iname.slice(0, 80), grams });
+    ingredients.push({ name: iname.slice(0, 80), grams, ...(g.guessed ? { guessed: true } : {}) });
   }
   return { name, slot: f.slot ?? null, nutrition, ingredients };
 }
