@@ -10,6 +10,8 @@ The hermes side is `hermes/skills/eva-intake/`.
 
 ```
 timer ─▶ eva_poll.py ─▶ GET /api/eva/changes?after=<cursor>   (each app, ≤500 items/tick)
+             │ every fetched item → store (eva.db + archive); a failed write leaves
+             │   that app out of the digest and its cursor where it was
              │ nothing new → exit 0
              │ new → digest (counted and grouped in code; raw items share a 40 KB budget)
              ▼
@@ -35,6 +37,43 @@ The summary lines always go in. Raw items share `RAW_BUDGET_CHARS` (40 KB), and
 the digest names any it leaves out, because hermes truncates a very long message
 without saying so: the first live backfill (196 KB) lost its whole Trove section.
 
+## The store: `~/.hermes/eva-poll/store/` (ASC-83)
+
+`eva_store.py` keeps every item the poller fetched, so Eva can look back and
+reason about trends instead of forgetting each digest once it's read. Standard
+library `sqlite3`; nothing leaves the host.
+
+| path | what |
+|---|---|
+| `eva.db` | SQLite, WAL, page cache capped at 8 MB. `events` is append-only (triggers refuse UPDATE and DELETE), deduped on `(app, seq)`. A wrong event gets a row in `corrections` (newest wins; no replacement voids it), and everything reads the `effective_events` view. `daily_summary` and `weekly_summary` are rebuilt per tick only for the dates it touched. `runs` and `learnings` hold each tick and weekly review: the digest summary, hermes' reply, and the skill's one-line takeaways. |
+| `archive/YYYY-MM/<app>.jsonl.gz` | every newly stored raw item, appended per tick (by ingest month). The DB can be rebuilt from it: `eva_store.py rebuild`. |
+| `backup/eva-YYYY-MM-DD.db` | a daily copy through the SQLite backup API, taken by the first tick of the day along with `PRAGMA optimize`; the last 7 are kept. |
+
+Order of a tick: fetch → store → digest → hermes → cursors. `mark` refuses a
+seq the store doesn't hold, so nothing is marked handled before it is stored.
+Each wake is a `run`; its id is in the digest's first line, so the skill
+records its takeaways against it.
+
+Why SQLite: the writes are small append-only batches every 15 minutes and the
+reads are recent windows and weekly rollups, a few tens of thousands of rows a
+year. A server DB would cost memory for nothing; plain JSON files make windowed
+queries slow; DuckDB can read the archive or this file later if the analysis
+grows.
+
+```bash
+S=~/.hermes/eva-poll/eva_store.py
+python3 $S recent nihongo --days 30      # what happened, per day, plus the total
+python3 $S review                         # trends + "how Eva can help" notes
+python3 $S last-run                       # what the last run saw and learned
+python3 $S correct cadence 1042 --reason "…" --data '{…}'   # or --void
+python3 $S stats
+```
+
+The weekly review (`eva-review.timer`, Sunday 20:00 Tokyo) runs
+`eva_poll.py review`: it computes the trends and sends them to hermes as
+"Eva intake, weekly review", and the eva-intake skill writes them into the wiki
+pages listed in `skills/eva-intake/wiki-pages.md`.
+
 ## Keys (`~/.hermes/.env`)
 
 An app without a key isn't polled. Trove also needs its URL.
@@ -52,8 +91,8 @@ hermes: `API_SERVER_KEY` and `API_SERVER_PORT`, which are already there for the 
 ```bash
 # from this repo
 ssh orbit-python.exe.xyz mkdir -p .hermes/eva-poll .config/systemd/user
-scp hermes/poller/eva_poll.py orbit-python.exe.xyz:.hermes/eva-poll/eva_poll.py
-scp hermes/poller/eva-poll.{service,timer} orbit-python.exe.xyz:.config/systemd/user/
+scp hermes/poller/eva_{poll,store}.py orbit-python.exe.xyz:.hermes/eva-poll/
+scp hermes/poller/eva-{poll,review}.{service,timer} orbit-python.exe.xyz:.config/systemd/user/
 scp -r hermes/skills/eva-intake orbit-python.exe.xyz:.hermes/skills/
 
 ssh orbit-python.exe.xyz
@@ -63,8 +102,19 @@ python3 ~/.hermes/eva-poll/eva_poll.py --init cadence --from 2026-11-08
 python3 ~/.hermes/eva-poll/eva_poll.py --init nihongo --from 2026-11-08
 python3 ~/.hermes/eva-poll/eva_poll.py --dry-run         # the digest the first tick will send
 export XDG_RUNTIME_DIR=/run/user/$(id -u)                # non-interactive ssh has no user bus otherwise
-systemctl --user daemon-reload && systemctl --user enable --now eva-poll.timer
+systemctl --user daemon-reload && systemctl --user enable --now eva-poll.timer eva-review.timer
 journalctl --user -u eva-poll -n 50
+```
+
+Adding the store to a poller that is already running (ASC-83): copy
+`eva_store.py` next to `eva_poll.py` and the new skill, enable `eva-review.timer`,
+then fill the store with history. A backfill touches no cursor and wakes no one:
+
+```bash
+python3 ~/.hermes/eva-poll/eva_poll.py backfill cadence
+python3 ~/.hermes/eva-poll/eva_poll.py backfill nihongo
+python3 ~/.hermes/eva-poll/eva_poll.py backfill trove
+python3 ~/.hermes/eva-poll/eva_poll.py review --dry-run   # the first weekly review, printed
 ```
 
 `--init APP --from DATE` sets the cursor to just before the app's first item on
@@ -75,5 +125,5 @@ delivered. A few weeks back gives Eva the recent history once.
 ## Tests
 
 ```bash
-cd hermes/poller && python3 -m unittest -v test_eva_poll
+cd hermes/poller && python3 -m unittest -v
 ```

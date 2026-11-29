@@ -1,0 +1,8 @@
+[Unit]
+Description=Eva weekly review: trends from the intake store, sent to hermes for the wiki (ASC-83)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.hermes/eva-poll/eva_poll.py review
+TimeoutStartSec=20min

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import eva_poll as ep
+import eva_store as es
 
 T0 = datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc)
 
@@ -313,10 +314,128 @@ class Mark(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
             cfg = config(d)
+            ep.tick(cfg, FakeApps({"cadence": [item(n) for n in range(1, 11)],
+                                   "nihongo": [item(n, "review_logged") for n in range(1, 6)]}), Slack(), T0, log=quiet)
             self.assertEqual(ep.mark(cfg, ["cadence", "10", "nihongo", "5"]), 0)
             self.assertEqual(ep.mark(cfg, ["cadence", "4"]), 0)
             self.assertEqual(ep.read_json(Path(d) / "handled.json", {}), {"cadence": 10, "nihongo": 5})
             self.assertEqual(ep.mark(cfg, ["nope", "1"]), 2)
+
+    def test_refuses_a_seq_the_store_does_not_hold(self):
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            cfg = config(d, ["cadence"])
+            ep.tick(cfg, FakeApps({"cadence": [item(1), item(2)]}), Slack(), T0, log=quiet)
+            self.assertEqual(ep.mark(cfg, ["cadence", "3"]), 1)
+            self.assertIn("not in the store yet", err.getvalue())
+            self.assertEqual(ep.read_json(Path(d) / "handled.json", {}), {})
+            self.assertEqual(ep.mark(cfg, ["cadence", "2"]), 0)
+
+
+def store(d):
+    return es.Store(Path(d) / "store", "Asia/Tokyo")
+
+
+class StoreFirst(unittest.TestCase):
+    """ASC-83: every fetched item is stored before hermes is woken."""
+
+    def feeds(self):
+        return {"cadence": [item(1), item(2)], "nihongo": [item(10, "review_logged", result="got_it")]}
+
+    def test_items_are_stored_and_the_run_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds())
+            self.assertTrue(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            st = store(d)
+            self.assertEqual((st.max_seq("cadence"), st.max_seq("nihongo")), (2, 10))
+            run = st.last_run()
+            self.assertEqual(run["status"], "answered")
+            self.assertEqual(run["reply"], "noted")
+            self.assertEqual(run["counts"], {"cadence": 2, "nihongo": 1})
+            self.assertIn("## cadence (seq 1–2)", run["summary"])
+            self.assertNotIn('{"seq"', run["summary"])  # summary only, no raw items
+            st.close()
+            first = http.posts[0]["body"]["messages"][0]["content"].splitlines()[0]
+            self.assertIn(f"run {run['id']}", first)
+            self.assertTrue(list((Path(d) / "store" / "archive").glob("*/cadence.jsonl.gz")))
+
+    def test_hermes_failing_keeps_the_items_stored_and_the_cursor_put(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds(), hermes_status=502)
+            self.assertFalse(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            self.assertEqual(cursors(d), {})
+            st = store(d)
+            self.assertEqual(st.max_seq("cadence"), 2)
+            self.assertEqual(st.last_run()["status"], "failed")
+            st.close()
+            # The redelivery is stored once, not twice.
+            http.hermes_status = 200
+            self.assertTrue(ep.tick(config(d), http, Slack(), T0 + timedelta(minutes=15), log=quiet))
+            st = store(d)
+            self.assertEqual(st.stats()["apps"]["cadence"]["events"], 2)
+            st.close()
+
+    def test_a_store_that_cannot_open_blocks_hermes_and_cursors(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = config(d)
+            cfg.store_dir = Path(d) / "store"
+            cfg.store_dir.write_text("not a directory")
+            http = FakeApps(self.feeds())
+            self.assertFalse(ep.tick(cfg, http, Slack(), T0, log=quiet))
+            self.assertEqual(http.posts, [])
+            self.assertEqual(cursors(d), {})
+            self.assertTrue(status(d)["store"]["failing_since"])
+
+    def test_a_failed_app_write_leaves_that_app_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [item(1)], "nihongo": [{"seq": 5, "kind": "review_logged"}]})  # no occurred_at
+            self.assertFalse(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            content = http.posts[0]["body"]["messages"][0]["content"]
+            self.assertIn("## cadence", content)
+            self.assertNotIn("## nihongo", content)
+            self.assertEqual(cursors(d), {"cadence": 1})
+            self.assertIn("malformed", status(d)["store"]["last_error"])
+
+    def test_dry_run_stores_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            ep.tick(config(d, ["cadence"]), FakeApps({"cadence": [item(1)]}), Slack(), T0, dry_run=True, log=quiet)
+            self.assertFalse((Path(d) / "store").exists())
+
+    def test_backup_runs_once_a_day(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [item(1)]})
+            for n in range(3):
+                ep.tick(config(d, ["cadence"]), http, Slack(), T0 + timedelta(minutes=15 * n), log=quiet)
+            backups = list((Path(d) / "store" / "backup").glob("eva-*.db"))
+            self.assertEqual([b.name for b in backups], ["eva-2026-11-29.db"])
+
+
+class Backfill(unittest.TestCase):
+    def test_copies_the_feed_without_touching_cursors_or_hermes(self):
+        feed = [item(n, occurred_at=f"2026-11-{n:02d}T00:00:00Z") for n in range(1, 30)]
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": feed})
+            added = ep.backfill(config(d, ["cadence"]), http, "cadence", datetime(2026, 11, 10, tzinfo=timezone.utc), T0, log=quiet)
+            self.assertEqual(added, 20)
+            self.assertEqual(http.posts, [])
+            self.assertEqual(cursors(d), {})
+            again = ep.backfill(config(d, ["cadence"]), http, "cadence", None, T0, log=quiet)
+            self.assertEqual(again, 9)  # only the ones before the 10th were missing
+
+
+class Review(unittest.TestCase):
+    def test_sends_the_weekly_review_and_records_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [item(1, log_id="a", status="completed", session_date="2026-11-28")]})
+            ep.tick(config(d, ["cadence"]), http, Slack(), T0, log=quiet)
+            self.assertTrue(ep.review(config(d, ["cadence"]), http, T0, log=quiet))
+            msg = http.posts[-1]["body"]["messages"][0]["content"]
+            self.assertIn('section "Weekly review"', msg)
+            self.assertIn("## How Eva can help", msg)
+            self.assertIn("eva-intake-review-", http.posts[-1]["headers"]["X-Hermes-Session-Id"])
+            st = store(d)
+            self.assertEqual(st.last_run("review")["status"], "answered")
+            st.close()
 
 
 class Config(unittest.TestCase):
@@ -328,6 +447,7 @@ class Config(unittest.TestCase):
             self.assertEqual(cfg.apps[0].base_url, "https://cadence-fitness.exe.xyz")
             self.assertEqual(cfg.hermes_url, "http://127.0.0.1:9000/v1/chat/completions")
             self.assertEqual(cfg.state_dir, Path(home) / "eva-poll")
+            self.assertEqual(cfg.store_path, Path(home) / "eva-poll" / "store")
 
     def test_trove_needs_both_url_and_key(self):
         with tempfile.TemporaryDirectory() as home:

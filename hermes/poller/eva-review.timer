@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Eva weekly review on Sunday evening (Tokyo)
+
+[Timer]
+OnCalendar=Sun *-*-* 20:00:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target
