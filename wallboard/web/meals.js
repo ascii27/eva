@@ -189,9 +189,18 @@ export function trackRows(mv, today) {
   return who.map((w) => {
     const target = mv.targets[w];
     const grams = target.grams ?? targetGrams(target);
-    const planned = mv?.totals?.[today]?.[w]?.planned ?? ZERO;
+    const planned = withSnack(mv?.totals?.[today]?.[w]) ?? ZERO;
     return { who: w, target, grams, planned, kcal: frac(planned.kcal, target.kcal), protein: frac(planned.protein, grams.protein), verdict: dayVerdict(planned, target) };
   });
+}
+
+/**
+ * A person's day with their snack allowance on top (ASC-71): set aside, never
+ * planned, so it counts as calories only, and only once something is planned.
+ */
+export function withSnack(t) {
+  if (!t) return null;
+  return t.snack && t.planned.kcal ? { ...t.planned, kcal: t.planned.kcal + t.snack } : t.planned;
 }
 
 /** "1,770" */

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {
   boardMeal, boardMealId, estimateMessage, needsEstimate, imagesWanted, missingDetails, setImageFile, parseBoardMeal, restoreMeal,
   approveSuggestion, archiveMeal, cancelRequest, ate, copyWeek, parseQuick, quickAdd, missingDetails as missing2, emptyMeals, macroSplit, mealsView,
-  mondayOf, parseAte, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
+  mondayOf, parseAte, parseItems, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
   reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
   REASK_MS, type MealInput, type MealsState,
+  askCell, cellKey, cellMessage, parseRequest, parseSettings, setDraftSlot, setPin, setSettings, snackFor, swapCell, unaskCell, unapproveSuggestion, UNDO_MS, DEFAULT_SETTINGS,
 } from './meals.ts';
 import { apply, emptyState, reviveState, view } from './state.ts';
 
@@ -171,7 +172,7 @@ test('dismiss and never mind', () => {
   const m = ok(requestSuggestion(lib(), MON, 1));
   assert.equal(ok(cancelRequest(m)).request, null);
   assert.equal(cancelRequest(lib()), null);
-  assert.match(suggestMessage(MON), /week of Monday 30 Nov \(2026-11-30\).*eva-meals/);
+  assert.match(suggestMessage(m, m.request!), /week of Monday 30 Nov \(2026-11-30\).*eva-meals/);
 });
 
 test('a food photo is the plan: as planned changes nothing, else it replaces their items', () => {
@@ -366,4 +367,183 @@ test('a new dish in a suggested week needs ingredients and a portion; pictures a
   m = ok(upsertMeal(m, 'oyako', { ...dish, image: 'https://x.jp/b.jpg' }, 3));
   assert.equal(m.library.oyako.imageFile, null);
   assert.equal(reviveMeals(JSON.parse(JSON.stringify(m))).library.oyako.portion, '1 bowl (about 400 g)');
+});
+
+// ---- ASC-71: settings, portions, the draft ------------------------------------
+
+const NM = ['nozomi', 'michael'];
+const sugg = (m: MealsState, body: unknown) => {
+  const s = parseSuggestion(body, m);
+  assert.equal(typeof s, 'object', String(s));
+  return s as Exclude<typeof s, string>;
+};
+const TUE = '2026-12-01';
+const newDish = { id: 'ginger-pork', name: 'Ginger pork & cabbage', nutrition: { kcal: 510, protein: 36, fat: 22, carbs: 40 }, ingredients: [{ name: 'Pork', grams: 120 }], portion: '1 plate' };
+
+test('portions scale what a shared meal gives each person; one serving is left out', () => {
+  let m = lib();
+  const items = parseItems([{ mealId: 'salmon', who: ALL, portions: { nozomi: 0.75, michael: 1.25, mariko: 1 } }], (id) => !!m.library[id]);
+  assert.deepEqual(items, [{ mealId: 'salmon', who: ALL, portions: { nozomi: 0.75, michael: 1.25 } }]);
+  m = ok(setSlot(m, MON, 'dinner', items as Exclude<typeof items, string>));
+  assert.equal(plannedFor(m, MON, 'nozomi').kcal, 465);
+  assert.equal(plannedFor(m, MON, 'michael').kcal, 775);
+  assert.equal(plannedFor(m, MON, 'mariko').kcal, 620);
+  assert.match(String(parseItems([{ mealId: 'salmon', who: ['nozomi'], portions: { nozomi: 0.6 } }], () => true)), /portions.nozomi/);
+  // Someone not eating it can't have a portion of it.
+  assert.deepEqual(parseItems([{ mealId: 'salmon', who: ['nozomi'], portions: { michael: 0.5 } }], () => true), [{ mealId: 'salmon', who: ['nozomi'] }]);
+  // Copying a week keeps the portions.
+  const copied = ok(copyWeek(ok(setSlot(lib(), LAST, 'dinner', m.days[MON].dinner!)), LAST, MON));
+  assert.deepEqual(copied.days[MON].dinner![0].portions, { nozomi: 0.75, michael: 1.25 });
+});
+
+test('settings: defaults, validation, and the snack allowance on top of the plan', () => {
+  let m = lib();
+  assert.deepEqual(m.settings, DEFAULT_SETTINGS);
+  assert.match(String(parseSettings({ together: ['tea'], dinnerJoin: [], snack: {} })), /together/);
+  assert.match(String(parseSettings({ together: [], dinnerJoin: [], snack: { nozomi: 151.5 } })), /snack.nozomi/);
+  const st = parseSettings({ together: ['dinner'], dinnerJoin: ['mariko'], snack: { nozomi: 150, michael: 0 } });
+  m = ok(setSettings(m, st as Exclude<typeof st, string>));
+  assert.deepEqual(m.settings.snack, { nozomi: 150 });
+  assert.equal(setSettings(m, m.settings), null);
+  assert.equal(snackFor(m, MON, 'nozomi'), 150);
+  // A snack logged from a photo comes out of the allowance, never below nothing.
+  m = ok(setSlot(m, MON, 'snack', [{ mealId: 'natto-rice', who: ['nozomi'], portions: { nozomi: 0.25 } as never }].map((x) => ({ ...x, portions: undefined }))));
+  assert.equal(snackFor(m, MON, 'nozomi'), 0);
+  assert.equal(mealsView(m, MON).totals[MON].nozomi.snack, 0);
+  assert.equal(mealsView(m, MON).settings.dinnerJoin[0], 'mariko');
+  // It survives a save and a reload; junk falls back to the defaults.
+  assert.deepEqual(reviveMeals(JSON.parse(JSON.stringify(m))).settings, m.settings);
+  assert.deepEqual(reviveMeals({ ...JSON.parse(JSON.stringify(m)), settings: 'x' }).settings, DEFAULT_SETTINGS);
+});
+
+test('the Start screen\'s choices reach Eva, with who eats what', () => {
+  const q = parseRequest({ week: MON, start: 'last', asks: ['fish', 'quick', 'fish'] });
+  assert.deepEqual(q, { week: MON, start: 'last', asks: ['fish', 'quick'], redo: false });
+  assert.match(String(parseRequest({ week: MON, asks: ['caviar'] })), /asks/);
+  assert.match(String(parseRequest({ week: MON, start: 'later' })), /start/);
+  let m = ok(setTarget(lib(), 'nozomi', { kcal: 1200, protein: 36, fat: 25, carbs: 39 }));
+  m = ok(setSettings(m, { ...DEFAULT_SETTINGS, snack: { nozomi: 150 } }));
+  m = ok(requestSuggestion(m, MON, 1, { start: 'last', asks: ['fish'] }));
+  const msg = suggestMessage(m, m.request!);
+  assert.match(msg, /last week's plan/);
+  assert.match(msg, /fish at least twice/);
+  assert.match(msg, /Breakfast and Lunch: planned for each person separately/);
+  assert.match(msg, /Dinner: one meal together \(dinner also for Mariko and Sarina/);
+  assert.match(msg, /Nozomi 150 kcal/);
+  assert.match(msg, /3 alternates/);
+  // The same ask again soon just stands; a different one goes through.
+  assert.equal(requestSuggestion(m, MON, 2, { start: 'last', asks: ['fish'] }), null);
+  assert.ok(requestSuggestion(m, MON, 2, { start: 'fresh', asks: [] }));
+});
+
+test('a draft: alternates, swaps and portions on the board, pins, and approving it', () => {
+  let m = ok(requestSuggestion(lib(), MON, 1));
+  const body = {
+    week: MON, meals: [newDish], note: 'Fish Tuesday',
+    days: {
+      [MON]: { breakfast: [{ mealId: 'natto-rice', who: ['nozomi'] }, { mealId: 'oyakodon', who: ['michael'] }], dinner: [{ mealId: 'ginger-pork', who: ALL, portions: { nozomi: 0.75 } }] },
+      [TUE]: { dinner: [{ mealId: 'salmon', who: ALL }] },
+    },
+    alts: { [cellKey(MON, 'dinner', 'michael')]: ['salmon', 'oyakodon'], [cellKey(TUE, 'dinner', 'michael')]: ['ginger-pork'] },
+  };
+  m = suggest(m, sugg(m, body), 2);
+  const s = m.suggestion!;
+  assert.deepEqual(s.alts, body.alts);
+  assert.deepEqual([s.pins, s.edited, s.asking, s.asked], [[], [], {}, { start: 'fresh', asks: [] }]);
+  assert.match(String(parseSuggestion({ ...body, alts: { [cellKey(MON, 'lunch', 'michael')]: ['salmon'] } }, lib())), /not a meal/);
+  assert.match(String(parseSuggestion({ ...body, alts: { [cellKey(MON, 'dinner', 'michael')]: ['ghost'] } }, lib())), /known meal/);
+
+  // Swap Tuesday's dinner and size Michael's share: the cell is edited.
+  m = ok(setDraftSlot(m, TUE, 'dinner', [{ mealId: 'ginger-pork', who: ALL, portions: { michael: 1.25 } }]));
+  assert.deepEqual(m.suggestion!.edited, [cellKey(TUE, 'dinner', 'michael')]);
+  assert.deepEqual(m.suggestion!.alts[cellKey(TUE, 'dinner', 'michael')], ['salmon']); // Eva's pick, to swap back to
+  assert.equal(setDraftSlot(m, TUE, 'dinner', m.suggestion!.days[TUE].dinner), null);
+  assert.match(String(setDraftSlot(m, '2026-12-08', 'dinner', [])), /not in the suggested week/);
+  assert.match(String(setDraftSlot(m, TUE, 'dinner', [{ mealId: 'ghost', who: ALL }])), /no such meal/);
+  // The real plan is untouched until it's approved.
+  assert.equal(m.days[TUE], undefined);
+
+  m = ok(setPin(m, cellKey(MON, 'breakfast', 'nozomi'), true));
+  assert.equal(setPin(m, cellKey(MON, 'breakfast', 'nozomi'), true), null);
+  assert.match(String(setPin(m, cellKey(MON, 'lunch', 'nozomi'), true)), /no such meal/);
+
+  const approved = ok(approveSuggestion(m, 3));
+  assert.deepEqual(approved.days[TUE].dinner, [{ mealId: 'ginger-pork', who: ALL, portions: { michael: 1.25 } }]);
+  assert.equal(approved.library['ginger-pork'].source, 'suggestion');
+});
+
+test('only new meals the week uses join the library, not unused alternates', () => {
+  let m = ok(requestSuggestion(lib(), MON, 1));
+  m = suggest(m, sugg(m, { week: MON, meals: [newDish], days: { [MON]: { dinner: [{ mealId: 'salmon', who: ALL }] } }, alts: { [cellKey(MON, 'dinner', 'michael')]: ['ginger-pork'] } }), 2);
+  assert.equal(ok(approveSuggestion(m, 3)).library['ginger-pork'], undefined);
+});
+
+test('redo keeps what the family pinned or changed, whatever Eva sends for it', () => {
+  let m = ok(requestSuggestion(lib(), MON, 1, { start: 'last', asks: ['fish'] }));
+  m = suggest(m, sugg(m, { week: MON, meals: [newDish], days: { [MON]: { breakfast: [{ mealId: 'natto-rice', who: ['nozomi'] }], dinner: [{ mealId: 'ginger-pork', who: ALL }] }, [TUE]: { dinner: [{ mealId: 'salmon', who: ALL }] } } }), 2);
+  m = ok(setPin(m, cellKey(MON, 'dinner', 'michael'), true));
+  m = ok(setDraftSlot(m, TUE, 'dinner', [{ mealId: 'salmon', who: ALL, portions: { nozomi: 0.5 } }]));
+  assert.match(String(requestSuggestion(lib(), MON, 3, { redo: true })), /no plan of Eva/);
+  m = ok(requestSuggestion(m, MON, 3, { redo: true }));
+  assert.deepEqual(m.request!.keep.sort(), [cellKey(MON, 'dinner', 'michael'), cellKey(TUE, 'dinner', 'michael')].sort());
+  assert.deepEqual([m.request!.start, m.request!.asks], ['last', ['fish']]); // the first ask carries over
+  assert.match(suggestMessage(m, m.request!), /REDO.*2026-11-30\/dinner\/michael/);
+  // Eva's redo changes everything, kept cells included: the server puts those back.
+  m = suggest(m, sugg(m, { week: MON, days: { [MON]: { breakfast: [{ mealId: 'oyakodon', who: ['nozomi'] }], dinner: [{ mealId: 'oyakodon', who: ALL }] }, [TUE]: { dinner: [{ mealId: 'oyakodon', who: ALL }] } } }), 4);
+  const s = m.suggestion!;
+  assert.deepEqual(s.days[MON].dinner, [{ mealId: 'ginger-pork', who: ALL }]);
+  assert.deepEqual(s.days[TUE].dinner, [{ mealId: 'salmon', who: ALL, portions: { nozomi: 0.5 } }]);
+  assert.deepEqual(s.days[MON].breakfast, [{ mealId: 'oyakodon', who: ['nozomi'] }]); // not kept: hers
+  assert.ok(s.meals.some((x) => x.id === 'ginger-pork'));                            // the kept new dish rides along
+  assert.deepEqual(s.pins.sort(), [cellKey(MON, 'dinner', 'michael'), cellKey(TUE, 'dinner', 'michael')].sort());
+  assert.deepEqual(s.asked, { start: 'last', asks: ['fish'] });
+});
+
+test('asking Eva about one meal, and her answer', () => {
+  let m = ok(requestSuggestion(lib(), MON, 1));
+  m = suggest(m, sugg(m, { week: MON, days: { [MON]: { dinner: [{ mealId: 'oyakodon', who: ALL, portions: { nozomi: 0.75 } }] } }, alts: { [cellKey(MON, 'dinner', 'michael')]: ['salmon'] } }), 2);
+  const key = cellKey(MON, 'dinner', 'michael');
+  assert.match(String(askCell(m, key, 'caviar', 3)), /want/);
+  assert.match(String(askCell(m, cellKey(MON, 'lunch', 'michael'), 'fish', 3)), /no such meal/);
+  m = ok(askCell(m, key, 'fish', 3));
+  assert.equal(askCell(m, key, 'fish', 4), null);
+  const msg = cellMessage(m, key, 'fish');
+  assert.match(msg, /something with fish for Monday 30 Nov dinner \(Michael, Nozomi, Mariko, Sarina\) instead of "Oyakodon"/);
+  assert.match(msg, /swap 2026-11-30\/dinner\/michael/);
+  assert.equal(ok(unaskCell(m, key)).suggestion!.asking[key], undefined);
+  // hermes answers with a new dish: eaters and portions stay, the old meal becomes an alternate.
+  assert.match(String(swapCell(m, key, { mealId: 'cod' }, 5)), /no such meal/);
+  const cod = { ...newDish, id: 'cod', name: 'Cod foil bake' };
+  m = ok(swapCell(m, key, { mealId: 'cod', meals: [cod] }, 5));
+  const s = m.suggestion!;
+  assert.deepEqual(s.days[MON].dinner, [{ mealId: 'cod', who: ALL, portions: { nozomi: 0.75 } }]);
+  assert.deepEqual(s.alts[key], ['oyakodon', 'salmon']);
+  assert.equal(s.asking[key], undefined);
+  assert.deepEqual(s.edited, [key]);
+  assert.ok(s.meals.some((x) => x.id === 'cod'));
+});
+
+test('an old saved state (before ASC-71) still loads', () => {
+  const old = { library: {}, days: {}, targets: {}, request: { week: MON, at: 5 }, suggestion: { week: MON, days: {}, meals: [], note: null, at: 1 } };
+  const m = reviveMeals(old);
+  assert.deepEqual(m.request, { week: MON, at: 5, start: 'fresh', asks: [], keep: [] });
+  assert.deepEqual([m.suggestion!.alts, m.suggestion!.pins, m.suggestion!.edited, m.suggestion!.asking, m.suggestion!.asked], [{}, [], [], {}, { start: 'fresh', asks: [] }]);
+  assert.deepEqual(m.settings, DEFAULT_SETTINGS);
+});
+
+test('"Use this plan" can be undone for a few minutes: the old week and the draft come back', () => {
+  let m = ok(setSlot(lib(), MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  m = ok(requestSuggestion(m, MON, 1));
+  m = suggest(m, sugg(m, { week: MON, meals: [newDish], days: { [TUE]: { dinner: [{ mealId: 'ginger-pork', who: ALL }] } } }), 2);
+  const draft = m.suggestion;
+  const used = ok(approveSuggestion(m, 1000));
+  assert.equal(used.days[MON], undefined);
+  assert.ok(used.library['ginger-pork']);
+  assert.match(String(unapproveSuggestion(used, 1000 + UNDO_MS + 1)), /too late/);
+  const back = ok(unapproveSuggestion(used, 2000));
+  assert.deepEqual(back.days[MON].dinner, [{ mealId: 'salmon', who: ALL }]);
+  assert.equal(back.days[TUE], undefined);
+  assert.equal(back.library['ginger-pork'], undefined);
+  assert.deepEqual(back.suggestion, draft);
+  assert.match(String(unapproveSuggestion(back, 2001)), /too late/);
 });

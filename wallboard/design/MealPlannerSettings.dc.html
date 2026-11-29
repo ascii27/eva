@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meal planner · settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#d6c7ae}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.eb{font-size:20px;line-height:26px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4b4034;margin:0}
+.sp{font-family:'Space Grotesk',Inter,sans-serif;font-variant-numeric:tabular-nums}
+.av{border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none}
+.row{display:flex;align-items:center;gap:20px;min-height:88px;padding:0 20px 0 24px;border-radius:20px;background:#f1e6d3}
+.row b{width:170px;font-size:24px}
+.seg{display:flex;padding:4px;border-radius:999px;background:#fffaf1;border:2px solid #c9b89c}
+.seg button{height:56px;padding:0 24px;border-radius:999px;border:0;background:transparent;font-size:20px;font-weight:600}
+.seg button.on{background:#0b6760;color:#fff}
+.tog{height:64px;padding:0 20px 0 8px;border-radius:999px;background:#fffaf1;border:2px solid #c9b89c;font-size:20px;font-weight:600;display:inline-flex;align-items:center;gap:10px}
+.tog.on{background:#cfe9e1;border-color:#0b6760}
+.stp{width:56px;height:56px;border-radius:50%;border:0;background:#fffaf1;font-size:28px;font-weight:600;display:grid;place-items:center}
+.pc{flex:1;min-width:0;padding:22px 24px;border-radius:24px;background:#f1e6d3;display:flex;flex-direction:column;gap:16px}
+.line{display:flex;align-items:center;gap:14px;font-size:20px}
+.line .l{flex:1;min-width:0;color:#1d1712;font-weight:600}
+.line .l span{display:block;font-size:16px;font-weight:500;color:#4b4034}
+</style>
+</helmet>
+<div style="width:1600px;height:920px;box-sizing:border-box;padding:40px 48px;background:#fffaf1;border:1px solid #c9b89c;border-radius:28px;font-family:Inter,system-ui,sans-serif;color:#1d1712;display:flex;flex-direction:column;gap:26px;overflow:hidden">
+  <div style="display:flex;align-items:center;gap:28px;min-height:72px">
+    <button type="button" style="height:72px;padding:0 28px 0 20px;border-radius:999px;background:#dccdb4;border:0;font-size:22px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Planner</button>
+    <h2 style="margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:44px;line-height:52px;font-weight:600;letter-spacing:-0.01em">Meal settings</h2>
+    <span style="flex:1"></span>
+    <span style="font-size:19px;color:#4b4034">Used for every plan Eva makes</span>
+    <button type="button" aria-label="Close" style="width:72px;height:72px;border-radius:50%;background:#f1e6d3;border:0;display:grid;place-items:center;color:#4b4034"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <p class="eb">Who eats what</p>
+    <div class="row"><b>Breakfast</b><div class="seg"><button type="button" class="on">Each of us</button><button type="button">Together</button></div><span style="font-size:18px;color:#4b4034">Nozomi and Michael · planned separately</span></div>
+    <div class="row"><b>Lunch</b><div class="seg"><button type="button" class="on">Each of us</button><button type="button">Together</button></div><span style="font-size:18px;color:#4b4034">Nozomi and Michael · planned separately</span></div>
+    <div class="row"><b>Dinner</b><div class="seg"><button type="button">Each of us</button><button type="button" class="on">Together</button></div>
+      <span style="font-size:18px;color:#4b4034">Joining:</span>
+      <button type="button" class="tog on"><span class="av" style="width:46px;height:46px;font-size:16px;background:#e7defa;color:#4a3480">Ma</span>Mariko</button>
+      <button type="button" class="tog on"><span class="av" style="width:46px;height:46px;font-size:16px;background:#fbdde6;color:#8c2a4f">Sa</span>Sarina</button>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <p class="eb">Each of you</p>
+    <div style="display:flex;gap:20px">
+      <sc-for list="{{people}}" as="p" hint-placeholder-count="2">
+        <div class="pc">
+          <div style="display:flex;align-items:center;gap:14px"><span class="av" style="width:56px;height:56px;font-size:20px;background:{{p.bg}};color:#fff">{{p.ini}}</span><b style="font-size:26px">{{p.name}}</b><span style="flex:1"></span><span style="font-size:18px;color:#4b4034"><span class="sp" style="font-size:22px;color:#1d1712">{{p.kcalT}}</span> kcal a day · targets in Targets</span></div>
+          <div class="line"><span class="l">Snack allowance<span>Set aside each day, not planned</span></span><button type="button" class="stp" aria-label="Less" onClick="{{p.down}}">−</button><span class="sp" style="width:100px;text-align:center;font-size:30px">{{p.snack}}</span><button type="button" class="stp" aria-label="More" onClick="{{p.up}}">+</button><span style="width:44px;font-size:18px;color:#4b4034">kcal</span></div>
+          <div class="line"><span class="l">Plans to<span>What’s left for meals</span></span><span class="sp" style="font-size:30px">{{p.left}}</span><span style="width:44px;font-size:18px;color:#4b4034">kcal</span></div>
+        </div>
+      </sc-for>
+    </div>
+    <p style="margin:4px 0 0;font-size:18px;color:#4b4034">Eva sizes each person’s dinner portion to what’s left. Mariko and Sarina get one serving.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":920}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { no: 150, mi: 150 }; }
+  renderVals() {
+    const s = this.state;
+    const fmt = (n) => n.toLocaleString('en-US');
+    const mk = (id, name, ini, bg, kcalT) => ({
+      name, ini, bg, kcalT: fmt(kcalT), snack: s[id], left: fmt(kcalT - s[id]),
+      down: () => this.setState({ [id]: Math.max(0, s[id] - 50) }),
+      up: () => this.setState({ [id]: Math.min(600, s[id] + 50) }),
+    });
+    return { people: [mk('no', 'Nozomi', 'No', '#934606', 1200), mk('mi', 'Michael', 'Mi', '#24559e', 1500)] };
+  }
+}
+</script>
+</body>
+</html>

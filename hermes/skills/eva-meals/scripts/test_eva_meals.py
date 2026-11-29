@@ -36,5 +36,28 @@ class Summary(unittest.TestCase):
         self.assertEqual(em.missing({**full, "ingredients": [{"name": "Salmon", "grams": None}]}), ["ingredients"])
 
 
+class Draft(unittest.TestCase):
+    def test_portions_and_cells(self):
+        it = {"mealId": "salmon", "who": ["michael", "nozomi", "mariko"], "portions": {"michael": 1.25, "nozomi": 0.75}}
+        self.assertEqual(em.eaters(it), "michael ×1.25, nozomi ×0.75, mariko")
+        self.assertEqual(em.cell_key("2026-11-30", "dinner", it), "2026-11-30/dinner/michael")
+
+    def test_suggestion_shows_what_the_family_did(self):
+        v = {
+            "weeks": [], "library": [{"id": "salmon", "name": "Grilled salmon", "nutrition": {"kcal": 620, "protein": 38}}],
+            "days": {}, "targets": {}, "totals": {}, "request": None, "settings": {"together": ["dinner"]},
+            "suggestion": {"week": "2026-11-30", "note": "Fish", "meals": [{"id": "cod", "name": "Cod bake"}],
+                           "days": {"2026-11-30": {"dinner": [{"mealId": "cod", "who": ["michael"]}]}},
+                           "alts": {"2026-11-30/dinner/michael": ["salmon"]}, "pins": [], "edited": ["2026-11-30/dinner/michael"],
+                           "asking": {"2026-11-30/dinner/michael": {"want": "protein", "at": 1}}},
+        }
+        s = em.summary(v)["suggestion"]
+        self.assertEqual(s["plan"], {"2026-11-30": {"dinner": ["Cod bake (michael)"]}})
+        self.assertEqual(s["alts"], {"2026-11-30/dinner/michael": ["Grilled salmon"]})
+        self.assertEqual(s["asking"], {"2026-11-30/dinner/michael": "protein"})
+        self.assertNotIn("pins", s)
+        self.assertEqual(em.summary(v)["settings"], {"together": ["dinner"]})
+
+
 if __name__ == "__main__":
     unittest.main()

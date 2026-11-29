@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meal planner · review Eva's week</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#d6c7ae}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.eb{font-size:18px;line-height:24px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4b4034;margin:0}
+.sp{font-family:'Space Grotesk',Inter,sans-serif;font-variant-numeric:tabular-nums}
+.av{border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none}
+.card{position:relative;min-width:0;min-height:0;box-sizing:border-box;border-radius:14px;background:#fffaf1;border:1px solid #c9b89c;box-shadow:0 1px 2px rgba(50,35,15,.12);padding:0;text-align:left;display:flex;overflow:hidden}
+.card.sel{box-shadow:0 0 0 3px #0b6760,0 10px 24px rgba(50,35,15,.2)}
+.card.swapped{border:2px solid #0b6760}
+.card.tall{flex-direction:column}
+.ph{flex:none;display:grid;place-items:center;color:rgba(29,23,18,.35)}
+.tall .ph{height:58px}
+.row .ph{width:12px}
+.wide .ph{width:96px}
+.cb{flex:1;min-width:0;min-height:0;padding:7px 10px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.cn{font-size:15px;line-height:19px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wide .cn{font-size:19px;line-height:24px;-webkit-line-clamp:1}
+.cm{font-size:13px;line-height:17px;color:#4b4034;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wide .cm{font-size:16px;line-height:21px}
+.por{display:flex;gap:4px;margin-top:2px}
+.por span{height:22px;padding:0 7px;border-radius:999px;font-size:12px;line-height:22px;font-weight:700;white-space:nowrap}
+.tag{position:absolute;right:6px;top:6px;height:20px;padding:0 7px;border-radius:999px;background:#0b6760;color:#fff;font-size:11px;line-height:20px;font-weight:700;letter-spacing:.06em}
+.pinb{position:absolute;right:6px;bottom:6px;width:24px;height:24px;border-radius:50%;background:#1d1712;color:#fffaf1;display:grid;place-items:center}
+.lab{display:flex;flex-direction:column;justify-content:center;gap:4px;font-size:18px;font-weight:600;color:#1d1712;min-width:0}
+.lab .pp{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:#4b4034}
+.dh{display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;letter-spacing:.06em;color:#4b4034}
+.alt{width:100%;min-height:74px;box-sizing:border-box;padding:8px 14px 8px 8px;border-radius:18px;background:#f1e6d3;border:0;display:flex;align-items:center;gap:14px;text-align:left}
+.alt .aph{width:58px;height:58px;border-radius:12px;flex:none;display:grid;place-items:center;color:rgba(29,23,18,.35)}
+.dl{height:30px;padding:0 10px;border-radius:999px;font-size:15px;line-height:30px;font-weight:700;white-space:nowrap}
+.dl.up{background:#cfe9e1;color:#0b6760}
+.dl.dn{background:#efe3cf;color:#4b4034}
+.lib{min-width:0;height:100px;box-sizing:border-box;border-radius:16px;background:#fffaf1;border:1px solid #c9b89c;padding:0;display:flex;flex-direction:column;overflow:hidden;text-align:left}
+.lib .lph{height:42px;display:grid;place-items:center;color:rgba(29,23,18,.35)}
+.lib b{padding:6px 10px 0;font-size:14px;line-height:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ask{height:52px;padding:0 18px;border-radius:999px;background:#f1e6d3;border:2px solid #c9b89c;font-size:18px;font-weight:600}
+.pill{height:72px;padding:0 28px;border-radius:999px;border:0;font-size:22px;font-weight:600;display:flex;align-items:center;gap:10px}
+.prow{display:flex;align-items:center;gap:12px;min-height:60px;padding:0 10px 0 12px;border-radius:18px;background:#f1e6d3}
+.stp{width:48px;height:48px;border-radius:50%;border:0;background:#fffaf1;font-size:26px;line-height:1;font-weight:600;display:grid;place-items:center}
+.stp[disabled]{opacity:.35}
+.out{height:48px;padding:0 16px;border-radius:999px;border:2px solid #c9b89c;background:transparent;font-size:17px;font-weight:600;white-space:nowrap}
+.out.on{background:#1d1712;border-color:#1d1712;color:#fffaf1}
+</style>
+</helmet>
+<div style="position:relative;width:1600px;height:920px;box-sizing:border-box;padding:32px 44px 32px;background:#fffaf1;border:1px solid #c9b89c;border-radius:28px;font-family:Inter,system-ui,sans-serif;color:#1d1712;display:flex;flex-direction:column;gap:18px;overflow:hidden">
+
+  <div style="display:flex;align-items:center;gap:22px;min-height:72px">
+    <button type="button" class="pill" style="background:#dccdb4;padding:0 26px 0 18px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Start</button>
+    <h2 style="margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:44px;line-height:52px;font-weight:600;letter-spacing:-0.01em;white-space:nowrap">Eva’s plan<span style="margin-left:18px;font-family:Inter;font-size:24px;font-weight:600;color:#4b4034">Next week · 30 Nov – 6 Dec</span></h2>
+    <span style="height:40px;padding:0 16px;border-radius:999px;border:2px dashed #c9b89c;font-size:17px;line-height:36px;font-weight:600;color:#4b4034;box-sizing:border-box;white-space:nowrap">Draft · not on the board yet</span>
+    <span style="flex:1"></span>
+    <button type="button" class="pill" style="background:#dccdb4" onClick="{{redo}}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>Redo unpinned</button>
+    <button type="button" class="pill" style="background:#0b6760;color:#fff" onClick="{{approve}}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Use this plan</button>
+    <button type="button" aria-label="Close" style="width:72px;height:72px;border-radius:50%;background:#f1e6d3;border:0;display:grid;place-items:center;color:#4b4034"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex;gap:22px">
+    <div style="width:240px;flex:none;display:flex;flex-direction:column;gap:12px">
+      <p class="eb">A day, on average</p>
+      <sc-for list="{{people}}" as="p" hint-placeholder-count="2">
+        <div style="padding:12px 16px;border-radius:20px;background:#f1e6d3;display:flex;flex-direction:column;gap:7px">
+          <div style="display:flex;align-items:center;gap:10px"><span class="av" style="width:38px;height:38px;font-size:14px;background:{{p.bg}};color:{{p.fg}}">{{p.ini}}</span><b style="font-size:20px">{{p.name}}</b></div>
+          <div style="font-size:16px;color:#4b4034"><span class="sp" style="font-size:24px;color:#1d1712">{{p.kcal}}</span> / {{p.kcalT}} kcal</div>
+          <div style="margin-top:-6px;font-size:14px;color:#4b4034">incl. {{p.snack}} kcal for snacks</div>
+          <div style="position:relative;height:10px;border-radius:5px;background:#fffaf1"><div style="position:absolute;left:0;top:0;bottom:0;border-radius:5px;width:{{p.kw}};background:{{p.kc}}"></div><div style="position:absolute;left:80%;top:-3px;bottom:-3px;width:2px;background:#1d1712"></div></div>
+          <div style="font-size:16px;color:#4b4034"><span class="sp" style="font-size:22px;color:#0b6760">{{p.prot}}</span> / {{p.protT}} g protein</div>
+          <div style="font-size:15px;line-height:20px;font-weight:600;color:{{p.vc}}">{{p.verdict}}</div>
+        </div>
+      </sc-for>
+      <div style="padding:10px 16px;border-radius:16px;border:2px dashed #c9b89c;font-size:16px;line-height:22px;color:#4b4034"><b style="color:#1d1712">Mariko &amp; Sarina</b><br>Dinners with us · no targets</div>
+      <span style="flex:1"></span>
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        <span style="width:38px;height:38px;flex:none;border-radius:50%;background:#cfe9e1;color:#0b6760;display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg></span>
+        <p style="margin:0;font-size:15px;line-height:21px;color:#1d1712">Dinner together, sized to each of you. Nozomi’s lunches skip the rice to fit 1,200 with her snack. Fish Tue and Fri; 5 new recipes.</p>
+      </div>
+    </div>
+
+    <div style="flex:1;min-width:0;display:grid;grid-template-columns:112px repeat(7, minmax(0, 1fr));grid-template-rows:34px 100px 100px 116px 116px minmax(0, 1fr);gap:9px">
+      <span></span>
+      <span class="dh">MON <span class="sp" style="font-size:19px;color:#1d1712">30</span></span>
+      <span class="dh">TUE <span class="sp" style="font-size:19px;color:#1d1712">1</span></span>
+      <span class="dh">WED <span class="sp" style="font-size:19px;color:#1d1712">2</span></span>
+      <span class="dh">THU <span class="sp" style="font-size:19px;color:#1d1712">3</span></span>
+      <span class="dh">FRI <span class="sp" style="font-size:19px;color:#1d1712">4</span></span>
+      <span class="dh">SAT <span class="sp" style="font-size:19px;color:#1d1712">5</span></span>
+      <span class="dh">SUN <span class="sp" style="font-size:19px;color:#1d1712">6</span></span>
+      <div class="lab" style="grid-column:1;grid-row:2">Breakfast<span class="pp"><span class="av" style="width:26px;height:26px;font-size:11px;background:#934606;color:#fff">No</span>Nozomi</span></div>
+      <div class="lab" style="grid-column:1;grid-row:3"><span class="pp"><span class="av" style="width:26px;height:26px;font-size:11px;background:#24559e;color:#fff">Mi</span>Michael</span></div>
+      <div class="lab" style="grid-column:1;grid-row:4">Lunch<span class="pp"><span class="av" style="width:26px;height:26px;font-size:11px;background:#934606;color:#fff">No</span>Nozomi</span></div>
+      <div class="lab" style="grid-column:1;grid-row:5"><span class="pp"><span class="av" style="width:26px;height:26px;font-size:11px;background:#24559e;color:#fff">Mi</span>Michael</span></div>
+      <div class="lab" style="grid-column:1;grid-row:6">Dinner<span class="pp">Together</span></div>
+      <sc-for list="{{cells}}" as="c" hint-placeholder-count="30">
+        <button type="button" class="{{c.cls}}" style="grid-column: {{c.gc}} / span {{c.span}}; grid-row: {{c.gr}}" onClick="{{c.select}}" aria-label="{{c.aria}}">
+          <span class="ph" style="background:{{c.tone}}"><sc-if value="{{c.photo}}" hint-placeholder-val="{{true}}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/></svg></sc-if></span>
+          <span class="cb"><span class="cn">{{c.name}}</span><span class="cm">{{c.meta}}</span>
+            <sc-if value="{{c.shared}}" hint-placeholder-val="{{false}}"><span class="por"><sc-for list="{{c.por}}" as="q" hint-placeholder-count="2"><span style="background:{{q.bg}};color:{{q.fg}}">{{q.text}}</span></sc-for></span></sc-if>
+          </span>
+          <sc-if value="{{c.isNew}}" hint-placeholder-val="{{false}}"><span class="tag">NEW</span></sc-if>
+          <sc-if value="{{c.pinned}}" hint-placeholder-val="{{false}}"><span class="pinb"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 7 3 3H7l3-3z"/><path d="M12 16v5"/></svg></span></sc-if>
+        </button>
+      </sc-for>
+    </div>
+  </div>
+
+  <sc-if value="{{hasSel}}" hint-placeholder-val="{{true}}">
+    <div style="position:absolute;top:0;right:0;bottom:0;width:580px;box-sizing:border-box;padding:30px 32px 28px;background:#fffaf1;border-left:1px solid #c9b89c;box-shadow:-20px 0 40px rgba(50,35,15,.18);display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:flex-start;gap:12px">
+        <div style="flex:1;min-width:0"><p class="eb">{{sel.where}}</p><h3 style="margin:2px 0 0;font-family:'Space Grotesk',Inter,sans-serif;font-size:30px;line-height:36px;font-weight:600">{{sel.name}}</h3><div style="margin-top:4px;font-size:17px;color:#4b4034"><span class="sp" style="color:#1d1712">{{sel.kcal}}</span> kcal · <span class="sp" style="color:#0b6760">{{sel.p}} g</span> protein a serving · {{sel.source}}</div></div>
+        <button type="button" aria-label="{{sel.pinLabel}}" onClick="{{togglePin}}" style="width:56px;height:56px;flex:none;border-radius:50%;border:2px solid {{sel.pinBorder}};background:{{sel.pinBg}};color:{{sel.pinFg}};display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 7 3 3H7l3-3z"/><path d="M12 16v5"/></svg></button>
+        <button type="button" aria-label="Recipe and details" style="width:56px;height:56px;flex:none;border-radius:50%;border:0;background:#f1e6d3;display:grid;place-items:center;color:#4b4034"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+        <button type="button" aria-label="Close" onClick="{{close}}" style="width:56px;height:56px;flex:none;border-radius:50%;background:#f1e6d3;border:0;display:grid;place-items:center;color:#4b4034"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+
+      <p class="eb">{{sel.portionHead}}</p>
+      <sc-for list="{{sel.rows}}" as="r" hint-placeholder-count="2">
+        <div class="prow">
+          <span class="av" style="width:36px;height:36px;font-size:13px;background:{{r.bg}};color:{{r.fg}}">{{r.ini}}</span>
+          <b style="font-size:18px;width:80px">{{r.name}}</b>
+          <sc-if value="{{r.eating}}" hint-placeholder-val="{{true}}">
+            <button type="button" class="stp" aria-label="Smaller portion" onClick="{{r.down}}" disabled="{{r.minned}}">−</button>
+            <span class="sp" style="width:40px;text-align:center;font-size:26px">{{r.portion}}</span>
+            <button type="button" class="stp" aria-label="Bigger portion" onClick="{{r.up}}" disabled="{{r.maxed}}">+</button>
+            <span style="flex:1;font-size:15px;color:#4b4034;text-align:right">{{r.kcal}} kcal</span>
+          </sc-if>
+        </div>
+      </sc-for>
+      <sc-if value="{{sel.isDinner}}" hint-placeholder-val="{{true}}"><p style="margin:-4px 0 0;font-size:15px;color:#4b4034">Mariko and Sarina: one serving each. Swapping dinner changes it for everyone.</p></sc-if>
+
+      <p class="eb" style="margin-top:4px">Swap for one of Eva’s other picks</p>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <sc-for list="{{sel.alts}}" as="a" hint-placeholder-count="3">
+          <button type="button" class="alt" onClick="{{a.pick}}">
+            <span class="aph" style="background:{{a.tone}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/></svg></span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><b style="font-size:18px;line-height:23px">{{a.name}}</b><span style="font-size:15px;color:#4b4034">{{a.meta}}</span></span>
+            <span class="{{a.dcls}}">{{a.delta}}</span>
+          </button>
+        </sc-for>
+      </div>
+
+      <p class="eb" style="margin-top:4px">Or one of ours</p>
+      <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px">
+        <sc-for list="{{sel.lib}}" as="l" hint-placeholder-count="4">
+          <button type="button" class="lib" onClick="{{l.pick}}"><span class="lph" style="background:{{l.tone}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/></svg></span><b>{{l.name}}</b></button>
+        </sc-for>
+      </div>
+
+      <sc-if value="{{sel.asking}}" hint-placeholder-val="{{false}}">
+        <div style="min-height:52px;padding:0 20px;border-radius:999px;background:#cfe9e1;display:flex;align-items:center;font-size:17px;font-weight:600;color:#0b6760">Eva is finding something {{sel.askingLabel}} · about a minute</div>
+      </sc-if>
+      <sc-if value="{{sel.notAsking}}" hint-placeholder-val="{{true}}">
+        <div style="display:flex;gap:10px;align-items:center">
+          <span style="font-size:18px;font-weight:600;color:#4b4034;margin-right:4px">Ask Eva:</span>
+          <sc-for list="{{sel.asks}}" as="k" hint-placeholder-count="3"><button type="button" class="ask" onClick="{{k.go}}">{{k.label}}</button></sc-for>
+        </div>
+      </sc-if>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{redoing}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:780px;box-sizing:border-box;padding:18px 24px;border-radius:28px;background:#f1e6d3;border:1px solid #c9b89c;box-shadow:0 16px 40px rgba(60,40,20,.18);display:flex;align-items:center;gap:16px">
+      <span style="width:56px;height:56px;border-radius:50%;background:#cfe9e1;color:#0b6760;display:grid;place-items:center;flex:none"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg></span>
+      <span style="flex:1;display:flex;flex-direction:column"><b style="font-size:22px">Eva is redoing the unpinned meals</b><span style="font-size:18px;color:#4b4034">Keeping {{pinCount}} you pinned or swapped, and your portions · a few minutes</span></span>
+      <button type="button" class="pill" style="height:64px;background:#dccdb4" onClick="{{cancelRedo}}">Never mind</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{done}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:780px;box-sizing:border-box;padding:18px 18px 18px 24px;border-radius:28px;background:#f1e6d3;border:1px solid #c9b89c;box-shadow:0 16px 40px rgba(60,40,20,.18);display:flex;align-items:center;gap:16px">
+      <span style="width:56px;height:56px;border-radius:50%;background:#0b6760;color:#fff;display:grid;place-items:center;flex:none"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      <span style="flex:1;display:flex;flex-direction:column"><b style="font-size:22px">Next week is planned</b><span style="font-size:18px;color:#4b4034">On the board for Nozomi, Michael and the girls’ dinners</span></span>
+      <button type="button" class="pill" style="height:80px;padding:0 32px;background:#dccdb4" onClick="{{undo}}">Undo</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":920}}'>
+const M = {
+  natto: { name: 'Egg, natto & tofu miso set', kcal: 400, p: 28, tone: '#efe0c2' },
+  yog: { name: 'Plain yogurt, boiled eggs & fruit', kcal: 380, p: 30, tone: '#f3ead8' },
+  tama: { name: 'Tamagoyaki, rice & miso soup', kcal: 420, p: 22, tone: '#f4e2b0', isNew: true },
+  onigiri: { name: 'Salmon onigiri & miso soup', kcal: 390, p: 24, tone: '#f2d9c8', isNew: true },
+  pdr: { name: 'Protein drink & small rice', kcal: 324, p: 32, tone: '#e6e1d6' },
+  saladlite: { name: 'Chicken breast salad, no rice', kcal: 330, p: 43, tone: '#dfe8c9' },
+  salad: { name: 'Chicken breast salad & small rice', kcal: 450, p: 45, tone: '#dfe8c9' },
+  oyako: { name: 'Oyakodon, lighter', kcal: 520, p: 38, tone: '#f1d9a8', isNew: true },
+  soba: { name: 'Soba with chicken & greens', kcal: 480, p: 34, tone: '#e3dcc8' },
+  poke: { name: 'Tuna & avocado rice bowl', kcal: 520, p: 36, tone: '#f0d2cc', isNew: true },
+  tofusalad: { name: 'Tofu & egg salad bowl', kcal: 310, p: 26, tone: '#e9ecd6', isNew: true },
+  riceegg: { name: 'Rice and egg', kcal: 277, p: 11, tone: '#f3e3bb' },
+  nabe: { name: 'Pork & tofu shabu nabe', kcal: 480, p: 42, tone: '#e8d5cc' },
+  saba: { name: 'Saba shioyaki set with tofu', kcal: 520, p: 40, tone: '#d8dde0' },
+  ginger: { name: 'Ginger pork & cabbage', kcal: 510, p: 36, tone: '#ecd2b6', isNew: true },
+  stir: { name: 'Chicken & cabbage stir-fry', kcal: 470, p: 46, tone: '#e5e2c4' },
+  salmon: { name: 'Grilled salmon teishoku', kcal: 500, p: 42, tone: '#f2d4c4' },
+  hamburg: { name: 'Tofu hamburg steak', kcal: 430, p: 30, tone: '#e6d3c0', isNew: true },
+  mizutaki: { name: 'Chicken mizutaki nabe', kcal: 460, p: 44, tone: '#e9e3d3', isNew: true },
+  cod: { name: 'Cod & mushroom foil bake', kcal: 380, p: 36, tone: '#e0e4dc', isNew: true },
+  snack: { name: 'Plain yogurt & edamame', kcal: 150, p: 14, tone: '#dfe8cf' },
+  mikan: { name: 'Mikan & cheese', kcal: 120, p: 7, tone: '#f6dcb0' },
+  pdrink: { name: 'Protein drink', kcal: 230, p: 30, tone: '#e6e1d6' },
+};
+const ALTS = {
+  breakfast: { no: ['yog', 'onigiri', 'natto'], mi: ['yog', 'onigiri', 'tama'] },
+  lunch: { no: ['tofusalad', 'poke', 'soba'], mi: ['poke', 'oyako', 'soba'] },
+  dinner: ['cod', 'mizutaki', 'hamburg', 'ginger', 'stir'],
+  snack: ['mikan', 'pdrink', 'yog'],
+};
+const LIB = { breakfast: ['pdr', 'natto', 'yog', 'riceegg'], lunch: ['salad', 'saladlite', 'riceegg', 'soba'], dinner: ['salmon', 'stir', 'nabe', 'saba'], snack: ['snack', 'mikan', 'pdrink', 'yog'] };
+const PEOPLE = {
+  no: { name: 'Nozomi', ini: 'No', bg: '#934606', fg: '#fff', kcalT: 1200, protT: 108, snack: 150 },
+  mi: { name: 'Michael', ini: 'Mi', bg: '#24559e', fg: '#fff', kcalT: 1500, protT: 125, snack: 150 },
+};
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const SLOT = { breakfast: 'breakfast', lunch: 'lunch', dinner: 'dinner', snack: 'snack' };
+// [id, slot, grid row, first day (1 = Mon), days spanned, who ('no' | 'mi' | 'both'), meal]
+const CELLS = [
+  ['bn1', 'breakfast', 2, 1, 5, 'no', 'pdr'], ['bn6', 'breakfast', 2, 6, 1, 'no', 'yog'], ['bn7', 'breakfast', 2, 7, 1, 'no', 'tama'],
+  ['bm1', 'breakfast', 3, 1, 1, 'mi', 'natto'], ['bm2', 'breakfast', 3, 2, 1, 'mi', 'yog'], ['bm3', 'breakfast', 3, 3, 1, 'mi', 'natto'],
+  ['bm4', 'breakfast', 3, 4, 1, 'mi', 'yog'], ['bm5', 'breakfast', 3, 5, 1, 'mi', 'natto'], ['bm6', 'breakfast', 3, 6, 1, 'mi', 'yog'], ['bm7', 'breakfast', 3, 7, 1, 'mi', 'tama'],
+  ['ln1', 'lunch', 4, 1, 5, 'no', 'saladlite'], ['ln6', 'lunch', 4, 6, 1, 'no', 'oyako'], ['ln7', 'lunch', 4, 7, 1, 'no', 'soba'],
+  ['lm1', 'lunch', 5, 1, 5, 'mi', 'salad'], ['lm6', 'lunch', 5, 6, 1, 'mi', 'oyako'], ['lm7', 'lunch', 5, 7, 1, 'mi', 'soba'],
+  ['d1', 'dinner', 6, 1, 1, 'both', 'nabe'], ['d2', 'dinner', 6, 2, 1, 'both', 'saba'], ['d3', 'dinner', 6, 3, 1, 'both', 'ginger'], ['d4', 'dinner', 6, 4, 1, 'both', 'stir'],
+  ['d5', 'dinner', 6, 5, 1, 'both', 'salmon'], ['d6', 'dinner', 6, 6, 1, 'both', 'hamburg'], ['d7', 'dinner', 6, 7, 1, 'both', 'mizutaki'],
+];
+// Eva sizes each person's share of a meal to their target; one serving unless set.
+const START_PORTION = { ln6: { no: 0.75 } };
+for (const c of CELLS) if (c[1] === 'dinner') START_PORTION[c[0]] = { no: 0.75, mi: 1.25 };
+const STEPS = [0.5, 0.75, 1, 1.25, 1.5];
+const FRAC = { 0.5: '½', 0.75: '¾', 1: '1', 1.25: '1¼', 1.5: '1½' };
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+const signed = (n, unit) => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(Math.round(n)) + unit;
+const whoOf = (c) => (c[5] === 'both' ? ['no', 'mi'] : [c[5]]);
+
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sel: 'd3', over: {}, port: START_PORTION, out: {}, pins: { ln1: true }, asking: {}, redoing: false, done: false }; }
+  meal(c) { return M[this.state.over[c[0]] || c[6]]; }
+  portion(c, p) { return (this.state.port[c[0]] || {})[p] ?? 1; }
+  isOut(c, p) { return !!(this.state.out[c[0]] || {})[p]; }
+  renderVals() {
+    const s = this.state;
+    const cells = CELLS.map((c) => {
+      const [id, slot, row, col, span, who] = c;
+      const m = this.meal(c);
+      const wide = span > 1;
+      const shared = who === 'both';
+      const when = span === 7 ? 'Every day' : span === 5 ? 'Mon – Fri' : DAYS[col - 1].slice(0, 3);
+      const layout = slot === 'dinner' ? 'tall' : wide ? 'row wide' : 'row';
+      const cls = ['card', layout, s.sel === id ? 'sel' : '', s.over[id] ? 'swapped' : ''].filter(Boolean).join(' ');
+      const por = shared ? ['no', 'mi'].map((p) => this.isOut(c, p)
+        ? { text: `${PEOPLE[p].ini} out`, bg: '#1d1712', fg: '#fffaf1' }
+        : { text: `${PEOPLE[p].ini} ${FRAC[this.portion(c, p)]}`, bg: '#f1e6d3', fg: '#1d1712' }) : [];
+      const own = !shared && this.portion(c, who) !== 1 ? ` · ${FRAC[this.portion(c, who)]} serving` : '';
+      return {
+        cls, tone: m.tone, name: m.name, isNew: !!m.isNew, pinned: !!s.pins[id], photo: layout !== 'row',
+        meta: wide ? `${when} · ${m.kcal} kcal · ${m.p} g protein${own}` : shared && slot === 'dinner' ? `${m.kcal} kcal a serving` : `${m.kcal} kcal · ${m.p} g${own}`,
+        shared, por, gc: col + 1, span, gr: row,
+        aria: `${when} ${slot}${shared ? '' : ' for ' + PEOPLE[who].name}: ${m.name}`,
+        select: () => this.setState({ sel: id }),
+      };
+    });
+
+    const people = ['no', 'mi'].map((p) => {
+      let kcal = 0, prot = 0;
+      for (let d = 1; d <= 7; d++) for (const c of CELLS) {
+        if (d < c[3] || d >= c[3] + c[4] || !whoOf(c).includes(p) || this.isOut(c, p)) continue;
+        const m = this.meal(c); const k = this.portion(c, p);
+        kcal += m.kcal * k; prot += m.p * k;
+      }
+      kcal /= 7; prot /= 7;
+      const t = PEOPLE[p];
+      kcal += t.snack; // set aside in Settings, never planned
+      const r = kcal / t.kcalT;
+      const good = r <= 1.08 && r >= 0.9 && prot >= t.protT * 0.9;
+      return {
+        ...t, kcal: fmt(kcal), kcalT: fmt(t.kcalT), prot: fmt(prot), protT: t.protT,
+        kw: Math.min(100, r * 80).toFixed(0) + '%', kc: good ? '#0b6760' : '#934606', vc: good ? '#0b6760' : '#934606',
+        verdict: good ? 'On target' : r > 1.08 ? `About ${fmt(kcal - t.kcalT)} kcal over` : r < 0.9 ? `About ${fmt(t.kcalT - kcal)} kcal under` : 'Short on protein',
+      };
+    });
+
+    const cell = CELLS.find((c) => c[0] === s.sel);
+    let sel = null;
+    if (cell) {
+      const [id, slot, , col, span, who] = cell;
+      const m = this.meal(cell);
+      const key = s.over[id] || cell[6];
+      const swapTo = (k) => () => this.setState({ over: { ...s.over, [id]: k === cell[6] ? undefined : k } });
+      const pool = Array.isArray(ALTS[slot]) ? ALTS[slot] : ALTS[slot][who];
+      const alts = pool.filter((k) => k !== key).slice(0, 3).map((k) => {
+        const a = M[k]; const dp = a.p - m.p; const dk = a.kcal - m.kcal; const useP = Math.abs(dp) >= 4;
+        return {
+          name: a.name, tone: a.tone, meta: `${a.kcal} kcal · ${a.p} g protein${a.isNew ? ' · new recipe' : ''}`,
+          delta: useP ? signed(dp, ' g protein') : signed(dk, ' kcal'), dcls: 'dl ' + ((useP ? dp > 0 : dk < 0) ? 'up' : 'dn'), pick: swapTo(k),
+        };
+      });
+      const lib = LIB[slot].filter((k) => k !== key).slice(0, 4).map((k) => ({ name: M[k].name, tone: M[k].tone, pick: swapTo(k) }));
+      const days = span === 7 ? 'every day' : span === 5 ? 'Mon – Fri' : DAYS[col - 1];
+      const where = who === 'both' ? `Dinner together · ${days}` : `${PEOPLE[who].name}’s ${slot} · ${days}`;
+      const setPort = (p, dir) => () => {
+        const i = STEPS.indexOf(this.portion(cell, p)) + dir;
+        if (i < 0 || i >= STEPS.length) return;
+        this.setState({ port: { ...s.port, [id]: { ...(s.port[id] || {}), [p]: STEPS[i] } } });
+      };
+      const rows = whoOf(cell).map((p) => {
+        const k = this.portion(cell, p); const out = this.isOut(cell, p);
+        return {
+          ...PEOPLE[p], portion: FRAC[k], kcal: fmt(m.kcal * k), eating: !out, isOut: out,
+          minned: k === STEPS[0], maxed: k === STEPS[STEPS.length - 1], down: setPort(p, -1), up: setPort(p, 1),
+          canOut: slot === 'dinner', outCls: 'out' + (out ? ' on' : ''),
+          toggleOut: () => this.setState({ out: { ...s.out, [id]: { ...(s.out[id] || {}), [p]: !out } } }),
+        };
+      });
+      const pinned = !!s.pins[id];
+      const askLabels = [['More protein', 'with more protein'], ['Lighter', 'lighter'], ['Quicker', 'quicker']];
+      sel = {
+        where, name: m.name, kcal: m.kcal, p: m.p, source: m.isNew ? 'New · Kurashiru' : 'One of ours',
+        portionHead: who === 'both' ? 'Portions' : 'Portion',
+        rows, isDinner: slot === 'dinner',
+        pinLabel: pinned ? 'Unpin' : 'Pin it so Eva keeps it', pinBg: pinned ? '#1d1712' : 'transparent', pinFg: pinned ? '#fffaf1' : '#1d1712', pinBorder: pinned ? '#1d1712' : '#c9b89c',
+        alts, lib,
+        asking: !!s.asking[id], notAsking: !s.asking[id], askingLabel: s.asking[id] || '',
+        asks: askLabels.map(([label, words]) => ({ label, go: () => this.setState({ asking: { ...s.asking, [id]: words } }) })),
+      };
+    }
+    const pinCount = Object.keys(s.pins).filter((k) => s.pins[k]).length + Object.keys(s.over).filter((k) => s.over[k] && !s.pins[k]).length;
+    return {
+      cells, people, sel: sel || {}, hasSel: !!sel && !s.redoing && !s.done,
+      close: () => this.setState({ sel: null }),
+      togglePin: () => this.setState({ pins: { ...s.pins, [s.sel]: !s.pins[s.sel] } }),
+      redo: () => this.setState({ redoing: true, done: false, sel: null }),
+      cancelRedo: () => this.setState({ redoing: false }),
+      approve: () => this.setState({ done: true, redoing: false, sel: null }),
+      undo: () => this.setState({ done: false }),
+      redoing: s.redoing, done: s.done, pinCount,
+    };
+  }
+}
+</script>
+</body>
+</html>

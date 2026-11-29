@@ -19,7 +19,7 @@ import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
 import { ChoreReactor, sendToHermes } from './react.ts';
 import {
-  approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, parseQuick, quickAdd, restoreMeal, copyWeek, dismissSuggestion, ate, mealsView, parseAte, parseItems, parseMeal,
+  approveSuggestion, archiveMeal, askCell, cellMessage, unapproveSuggestion, parseRequest, parseSettings, setDraftSlot, setPin, setSettings, swapCell, unaskCell, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, parseQuick, quickAdd, restoreMeal, copyWeek, dismissSuggestion, ate, mealsView, parseAte, parseItems, parseMeal,
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
   upsertMeal, weekPlan, imagesWanted, setImageFile, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
@@ -129,11 +129,18 @@ function askHermesToEstimate(id: string): void {
     .then(() => console.log(`[meals] asked hermes to estimate ${id}`))
     .catch((e) => console.error('[meals] asking hermes failed:', e instanceof Error ? e.message : e));
 }
-function askHermesForWeek(week: string): void {
-  if (!hermesApi) return;
-  const at = Date.now();
-  sendToHermes(hermesApi, suggestMessage(week), at, fetch, 'meals')
-    .then(() => console.log(`[meals] asked hermes for the week of ${week}`))
+function askHermesForWeek(): void {
+  const req = state.meals.request;
+  if (!hermesApi || !req) return;
+  sendToHermes(hermesApi, suggestMessage(state.meals, req), Date.now(), fetch, 'meals')
+    .then(() => console.log(`[meals] asked hermes for the week of ${req.week}${req.keep.length ? ` (redo, keeping ${req.keep.length})` : ''}`))
+    .catch((e) => console.error('[meals] asking hermes failed:', e instanceof Error ? e.message : e));
+}
+function askHermesForCell(key: string): void {
+  const want = state.meals.suggestion?.asking[key]?.want;
+  if (!hermesApi || !want) return;
+  sendToHermes(hermesApi, cellMessage(state.meals, key, want), Date.now(), fetch, 'meals')
+    .then(() => console.log(`[meals] asked hermes for something ${want} at ${key}`))
     .catch((e) => console.error('[meals] asking hermes failed:', e instanceof Error ? e.message : e));
 }
 
@@ -321,11 +328,45 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     }
     if (method === 'DELETE') { mealsResult(res, archiveMeal(m, id, at)); return true; }
   }
+  if (rest === '/settings' && method === 'PUT') {
+    const st = parseSettings(await body(req));
+    if (typeof st === 'string') { json(res, 400, { error: st }); return true; }
+    mealsResult(res, setSettings(m, st));
+    return true;
+  }
   if (rest === '/suggest' && method === 'POST' && !eva) {
-    const b = (await body(req)) as { week?: unknown } | null;
-    const r = requestSuggestion(m, typeof b?.week === 'string' ? b.week : '', at);
+    const q = parseRequest(await body(req));
+    if (typeof q === 'string') { json(res, 400, { error: q }); return true; }
+    const r = requestSuggestion(m, q.week, at, q.redo ? { redo: true } : { start: q.start, asks: q.asks });
     mealsResult(res, r);
-    if (r && typeof r === 'object') askHermesForWeek(r.request!.week);
+    if (r && typeof r === 'object') askHermesForWeek();
+    return true;
+  }
+  // Working on Eva's draft (ASC-71): swaps and portions, pins, asking her about one meal.
+  if ((p = rest.match(/^\/suggestion\/days\/([^/]+)\/([^/]+)$/)) && method === 'PUT') {
+    const b = (await body(req)) as { items?: unknown } | null;
+    mealsResult(res, setDraftSlot(m, p[1], p[2] as Slot, b?.items));
+    return true;
+  }
+  if (rest === '/suggestion/pin' && method === 'POST') {
+    const b = (await body(req)) as { key?: unknown; pinned?: unknown } | null;
+    if (typeof b?.key !== 'string' || typeof b.pinned !== 'boolean') { json(res, 400, { error: 'expected {key, pinned}' }); return true; }
+    mealsResult(res, setPin(m, b.key, b.pinned));
+    return true;
+  }
+  if (rest === '/suggestion/ask' && (method === 'POST' || method === 'DELETE') && !eva) {
+    const b = (await body(req)) as { key?: unknown; want?: unknown } | null;
+    if (typeof b?.key !== 'string') { json(res, 400, { error: 'expected {key, want}' }); return true; }
+    if (method === 'DELETE') { mealsResult(res, unaskCell(m, b.key)); return true; }
+    const r = askCell(m, b.key, b.want, at);
+    mealsResult(res, r);
+    if (r && typeof r === 'object') askHermesForCell(b.key);
+    return true;
+  }
+  if (rest === '/suggestion/cell' && method === 'PUT' && eva) {
+    const b = (await body(req)) as { key?: unknown } | null;
+    if (typeof b?.key !== 'string') { json(res, 400, { error: 'expected {key, mealId, meals?, alts?}' }); return true; }
+    mealsResult(res, swapCell(m, b.key, b, at));
     return true;
   }
   if (rest === '/suggest' && method === 'DELETE' && !eva) { mealsResult(res, cancelRequest(m)); return true; }
@@ -339,6 +380,7 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     if (method === 'DELETE') { mealsResult(res, dismissSuggestion(m)); return true; }
   }
   if (rest === '/suggestion/approve' && method === 'POST') { mealsResult(res, approveSuggestion(m, at)); return true; }
+  if (rest === '/suggestion/unapprove' && method === 'POST' && !eva) { mealsResult(res, unapproveSuggestion(m, at)); return true; }
   if (rest === '/ate' && method === 'POST' && eva) {
     const a = parseAte(await body(req), at);
     if (typeof a === 'string') { json(res, 400, { error: a }); return true; }
