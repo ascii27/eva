@@ -24,7 +24,7 @@ class Summary(unittest.TestCase):
             "library": [{"id": "salmon", "name": "Grilled salmon", "nutrition": {"kcal": 620, "protein": 38}, "standard": True}],
             "days": {"2026-11-30": {"dinner": [{"mealId": "salmon", "who": ["michael"]}]}},
             "targets": {"michael": {"kcal": 2200, "protein": 36, "fat": 28, "carbs": 36}},
-            "totals": {"2026-11-30": {"michael": {"planned": {"kcal": 620, "protein": 38, "fat": 22, "carbs": 60}, "eaten": None}}},
+            "totals": {"2026-11-30": {"michael": {"planned": {"kcal": 620, "protein": 38, "fat": 22, "carbs": 60}}}},
             "suggestion": None, "request": None,
         }
         s = em.summary(v)

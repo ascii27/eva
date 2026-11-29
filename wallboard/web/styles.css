@@ -645,27 +645,24 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
    No design file yet: built from the month sheet's and the Tokyo sheets' tokens
    (CLAUDE.md "Meal planner"). "Meals today" card in the active view's right
    column → a sheet with the week grid, a picker per slot, and targets. */
-.act-meals { flex: none; padding: 22px 30px 24px; display: flex; flex-direction: column; gap: 14px; transition: transform .12s ease; }
+/* "Today", under the chores: small, so Chores keeps its height (2026-11-29, after the Echo). */
+.act-meals { flex: none; padding: 14px 18px 14px 22px; display: flex; align-items: center; gap: 16px; transition: transform .12s ease; }
 .act-meals:active { transform: scale(.99); }
-.act-meals .wk-all { margin-left: auto; }
 .act-meals[hidden] { display: none; }
-.ml-tcols { display: grid; gap: 16px; }
-.ml-tcol { min-width: 0; padding: 14px 18px; border-radius: 18px; background: var(--surface-200); display: flex; flex-direction: column; gap: 6px; }
-.ml-tp { display: flex; align-items: center; gap: 10px; font-size: 20px; line-height: 24px; font-weight: 700; }
-.ml-tline { display: flex; align-items: baseline; gap: 6px; font-size: 18px; line-height: 24px; }
-.ml-tline .k { font-size: 15px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--accent); margin-right: 4px; }
-.ml-tn { font-family: var(--font-display); font-size: 30px; line-height: 34px; font-variant-numeric: tabular-nums; }
-.ml-tn.sm { font-size: 22px; line-height: 26px; }
-.ml-ttrack { position: relative; height: 10px; border-radius: 5px; background: var(--surface-100); overflow: hidden; }
-.ml-ttrack .ml-tplan, .ml-ttrack .ml-teat { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
-.ml-tplan { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.ml-teat { background: var(--accent); }
-.ml-tsub { font-size: 16px; line-height: 20px; color: var(--ink-muted); }
-.ml-tsub .good { color: var(--accent); }
-.ml-tsub .warn { color: var(--warm); }
-.ml-tkey { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--ink-muted); }
-.ml-tkey .ml-teat, .ml-tkey .ml-tplan { display: inline-block; width: 18px; height: 10px; border-radius: 5px; margin-left: 10px; }
-.act-meals .ml-tkey + .wk-all { margin-left: 24px; }
+.ml-ticon { flex: none; display: flex; color: var(--ink-muted); }
+.ml-tgo { flex: none; display: flex; color: var(--ink-muted); }
+.ml-tcols { flex: 1; min-width: 0; display: grid; gap: 12px; }
+.ml-tcol { min-width: 0; padding: 10px 16px 12px; border-radius: 16px; background: var(--surface-200); display: flex; flex-direction: column; gap: 4px; }
+.ml-tp { display: flex; align-items: center; gap: 10px; font-size: 19px; line-height: 24px; font-weight: 700; min-width: 0; }
+.ml-tv { margin-left: auto; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-tv.good { color: var(--accent); }
+.ml-tv.warn { color: var(--warm); }
+.ml-tline { display: flex; align-items: center; gap: 6px; font-size: 15px; line-height: 22px; white-space: nowrap; }
+.ml-tnum { font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.ml-tnum.p { color: var(--accent); }
+.ml-ttrack { flex: 1; min-width: 40px; margin-left: 6px; position: relative; height: 8px; border-radius: 4px; background: var(--surface-100); overflow: hidden; }
+.ml-tfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--ink-muted); }
+.ml-tfill.p { background: var(--accent); }
 
 .ml-range { margin-left: 18px; font-family: var(--font-sans); font-size: 24px; font-weight: 600; letter-spacing: 0; color: var(--ink-muted); }
 .ml-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
@@ -678,30 +675,16 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-bs { font-size: 18px; line-height: 24px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-go { background: var(--accent); color: var(--on-accent); }
 
-.ml-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 150px repeat(7, minmax(0, 1fr)); grid-template-rows: 56px repeat(4, minmax(0, 1fr)); gap: 8px; }
 .ml-dh { display: flex; align-items: center; gap: 8px; padding: 0 6px; border-radius: 14px; border: 2px solid transparent; background: none; }
 .ml-dh .mc-wd { padding-left: 0; }
 .ml-dh.today .mc-n { background: var(--accent); color: var(--on-accent); }
 .ml-dh.on { border-color: var(--accent); }
 .ml-slot { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; color: var(--ink-muted); }
 .ml-slot .ico { display: flex; }
-.ml-cell { min-width: 0; min-height: 0; overflow: hidden; padding: 8px; border-radius: 16px; background: var(--surface-200); border: 2px solid transparent; text-align: left; display: flex; flex-direction: column; gap: 6px; transition: transform .12s ease; }
-.ml-cell:active { transform: scale(.97); }
-.ml-cell.on { border-color: var(--accent); }
-.ml-cell.past { opacity: .6; }
-.ml-cell.empty { align-items: center; justify-content: center; color: var(--ink-faint); }
-.ml-cell.preview { background: none; border: 2px dashed var(--accent); }
-.ml-plus { display: flex; }
-.ml-chip { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 4px; padding: 4px 8px; border-radius: 10px; background: var(--surface-100); font-size: 16px; line-height: 20px; font-weight: 600; }
-.ml-chip.ate { color: var(--accent); }
-.ml-chip > svg { flex: none; margin-top: 2px; }
 .ml-cn { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ml-who { flex-basis: 100%; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
 
 /* The tapped day, per person: planned vs target, then what was eaten. */
-.ml-side { width: 400px; }
-.ml-person { display: flex; gap: 14px; padding: 6px 16px; }
-.ml-pb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ml-pk { font-family: var(--font-display); font-size: 26px; line-height: 30px; font-variant-numeric: tabular-nums; }
 .ml-pk .muted { font-size: 20px; }
 .ml-track { position: relative; height: 12px; border-radius: 6px; background: var(--surface-200); }
@@ -710,15 +693,9 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-fill.warn { background: var(--warm); }
 /* The target sits at 80% of the track, so "over" has room to show. */
 .ml-goal { position: absolute; left: 80%; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
-.ml-macs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 20px; line-height: 24px; font-variant-numeric: tabular-nums; }
-.ml-mac { display: flex; flex-direction: column; }
-.ml-mac .k { font-size: 14px; line-height: 18px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
-.ml-mac .g { font-size: 16px; line-height: 20px; color: var(--ink-muted); }
-.ml-mac.p .v { font-weight: 700; }
 .ml-verdict { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--ink-muted); }
 .ml-verdict.good { color: var(--accent); }
 .ml-verdict.warn { color: var(--warm); }
-.ml-eaten { display: flex; align-items: center; gap: 6px; font-size: 18px; line-height: 24px; color: var(--accent); }
 
 /* Picker: who's eating, what's planned, then the library, 4 × 3 a page. */
 .ml-pick { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; }
@@ -764,9 +741,6 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-tnote { margin: 4px 0 0; font-size: 20px; line-height: 28px; color: var(--ink-muted); }
 
 /* Grid chips are buttons of their own (details); the cell around them opens the picker. */
-.ml-chip { width: 100%; text-align: left; transition: transform .12s ease; }
-.ml-chip:active { transform: scale(.96); }
-.ml-cell:not(.empty) .ml-plus { margin-top: auto; align-self: center; color: var(--ink-faint); }
 .ml-link { padding: 0; background: none; text-align: left; font: inherit; color: inherit; }
 .ml-new { margin-left: auto; }
 .ml-info { position: absolute; right: 8px; bottom: 8px; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--ink-muted); }
@@ -828,22 +802,10 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-strip .mc-wd { font-size: 18px; }
 .ml-dot { position: absolute; bottom: 6px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; }
 .ml-dot.on { background: var(--accent); }
-.ml-grid { grid-template-rows: auto repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
-.ml-ph { min-width: 0; display: flex; gap: 12px; align-items: flex-start; padding: 4px 4px 8px; }
-.ml-phb { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .ml-phn { font-size: 22px; line-height: 26px; font-weight: 700; }
-.ml-ph .ml-pk { font-size: 24px; line-height: 28px; }
-.ml-ph .ml-pk .muted { font-size: 18px; }
 .ml-pm { display: flex; gap: 12px; font-size: 18px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ml-pm .p { color: var(--accent); }
 .ml-pm .muted { font-weight: 400; }
-.ml-ph .ml-verdict { font-size: 16px; line-height: 20px; }
-.ml-ph .ml-eaten { font-size: 16px; }
-.ml-cell { padding: 10px; gap: 8px; }
-.ml-chip { flex-direction: column; flex-wrap: nowrap; gap: 2px; padding: 8px 12px; border-radius: 12px; font-size: 20px; line-height: 24px; }
-.ml-chip.sh { box-shadow: inset 4px 0 0 var(--accent); }
-.ml-chip .ml-cn { flex: none; display: -webkit-box; }
-.ml-chip .ml-cn svg { vertical-align: -2px; margin-right: 4px; }
 .ml-cm { font-size: 15px; line-height: 20px; font-weight: 500; color: var(--ink-muted); }
 .ml-shared { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--accent); }
 .ml-sh-h { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
@@ -856,8 +818,6 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-hnote { margin-left: auto; font-size: 20px; color: var(--ink-muted); }
 .ml-title-sm .ml-range { display: none; }
 .ml-pm { gap: 10px; font-size: 17px; }
-.ml-cell:not(.empty) { position: relative; padding-right: 44px; }
-.ml-cell:not(.empty) .ml-plus { position: absolute; right: 10px; top: 50%; margin: -10px 0 0; color: var(--ink-muted); }
 /* Pictures (cached by the board), portion, recipe site. */
 .ml-dtop { display: flex; gap: 28px; align-items: flex-start; }
 .ml-dpic { flex: none; width: 360px; height: 270px; object-fit: cover; border-radius: 20px; background: var(--surface-200); }
@@ -868,3 +828,41 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-portion { display: flex; flex-direction: column; gap: 4px; font-size: 24px; line-height: 30px; font-weight: 600; }
 .ml-tb.pic { padding-left: 132px; }
 .ml-tpic { position: absolute; left: 0; top: 0; bottom: 0; width: 116px; height: 100%; object-fit: cover; }
+
+/* One person at a time (2026-11-29, after the Echo: four columns didn't fit their meals).
+   A rail of people on the left; the chosen one's day on the right, a full-width row per slot. */
+.ml-pday { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.ml-rail { flex: none; width: 270px; display: flex; flex-direction: column; gap: 10px; }
+.ml-ptab { flex: none; min-height: 96px; padding: 12px 16px; border-radius: 20px; background: var(--surface-200); border: 2px solid transparent; display: flex; align-items: center; gap: 14px; text-align: left; transition: transform .12s ease; }
+.ml-ptab:active { transform: scale(.97); }
+.ml-ptab.on { background: var(--accent-soft); border-color: var(--accent); }
+.ml-ptb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ml-ptab .ml-pk { font-size: 20px; line-height: 24px; }
+.ml-ptab .ml-pk .muted { font-size: 16px; }
+.ml-track.sm { height: 8px; }
+.ml-pcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.ml-psum { flex: none; min-height: 56px; display: flex; align-items: center; gap: 18px; padding: 0 8px; white-space: nowrap; }
+.ml-psum .ml-track { width: 200px; flex: none; }
+.ml-pg { font-family: var(--font-display); font-size: 24px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ml-pg .muted { font-family: var(--font-sans); font-size: 18px; color: var(--ink-muted); }
+.ml-psum .ml-verdict { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 20px; }
+.ml-psum .ml-pk { font-size: 28px; line-height: 32px; }
+.ml-rows { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ml-row { min-height: 0; display: flex; align-items: stretch; gap: 12px; padding: 10px; border-radius: 20px; background: var(--surface-200); }
+.ml-row.past { opacity: .6; }
+.ml-row.preview { background: none; border: 2px dashed var(--accent); }
+.ml-row .ml-slot { flex: none; width: 150px; padding-left: 8px; }
+.ml-ritems { flex: 1; min-width: 0; display: flex; gap: 12px; }
+.ml-card { flex: 0 1 360px; min-width: 0; position: relative; overflow: hidden; padding: 10px 16px; border-radius: 14px; background: var(--surface-100); text-align: left; display: flex; transition: transform .12s ease; }
+.ml-card:active { transform: scale(.97); }
+.ml-card.sh { box-shadow: inset 4px 0 0 var(--accent); }
+.ml-card.pic { padding-left: 128px; }
+.ml-cpic { position: absolute; left: 0; top: 0; bottom: 0; width: 112px; height: 100%; object-fit: cover; }
+.ml-cb { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.ml-card .ml-cn { flex: none; font-size: 21px; line-height: 26px; font-weight: 600; }
+.ml-card .ml-cm { font-size: 16px; line-height: 20px; }
+.ml-card .ml-shared { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-add { flex: none; width: 88px; border-radius: 14px; border: 2px dashed var(--line); background: none; color: var(--ink-muted); display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 600; transition: transform .12s ease; }
+.ml-add.wide { flex: 1; justify-content: flex-start; padding-left: 24px; }
+.ml-add:active { transform: scale(.97); }
+.ml-rnone { align-self: center; font-size: 18px; color: var(--ink-faint); }

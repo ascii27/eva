@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PER_PAGE, addItem, dayShort, dayVerdict, defaultWho, eatenAsPlanned, macroSplit, mondayOf, panelPeople, pickerPage,
-  removeItem, shownDays, stepTarget, targetGrams, todayRows, toggleWho, weekLabel, weekName,
+  PER_PAGE, addItem, dayShort, dayVerdict, defaultWho, macroSplit, mondayOf, panelPeople, pickerPage,
+  removeItem, shownDays, stepTarget, targetGrams, toggleWho, weekLabel, weekName,
 } from './meals.js';
 import { mealsSheet } from './mealview.js';
 
@@ -85,21 +85,10 @@ test('previewing Eva’s week shows hers, only for her week', () => {
   assert.deepEqual(shownDays(mv, '2026-12-07', false), { a: 1 });
 });
 
-test('eaten as planned, and today’s rows', () => {
-  const mv = {
-    library: [meal('salmon', 'Grilled salmon set'), meal('natto', 'Natto rice')],
-    days: { '2026-11-30': { breakfast: [{ mealId: 'natto', who: ALL }], dinner: [{ mealId: 'salmon', who: ALL }, { mealId: 'ghost', who: ['michael'] }] } },
-    actuals: [{ day: '2026-11-30', slot: 'dinner', match: 'as-planned', planned: { mealId: 'salmon' } }],
-  };
-  assert.ok(eatenAsPlanned(mv, '2026-11-30', 'dinner', 'salmon'));
-  assert.ok(!eatenAsPlanned(mv, '2026-11-30', 'breakfast', 'natto'));
-  assert.deepEqual(todayRows(mv, '2026-11-30').map((r) => [r.slot, r.items.map((i) => i.name)]), [['breakfast', ['Natto rice']], ['dinner', ['Grilled salmon set', 'A meal']]]);
-});
-
 test('the sheet renders every view without throwing, and escapes names', () => {
   const mv = {
     library: [meal('x', '<b>Tofu</b>')], days: { '2026-11-30': { dinner: [{ mealId: 'x', who: ['michael'] }] } }, recent: [],
-    targets: { michael: { kcal: 2200, protein: 36, fat: 28, carbs: 36, grams: {} } }, totals: {}, actuals: [],
+    targets: { michael: { kcal: 2200, protein: 36, fat: 28, carbs: 36, grams: {} } }, totals: {},
     suggestion: { week: '2026-11-30', days: {}, meals: [], note: 'Fish twice' }, request: null,
     weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
   };
@@ -136,11 +125,11 @@ test('details, form and today card render; grid meals open details', async () =>
   const { todayCard } = await import('./mealview.js');
   const mv = {
     library: [meal('salmon', 'Grilled salmon', { ingredients: [{ name: 'Salmon', grams: 100 }], source: 'photo' }), meal('est', 'Mystery', { estimating: true, nutrition: { kcal: 0, protein: 0, fat: 0, carbs: 0 } })],
-    days: { '2026-11-30': { dinner: [{ mealId: 'salmon', who: ['michael'] }] } }, recent: [], targets: {}, totals: {}, actuals: [],
+    days: { '2026-11-30': { dinner: [{ mealId: 'salmon', who: ['michael'] }] } }, recent: [], targets: {}, totals: {},
     suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
   };
   const base = { tab: 'plan', week: '2026-11-30', day: '2026-11-30', pick: null, preview: false, detail: null, form: null };
-  assert.match(mealsSheet(base, mv, '2026-11-30'), /data-action="ml-meal" data-id="salmon" data-day="2026-11-30" data-slot="dinner" data-index="0"/);
+  assert.match(mealsSheet({ ...base, who: 'michael' }, mv, '2026-11-30'), /data-action="ml-meal" data-id="salmon" data-day="2026-11-30" data-slot="dinner" data-index="0"/);
   const d = mealsSheet({ ...base, detail: { id: 'salmon', day: '2026-11-30', slot: 'dinner', index: 0 } }, mv, '2026-11-30');
   assert.match(d, /From a photo/);
   assert.match(d, /Take it off/);
@@ -151,14 +140,15 @@ test('details, form and today card render; grid meals open details', async () =>
   assert.match(mealsSheet({ ...base, form: { name: '<x>', slot: null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [{ name: 'a', grams: '1' }] } }, mv, '2026-11-30'), /value="&lt;x&gt;"/);
   assert.equal(todayCard(mv, '2026-11-30'), ''); // no targets: no card
   const withT = { ...mv, targets: { michael: { kcal: 2000, protein: 36, fat: 28, carbs: 36, grams: { protein: 180, fat: 62, carbs: 180 } } },
-    totals: { '2026-11-30': { michael: { planned: { kcal: 1500, protein: 120, fat: 40, carbs: 150 }, eaten: { kcal: 500, protein: 45, fat: 15, carbs: 50 } } } } };
+    totals: { '2026-11-30': { michael: { planned: { kcal: 1500, protein: 120, fat: 40, carbs: 150 } } } } };
   const card = todayCard(withT, '2026-11-30');
   assert.match(card, /Michael/);
-  assert.doesNotMatch(card, /Mariko/);
-  assert.match(card, /500<\/span><span class="muted"> \/ 2,000 kcal/);
-  assert.match(card, /45<\/span><span class="muted"> \/ 180 g/);
-  assert.match(card, /width:75%"><\/span><span class="ml-teat" style="width:25%/);
-  assert.match(todayCard(withT, '2026-12-01'), /Nothing logged yet · Planned 0 kcal/);
+  assert.doesNotMatch(card, /Mariko|eaten|Planned/i);
+  assert.match(card, /1,500<\/span><span class="muted">\/ 2,000 kcal/);
+  assert.match(card, /120<\/span><span class="muted">\/ 180 g protein/);
+  assert.match(card, /ml-tfill " style="width:75%/);
+  assert.match(card, /ml-tfill p" style="width:67%/);
+  assert.match(todayCard(withT, '2026-12-01'), /0<\/span><span class="muted">\/ 2,000 kcal/);
 });
 
 test('per person: take one eater off a shared meal, share with one more', async () => {
@@ -172,16 +162,24 @@ test('per person: take one eater off a shared meal, share with one more', async 
   assert.equal(shareWith(items, 1, 'michael'), null); // never the last eater
 });
 
-test('the day view: a column per person, their meals only, family meals unlabelled', () => {
+test('the day view: one person at a time, their meals only, shared ones say with whom', () => {
   const mv = {
     library: [meal('shabu', 'Buta shabu'), meal('salad', 'Chicken salad')],
     days: { '2026-11-30': { dinner: [{ mealId: 'shabu', who: ['mariko', 'sarina', 'nozomi', 'michael'] }], lunch: [{ mealId: 'salad', who: ['nozomi', 'michael'] }] } },
-    recent: [], targets: {}, totals: {}, actuals: [], suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+    recent: [], targets: { nozomi: { kcal: 1700, protein: 30, fat: 30, carbs: 40 } }, totals: {}, suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
   };
-  const html = mealsSheet({ tab: 'plan', week: '2026-11-30', day: '2026-11-30', pick: null, preview: false, detail: null, form: null }, mv, '2026-11-30');
-  assert.equal((html.match(/data-action="ml-pick" data-day="2026-11-30" data-slot="lunch"/g) ?? []).length, 4);
-  assert.match(html, /data-slot="lunch" data-index="0" data-for="michael"/);
-  assert.doesNotMatch(html, /data-slot="lunch" data-index="0" data-for="mariko"/);
-  assert.match(html, /ml-shared">.*?No<\/span>/);
-  assert.equal((html.match(/class="ml-shared"/g) ?? []).length, 2); // lunch, not the family dinner
+  const base = { tab: 'plan', week: '2026-11-30', day: '2026-11-30', pick: null, preview: false, detail: null, form: null };
+  // No one chosen: the first person with a target.
+  const html = mealsSheet(base, mv, '2026-11-30');
+  assert.match(html, /class="ml-ptab on" data-action="ml-person" data-who="nozomi"/);
+  assert.equal((html.match(/data-action="ml-person"/g) ?? []).length, 4);
+  assert.equal((html.match(/data-action="ml-pick"/g) ?? []).length, 4); // one Add per slot
+  assert.match(html, /data-slot="lunch" data-index="0" data-for="nozomi"/);
+  assert.match(html, /ml-shared">.*?With Michael<\/span>/);
+  assert.match(html, /ml-shared">.*?Everyone<\/span>/);
+  // Mariko: just the family dinner; lunch is empty.
+  const m = mealsSheet({ ...base, who: 'mariko' }, mv, '2026-11-30');
+  assert.doesNotMatch(m, /Chicken salad/);
+  assert.match(m, /Add lunch/);
+  assert.match(m, /aria-label="Mariko’s Mon 30 Nov"/);
 });

@@ -3,7 +3,7 @@
 //
 // The data is `server.meals` (server/meals.ts `mealsView`): the library, the
 // plan for last / this / next week, per-person targets with their grams, the
-// server's per-day totals, what was actually eaten, and Eva's suggested week.
+// server's per-day totals, and Eva's suggested week.
 
 import { ORDER } from './household.js';
 
@@ -176,41 +176,21 @@ export function panelPeople(mv, day, days = null) {
   return [...ORDER.filter((p) => ids.has(p)), ...[...ids].filter((p) => !ORDER.includes(p)).sort()];
 }
 
-/** Whether something logged that day matched this planned item (a check on its chip). */
-export function eatenAsPlanned(mv, day, slot, mealId) {
-  return (mv?.actuals ?? []).some((a) => a.day === day && a.slot === slot && a.match === 'as-planned' && a.planned?.mealId === mealId);
-}
-
-/** Today's plan for the active view's card: the slots that have something, each with its meal names. */
-export function todayRows(mv, today) {
-  return SLOTS.flatMap((slot) => {
-    const items = slotItems(mv?.days, today, slot).map((it) => ({ ...it, name: mealOf(mv, it.mealId)?.name ?? 'A meal' }));
-    return items.length ? [{ slot, items }] : [];
-  });
-}
-
 /**
  * Today's tracking for the active view, one row per person with a target (none: the
- * card hides): eaten so far (photo logs) and planned, against the target's
- * calories and protein grams. Bars are fractions of the target, capped at 1.
+ * card hides): what today's plan gives them (the plan is the log), against the
+ * target's calories and protein grams. Bars are fractions of the target, capped at 1.
  */
 export function trackRows(mv, today) {
   const ZERO = { kcal: 0, protein: 0, fat: 0, carbs: 0 };
   const ids = Object.keys(mv?.targets ?? {});
   const who = [...ORDER.filter((p) => ids.includes(p)), ...ids.filter((p) => !ORDER.includes(p)).sort()];
+  const frac = (n, of) => (of > 0 ? Math.min(1, n / of) : 0);
   return who.map((w) => {
     const target = mv.targets[w];
     const grams = target.grams ?? targetGrams(target);
-    const tot = mv?.totals?.[today]?.[w] ?? {};
-    const planned = tot.planned ?? ZERO;
-    const eaten = tot.eaten ?? null;
-    const frac = (n, of) => (of > 0 ? Math.min(1, n / of) : 0);
-    return {
-      who: w, target, grams, planned, eaten,
-      bar: { eaten: frac(eaten?.kcal ?? 0, target.kcal), planned: frac(planned.kcal, target.kcal) },
-      protein: { eaten: frac(eaten?.protein ?? 0, grams.protein), planned: frac(planned.protein, grams.protein) },
-      verdict: dayVerdict(planned, target),
-    };
+    const planned = mv?.totals?.[today]?.[w]?.planned ?? ZERO;
+    return { who: w, target, grams, planned, kcal: frac(planned.kcal, target.kcal), protein: frac(planned.protein, grams.protein), verdict: dayVerdict(planned, target) };
   });
 }
 

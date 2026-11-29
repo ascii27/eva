@@ -14,7 +14,7 @@ often without knowing its nutrition. The rest comes through you:
 - adding meals to the library (from a photo, a dish name, or ingredients and weights);
 - suggesting a whole week;
 - setting targets when someone asks you to (the board can also do it with −/+);
-- logging what was actually eaten, against the plan.
+- keeping the plan true to what was eaten: **the plan is the food log**.
 
 The board owns the plan. Never keep a copy of it anywhere else.
 
@@ -151,36 +151,40 @@ planner without nutrition / some ingredient weights."*
 
 `read` marks any still waiting (`ESTIMATING`); fill those in whenever you see them.
 
-## Logging a food photo (plan vs actual)
+## Logging a food photo (the plan is the log)
 
-Michael sends a photo of his food on Slack, and you already estimate and log
-the calories. **Also log it here**, so it's checked against the plan:
+There is no separate "eaten" record: whatever is on the plan is taken as what
+was eaten. Michael sends a photo of his food on Slack, and you already estimate
+and log the calories. **Also tell the board**, so the plan matches what he ate:
 
 1. Estimate as you do now (name, kcal, protein, fat, carbs).
-2. `read` and look at today's plan for him in that slot. If the photo is the
-   planned meal (or close), pass `--meal-id` with the planned meal's id.
+2. `read` and look at today's plan for him in that slot. If the photo is one
+   of his planned meals (or close), pass `--meal-id` with its id.
 3. `log --who michael …`. Day and slot default from the time (Tokyo:
    before 10:30 breakfast, before 15:00 lunch, before 17:00 snack, else
    dinner); pass `--slot` when the time misleads. Pass `--id` with something
    unique to the photo (the Slack message ts, as `slack-<ts>` with the dot
-   replaced) so a retry isn't logged twice.
-4. The answer says `match`:
-   - `as-planned`: tell him it matches the plan.
-   - `different`: name what was planned and what he ate instead, and what it
-     does to his protein and calories for the day.
-   - `unplanned`: nothing was planned for that slot; just log it.
+   replaced) so a retry changes nothing more.
+4. The answer says `change`:
+   - `as-planned`: it was on the plan; nothing changed. Tell him it matches.
+   - `replaced`: his items in that slot (`was`) are now this meal instead
+     (anyone sharing them keeps theirs). Say what it does to his protein and
+     calories for the day.
+   - `added`: nothing was planned for that slot; it's on the plan now.
 5. Something new and worth keeping (a dish they'll eat again): add
    `--save-as <id>` and it joins the library, marked "From a photo".
+   Otherwise it is a one-off: on the plan, but not in the picker.
 
 Do this only for people who send photos (Michael for now). Never log a photo of
-someone else without being asked.
+someone else without being asked. Corrections on the board (swap or take off a
+meal) are the same thing: the plan is what was eaten.
 
 ## When someone asks
 
 - "What's for dinner tonight?" / "What's planned this week?" `read` and answer
   from the plan; say if nothing is planned.
-- "Am I on track today?" Compare `planned_kcal` and `planned_split` (and
-  `eaten_kcal` when logged) to their target. Protein first.
+- "Am I on track today?" Compare `planned_kcal` and `planned_split` (the plan
+  is what was eaten) to their target. Protein first.
 - "Set my protein to 36%." Change protein, take the difference from carbs
   unless they say otherwise, keep the total at 100, then `target`.
 - Edits to the grid itself are easiest on the board, but `slot` sets one slot

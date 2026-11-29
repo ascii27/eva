@@ -26,8 +26,8 @@ import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holi
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
-import { formBody, formFor, mealsSheet, todayCard } from './mealview.js';
-import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, stepTarget, toggleWho, todayRows, weekDays, dayShort, mealOf } from './meals.js';
+import { formBody, formFor, mealsSheet, planPerson, todayCard } from './mealview.js';
+import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, stepTarget, toggleWho, weekDays, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1125,7 +1125,7 @@ const mealBusy = {};   // { copy, ask, approve }: a request in flight
 function openMeals() {
   if (view !== 'active') show('active');
   const today = todayKey();
-  sheet = { kind: 'meals', tab: 'plan', week: mondayOf(today), day: today, pick: null, preview: false, detail: null, form: null };
+  sheet = { kind: 'meals', tab: 'plan', week: mondayOf(today), day: today, who: planPerson(server?.meals), pick: null, preview: false, detail: null, form: null };
   renderSheet();
 }
 
@@ -1166,6 +1166,7 @@ async function mealAction(action, el) {
       break;
     }
     case 'ml-day': sheet.day = el.dataset.day; break;
+    case 'ml-person': sheet.who = el.dataset.who; break;
     case 'ml-pick': {
       // From a person's column: planning for them; the picker can share it with others.
       const { day, slot } = el.dataset;

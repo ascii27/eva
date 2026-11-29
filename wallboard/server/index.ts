@@ -19,7 +19,7 @@ import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
 import { ChoreReactor, sendToHermes } from './react.ts';
 import {
-  approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, restoreMeal, copyWeek, dismissSuggestion, logActual, mealsView, parseActual, parseItems, parseMeal,
+  approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, restoreMeal, copyWeek, dismissSuggestion, ate, mealsView, parseAte, parseItems, parseMeal,
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
   upsertMeal, weekPlan, imagesWanted, setImageFile, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
@@ -238,7 +238,7 @@ async function cacheMealImages(): Promise<void> {
 
 /**
  * The meal planner's routes, shared by hermes (/api/eva/meals…) and the board
- * (/api/meals…). `rest` is the path after the prefix. Library edits, actuals and
+ * (/api/meals…). `rest` is the path after the prefix. Library edits, photo logs and
  * suggestions are hermes' alone; the board can only star a meal, since nobody
  * types on the wall. Returns false for a path that isn't a meals route.
  */
@@ -331,13 +331,13 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     if (method === 'DELETE') { mealsResult(res, dismissSuggestion(m)); return true; }
   }
   if (rest === '/suggestion/approve' && method === 'POST') { mealsResult(res, approveSuggestion(m, at)); return true; }
-  if (rest === '/actuals' && method === 'POST' && eva) {
-    const a = parseActual(await body(req), at);
+  if (rest === '/ate' && method === 'POST' && eva) {
+    const a = parseAte(await body(req), at);
     if (typeof a === 'string') { json(res, 400, { error: a }); return true; }
-    const r = logActual(m, { ...a, id: a.id || newId('ev') }, at);
+    const r = ate(m, a, at);
     if (typeof r === 'string') { json(res, 400, { error: r }); return true; }
-    if (!r.duplicate) dispatch({ type: 'meals.set', meals: r.meals });
-    json(res, 200, { ok: true, duplicate: r.duplicate, actual: r.actual });
+    if (r.meals) dispatch({ type: 'meals.set', meals: r.meals });
+    json(res, 200, { ok: true, ...r.result });
     return true;
   }
   return false;

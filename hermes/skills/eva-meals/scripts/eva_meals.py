@@ -35,8 +35,8 @@ Commands:
                                {"YYYY-MM-DD": {"dinner": [{"mealId","who"}]}}}
   log --who W --name N --kcal K --protein P --fat F --carbs C
       [--day D] [--slot S] [--meal-id ID] [--save-as ID] [--id ID]
-                               log what someone ate (from a photo) and get it
-                               checked against the plan
+                               someone ate this (a food photo): the plan is the
+                               log, so this changes the plan if it differs
 """
 
 import argparse
@@ -131,11 +131,10 @@ def summary(v: dict) -> dict:
         row = {}
         for w, t in people.items():
             pl, target = t["planned"], v.get("targets", {}).get(w)
-            if not pl["kcal"] and not t.get("eaten"):
+            if not pl["kcal"]:
                 continue
             row[w] = {"planned_kcal": pl["kcal"], "planned_split": split(pl),
-                      **({"target_kcal": target["kcal"]} if target else {}),
-                      **({"eaten_kcal": t["eaten"]["kcal"]} if t.get("eaten") else {})}
+                      **({"target_kcal": target["kcal"]} if target else {})}
         if row:
             totals[d] = row
     return {
@@ -223,7 +222,7 @@ def main() -> None:
         for k, attr in (("day", "day"), ("slot", "slot"), ("mealId", "meal_id"), ("saveAs", "save_as"), ("id", "id")):
             if getattr(args, attr):
                 body[k] = getattr(args, attr)
-        show(call("POST", "/actuals", body))
+        show(call("POST", "/ate", body))
 
 
 if __name__ == "__main__":

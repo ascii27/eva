@@ -15,9 +15,11 @@
 //   - **targets**: per person, a daily calorie goal and protein / fat /
 //     carbohydrate as percentages *of those calories* (not grams), summing to
 //     100. Set from the board (−/+ steppers) or through Eva.
-//   - **actuals**: what someone actually ate, logged by hermes from a photo
-//     (Slack, as calorie logging already works), and checked against the plan:
-//     the plan is the target, the photo is the truth.
+//   - The plan is also the food log: what's planned is taken as eaten. When
+//     hermes logs a photo of food (Slack, as calorie logging already works)
+//     that differs from the plan, it *changes the plan* for that person and
+//     slot (`ate`), so there is no separate plan-vs-actual record (Michael,
+//     Nov 29).
 //   - **suggestion**: a whole week Eva proposes from the targets; the family
 //     takes it (it replaces that week) or dismisses it. **request** is the
 //     board asking her for one.
@@ -73,23 +75,6 @@ export type DayPlan = Partial<Record<Slot, PlanItem[]>>;
 /** Daily calories, and each macro as a whole percent of them. protein + fat + carbs = 100. */
 export interface Target { kcal: number; protein: number; fat: number; carbs: number }
 
-export type Match = 'as-planned' | 'different' | 'unplanned';
-
-export interface Actual {
-  id: string;
-  who: string;
-  day: string;
-  slot: Slot;
-  name: string;
-  nutrition: Nutrition;
-  /** The library meal it was, when hermes recognised one. */
-  mealId: string | null;
-  match: Match;
-  /** What the plan had for that person in that slot, if anything. */
-  planned: { mealId: string; name: string } | null;
-  at: number;
-}
-
 export interface Suggestion {
   /** The Monday of the week it is for. */
   week: string;
@@ -105,20 +90,18 @@ export interface MealsState {
   library: Record<string, Meal>;
   days: Record<string, DayPlan>;
   targets: Record<string, Target>;
-  actuals: Actual[];
   suggestion: Suggestion | null;
   /** The family asked Eva for a suggested week (cleared when one arrives). */
   request: { week: string; at: number } | null;
 }
 
-export const emptyMeals = (): MealsState => ({ library: {}, days: {}, targets: {}, actuals: [], suggestion: null, request: null });
+export const emptyMeals = (): MealsState => ({ library: {}, days: {}, targets: {}, suggestion: null, request: null });
 
 // ---- limits -----------------------------------------------------------------
 
 export const MAX_LIBRARY = 500;
 export const MAX_ITEMS = 6;          // per slot
 export const KEEP_WEEKS = 8;         // plan history kept for "copy last week" and Eva's suggestions
-export const KEEP_ACTUAL_DAYS = 60;
 export const KCAL_MIN = 800, KCAL_MAX = 6000;
 export const DEFAULT_TARGET: Target = { kcal: 2000, protein: 30, fat: 30, carbs: 40 };
 
@@ -182,12 +165,6 @@ export function plannedFor(m: MealsState, day: string, who: string): Nutrition {
     }
   }
   return tidy(sum);
-}
-
-/** What `who` logged as eaten on `day`, or null when nothing was logged. */
-export function eatenFor(m: MealsState, day: string, who: string): Nutrition | null {
-  const list = m.actuals.filter((a) => a.day === day && a.who === who);
-  return list.length ? tidy(list.reduce((s, a) => add(s, a.nutrition), ZERO)) : null;
 }
 
 // ---- validation -----------------------------------------------------------------
@@ -596,20 +573,22 @@ export function dismissSuggestion(m: MealsState): Result {
   return m.suggestion ? { ...m, suggestion: null } : null;
 }
 
-export interface ActualInput {
+export interface AteInput {
+  /** Something unique to the photo (the Slack ts), so a retry changes nothing more. */
   id: string;
   who: string;
   day: string;
   slot: Slot;
   name: string;
   nutrition: Nutrition;
+  /** The library meal it was, when hermes recognised one. */
   mealId: string | null;
   /** Also save it to the library under this id (a photo of something new worth keeping). */
   saveAs: string | null;
 }
 
-/** hermes' log of something eaten. `day`/`slot` default from `at` (Tokyo). */
-export function parseActual(body: unknown, at: number): ActualInput | string {
+/** hermes' report of something eaten. `day`/`slot` default from `at` (Tokyo). */
+export function parseAte(body: unknown, at: number): AteInput | string {
   const b = body as Record<string, unknown> | null;
   if (!b || typeof b !== 'object') return 'expected {who, name, nutrition, day?, slot?, mealId?, id?, saveAs?}';
   if (typeof b.who !== 'string' || !WHO.test(b.who)) return 'who must be a household id';
@@ -632,47 +611,72 @@ export function parseActual(body: unknown, at: number): ActualInput | string {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** Plan vs actual: what the plan had for this person in this slot, and whether this was it. */
-export function matchPlan(m: MealsState, who: string, day: string, slot: Slot, mealId: string | null, name: string): { match: Match; planned: Actual['planned'] } {
-  const mine = (m.days[day]?.[slot] ?? []).filter((it) => it.who.includes(who) && m.library[it.mealId]);
-  if (!mine.length) return { match: 'unplanned', planned: null };
-  const same = mine.find((it) => it.mealId === mealId || norm(m.library[it.mealId].name) === norm(name));
-  const it = same ?? mine[0];
-  return { match: same ? 'as-planned' : 'different', planned: { mealId: it.mealId, name: m.library[it.mealId].name } };
+export interface AteResult {
+  /** `as-planned`: the plan already had it. `replaced`: the plan now has it instead of `was`. `added`: nothing was planned. */
+  change: 'as-planned' | 'replaced' | 'added';
+  mealId: string;
+  /** The names of what the plan had for that person in that slot before. */
+  was: string[];
 }
 
-/** Log what was eaten. Idempotent on `id`: a retried log returns the first one. */
-export function logActual(m: MealsState, a: ActualInput, at: number): { meals: MealsState; actual: Actual; duplicate: boolean } | string {
-  const dup = m.actuals.find((x) => x.id === a.id);
-  if (dup) return { meals: m, actual: dup, duplicate: true };
+/**
+ * Someone ate something (a food photo): the plan is the log, so make the plan
+ * say so. If it was one of their planned items, nothing changes. Otherwise
+ * their items in that slot are replaced by what they ate (others
+ * sharing a replaced meal keep it). What they ate is a library meal: the one
+ * hermes named, a planned one with the same name, `saveAs`, or else a one-off
+ * kept out of the picker (archived), id `ate-<id>`, so a retried photo reuses it.
+ */
+export function ate(m: MealsState, a: AteInput, at: number): { meals: MealsState | null; result: AteResult } | string {
+  const items = m.days[a.day]?.[a.slot] ?? [];
+  const mine = items.filter((it) => it.who.includes(a.who) && m.library[it.mealId]);
+  const was = mine.map((it) => m.library[it.mealId].name);
   let next = m;
-  let mealId = a.mealId && m.library[a.mealId] ? a.mealId : null;
-  if (a.saveAs) {
+  let mealId = a.mealId && m.library[a.mealId] ? a.mealId : mine.find((it) => norm(m.library[it.mealId].name) === norm(a.name))?.mealId ?? null;
+  if (!mealId && a.saveAs) {
     const saved = upsertMeal(m, a.saveAs, { name: a.name, nutrition: a.nutrition, slot: a.slot }, at, 'photo');
     if (typeof saved === 'string') return saved;
     if (saved) next = saved;
     mealId = a.saveAs;
   }
-  const actual: Actual = { id: a.id, who: a.who, day: a.day, slot: a.slot, name: a.name, nutrition: a.nutrition, mealId, ...matchPlan(next, a.who, a.day, a.slot, mealId, a.name), at };
-  return { meals: { ...next, actuals: [...next.actuals, actual] }, actual, duplicate: false };
+  if (!mealId) {
+    const key = (a.id || `${a.day}-${a.slot}-${a.who}-${norm(a.name)}`).replace(/[^A-Za-z0-9_-]+/g, '-');
+    mealId = ('ate-' + key).slice(0, 64);
+    if (!next.library[mealId]) {
+      next = { ...next, library: { ...next.library, [mealId]: { ...newMeal(mealId, { name: a.name, nutrition: a.nutrition, slot: a.slot }, 'photo', at), archived: true } } };
+    }
+  }
+  // One of their planned items: the plan was right (the rest of the slot stays too).
+  if (mine.some((it) => it.mealId === mealId)) {
+    return { meals: next === m ? null : next, result: { change: 'as-planned', mealId, was } };
+  }
+  const kept = items
+    .map((it) => (it.mealId === mealId || !it.who.includes(a.who) ? it : { ...it, who: it.who.filter((w) => w !== a.who) }))
+    .filter((it) => it.who.length);
+  const shared = kept.findIndex((it) => it.mealId === mealId);
+  const after = shared >= 0
+    ? kept.map((it, i) => (i === shared && !it.who.includes(a.who) ? { ...it, who: [...it.who, a.who] } : it))
+    : [...kept, { mealId, who: [a.who] }];
+  if (after.length > MAX_ITEMS) return `at most ${MAX_ITEMS} items in a slot`;
+  const set = setSlot(next, a.day, a.slot, after);
+  if (typeof set === 'string') return set;
+  return { meals: set ?? (next === m ? null : next), result: { change: mine.length ? 'replaced' : 'added', mealId, was } };
 }
 
 /** Midnight housekeeping: old weeks, old logs, and suggestions or requests for weeks that are over. */
 export function pruneMeals(m: MealsState, today: string): MealsState | null {
   const keepFrom = addDays(mondayOf(today), -7 * KEEP_WEEKS);
-  const actualFrom = addDays(today, -KEEP_ACTUAL_DAYS);
   const thisWeek = mondayOf(today);
   const days = Object.fromEntries(Object.entries(m.days).filter(([d]) => d >= keepFrom));
-  const actuals = m.actuals.filter((a) => a.day >= actualFrom);
   const suggestion = m.suggestion && m.suggestion.week >= thisWeek ? m.suggestion : null;
   const request = m.request && m.request.week >= thisWeek ? m.request : null;
-  if (Object.keys(days).length === Object.keys(m.days).length && actuals.length === m.actuals.length && suggestion === m.suggestion && request === m.request) return null;
-  return { ...m, days, actuals, suggestion, request };
+  if (Object.keys(days).length === Object.keys(m.days).length && suggestion === m.suggestion && request === m.request) return null;
+  return { ...m, days, suggestion, request };
 }
 
 // ---- the view -------------------------------------------------------------------
 
-export interface PersonDay { planned: Nutrition; eaten: Nutrition | null }
+export interface PersonDay { planned: Nutrition }
 
 export interface MealsView {
   /** Not archived; standards first, then by name. */
@@ -680,9 +684,8 @@ export interface MealsView {
   /** Last week through next week (what the board can show), keyed by date. */
   days: Record<string, DayPlan>;
   targets: Record<string, Target & { grams: { protein: number; fat: number; carbs: number } }>;
-  /** Per day in that range, per person who has a target or eats something: planned and eaten. */
+  /** Per day in that range, per person who has a target or eats something: what the plan gives them. */
   totals: Record<string, Record<string, PersonDay>>;
-  actuals: Actual[];
   suggestion: Suggestion | null;
   request: { week: string; at: number } | null;
   /** The plan's weeks: last, this and next (Mondays). */
@@ -696,21 +699,18 @@ export function mealsView(m: MealsState, today: string): MealsView {
   const weeks = [addDays(thisWeek, -7), thisWeek, addDays(thisWeek, 7)];
   const from = weeks[0], to = addDays(weeks[2], 6);
   const days = Object.fromEntries(Object.entries(m.days).filter(([d]) => d >= from && d <= to));
-  const actuals = m.actuals.filter((a) => a.day >= from && a.day <= to);
   const totals: MealsView['totals'] = {};
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const people = new Set(Object.keys(m.targets));
     for (const items of Object.values(m.days[d] ?? {})) for (const it of items ?? []) for (const w of it.who) people.add(w);
-    for (const a of actuals) if (a.day === d) people.add(a.who);
     if (!people.size) continue;
-    totals[d] = Object.fromEntries([...people].map((w) => [w, { planned: plannedFor(m, d, w), eaten: eatenFor(m, d, w) }]));
+    totals[d] = Object.fromEntries([...people].map((w) => [w, { planned: plannedFor(m, d, w) }]));
   }
   const uses = new Map<string, number>();
   for (const [d, dp] of Object.entries(m.days)) {
     if (d < addDays(thisWeek, -7 * 4)) continue;
     for (const items of Object.values(dp)) for (const it of items ?? []) uses.set(it.mealId, (uses.get(it.mealId) ?? 0) + 1);
   }
-  for (const a of m.actuals) if (a.mealId) uses.set(a.mealId, (uses.get(a.mealId) ?? 0) + 1);
   const library = Object.values(m.library).filter((x) => !x.archived)
     .sort((a, b) => Number(b.standard) - Number(a.standard) || a.name.localeCompare(b.name));
   const recent = [...uses.entries()].filter(([id]) => m.library[id] && !m.library[id].archived)
@@ -719,7 +719,7 @@ export function mealsView(m: MealsState, today: string): MealsView {
   const named = new Set(Object.values(days).flatMap((dp) => Object.values(dp).flatMap((items) => (items ?? []).map((it) => it.mealId))));
   for (const id of named) if (m.library[id]?.archived) library.push(m.library[id]);
   const targets = Object.fromEntries(Object.entries(m.targets).map(([w, t]) => [w, { ...t, grams: targetGrams(t) }]));
-  return { library, days, targets, totals, actuals, suggestion: m.suggestion, request: m.request, weeks, recent };
+  return { library, days, targets, totals, suggestion: m.suggestion, request: m.request, weeks, recent };
 }
 
 // ---- persistence ---------------------------------------------------------------
@@ -759,14 +759,11 @@ export function reviveMeals(raw: unknown): MealsState {
     const t = parseTarget(v);
     if (WHO.test(w) && typeof t !== 'string') targets[w] = t;
   }
-  const actuals = Array.isArray(r.actuals)
-    ? (r.actuals as Actual[]).filter((a) => a && typeof a.id === 'string' && typeof a.who === 'string' && isDay(a.day) && isSlot(a.slot) && typeof parseNutrition(a.nutrition) !== 'string')
-    : [];
   const s = r.suggestion as Suggestion | null;
   const suggestion = s && typeof s === 'object' && typeof s.week === 'string' && isMonday(s.week) && s.days && Array.isArray(s.meals) ? s : null;
   const q = r.request as MealsState['request'];
   const request = q && typeof q === 'object' && typeof q.week === 'string' && isMonday(q.week) ? { week: q.week, at: Number(q.at) || 0 } : null;
-  return { library, days, targets, actuals, suggestion, request };
+  return { library, days, targets, suggestion, request };
 }
 
 // ---- pictures ----------------------------------------------------------------------

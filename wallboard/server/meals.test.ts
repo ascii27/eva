@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boardMeal, boardMealId, estimateMessage, needsEstimate, imagesWanted, missingDetails, setImageFile, parseBoardMeal, restoreMeal,
-  approveSuggestion, archiveMeal, cancelRequest, copyWeek, eatenFor, emptyMeals, logActual, macroSplit, matchPlan, mealsView,
-  mondayOf, parseActual, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
+  approveSuggestion, archiveMeal, cancelRequest, ate, copyWeek, emptyMeals, macroSplit, mealsView,
+  mondayOf, parseAte, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
   reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
   REASK_MS, type MealInput, type MealsState,
 } from './meals.ts';
@@ -174,36 +174,56 @@ test('dismiss and never mind', () => {
   assert.match(suggestMessage(MON), /week of Monday 30 Nov \(2026-11-30\).*eva-meals/);
 });
 
-test('plan vs actual: as planned, different, unplanned', () => {
+test('a food photo is the plan: as planned changes nothing, else it replaces their items', () => {
   let m = lib();
   m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
   m = ok(setSlot(m, MON, 'lunch', [{ mealId: 'oyakodon', who: ['nozomi'] }]));
-  assert.deepEqual(matchPlan(m, 'michael', MON, 'dinner', 'salmon', 'x'), { match: 'as-planned', planned: { mealId: 'salmon', name: 'Grilled salmon set' } });
-  assert.equal(matchPlan(m, 'michael', MON, 'dinner', null, 'grilled salmon SET').match, 'as-planned'); // by name
-  assert.equal(matchPlan(m, 'michael', MON, 'dinner', null, 'Ramen').match, 'different');
-  assert.deepEqual(matchPlan(m, 'michael', MON, 'lunch', null, 'Ramen'), { match: 'unplanned', planned: null }); // Nozomi's lunch, not his
-});
-
-test('logging an actual: idempotent on id, can save to the library, sums per day', () => {
-  let m = ok(setSlot(lib(), MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
   const at = Date.UTC(2026, 10, 30, 10); // 19:00 Tokyo
-  const input = parseActual({ who: 'michael', name: 'Tonkotsu ramen', nutrition: { kcal: 900, protein: 35, fat: 40, carbs: 100 }, saveAs: 'ramen' }, at);
+  const input = parseAte({ who: 'michael', name: 'grilled salmon SET', nutrition: { kcal: 600, protein: 36, fat: 20, carbs: 60 } }, at);
   assert.equal(typeof input, 'object');
   const a = input as Exclude<typeof input, string>;
   assert.equal(a.day, MON);
   assert.equal(a.slot, 'dinner');
-  const r = logActual(m, { ...a, id: 'ev-1' }, at);
-  assert.ok(typeof r === 'object');
-  assert.equal(r.actual.match, 'different');
-  assert.equal(r.actual.planned?.name, 'Grilled salmon set');
-  assert.equal(r.meals.library.ramen.source, 'photo');
-  m = r.meals;
-  const again = logActual(m, { ...a, id: 'ev-1' }, at + 1);
-  assert.ok(typeof again === 'object' && again.duplicate);
-  assert.equal(again.meals, m);
-  assert.deepEqual(eatenFor(m, MON, 'michael'), { kcal: 900, protein: 35, fat: 40, carbs: 100 });
-  assert.equal(eatenFor(m, MON, 'nozomi'), null);
-  assert.match(String(parseActual({ who: 'Michael!', name: 'x', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 } }, at)), /who/);
+  // Same meal (by name): nothing changes.
+  const same = ate(m, { ...a, id: 'slack-1' }, at);
+  assert.ok(typeof same === 'object');
+  assert.equal(same.meals, null);
+  assert.deepEqual(same.result, { change: 'as-planned', mealId: 'salmon', was: ['Grilled salmon set'] });
+
+  // Something else: Michael comes off the family salmon, the rest keep it; a one-off meal.
+  const ramen = ate(m, { ...a, name: 'Tonkotsu ramen', nutrition: { kcal: 900, protein: 35, fat: 40, carbs: 100 }, id: 'slack-2' }, at);
+  assert.ok(typeof ramen === 'object' && ramen.meals);
+  assert.equal(ramen.result.change, 'replaced');
+  assert.deepEqual(ramen.result.was, ['Grilled salmon set']);
+  const id = ramen.result.mealId;
+  assert.equal(id, 'ate-slack-2');
+  assert.deepEqual(ramen.meals.days[MON].dinner, [{ mealId: 'salmon', who: ['nozomi', 'mariko', 'sarina'] }, { mealId: id, who: ['michael'] }]);
+  assert.equal(ramen.meals.library[id].archived, true); // kept out of the picker
+  assert.equal(ramen.meals.library[id].source, 'photo');
+  assert.equal(plannedFor(ramen.meals, MON, 'michael').kcal, 900);
+  // A retry of the same photo changes nothing more.
+  const again = ate(ramen.meals, { ...a, name: 'Tonkotsu ramen', nutrition: { kcal: 900, protein: 35, fat: 40, carbs: 100 }, id: 'slack-2' }, at + 1);
+  assert.ok(typeof again === 'object');
+  assert.equal(again.meals, null);
+  assert.equal(again.result.change, 'as-planned');
+
+  // Nothing planned for him at lunch (that's Nozomi's): added, saved to the library.
+  const lunch = ate(m, { ...a, slot: 'lunch', name: 'Katsu curry', saveAs: 'katsu-curry', id: 'slack-3' }, at);
+  assert.ok(typeof lunch === 'object' && lunch.meals);
+  assert.equal(lunch.result.change, 'added');
+  assert.equal(lunch.meals.library['katsu-curry'].archived, false);
+  assert.deepEqual(lunch.meals.days[MON].lunch, [{ mealId: 'oyakodon', who: ['nozomi'] }, { mealId: 'katsu-curry', who: ['michael'] }]);
+
+  // Eating what someone else has in that slot joins their item.
+  const shared = ate(m, { ...a, slot: 'lunch', name: 'x', mealId: 'oyakodon', id: 'slack-4' }, at);
+  assert.ok(typeof shared === 'object' && shared.meals);
+  assert.deepEqual(shared.meals.days[MON].lunch, [{ mealId: 'oyakodon', who: ['nozomi', 'michael'] }]);
+  assert.match(String(parseAte({ who: 'Michael!', name: 'x', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 } }, at)), /who/);
+});
+
+test('old saved actuals are dropped on revive', () => {
+  const m = reviveMeals({ ...lib(), actuals: [{ id: 'x', who: 'michael', day: MON, slot: 'dinner', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 } }] });
+  assert.equal('actuals' in m, false);
 });
 
 test('the view: three weeks, totals for everyone with a target or a meal, recent by use', () => {
