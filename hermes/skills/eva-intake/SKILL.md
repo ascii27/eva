@@ -1,6 +1,6 @@
 ---
 name: eva-intake
-description: Use when a message starts "Eva intake, tick …". It is a digest of what changed in Michael's apps (Cadence workouts and vitals, nihongo-practice Japanese reviews, later Trove reading), sent by the eva-poll timer. Covers what each kind of item means, what to do with it, how to skip items already handled, and when to end without doing anything.
+description: Use when a message starts "Eva intake, tick …" or "Eva intake, weekly review …", or when asked what Eva learned from Michael's apps, how his workouts / weight / sleep / BP / Japanese study / reading have been trending, or what happened in them in the last 7 or 30 days. The tick is a digest of what changed in Michael's apps (Cadence workouts and vitals, nihongo-practice Japanese reviews, Trove reading), sent by the eva-poll timer; every item is already in a local store Eva can query. Covers what each kind means, what to do with it, which wiki pages to keep current, how to skip items already handled, and when to end without doing anything.
 ---
 
 # Eva intake: what Michael's apps report
@@ -17,9 +17,33 @@ The message you get is a **digest**. For each app it has:
   out …)". The summary above it still counts those items. Work from the summary
   for them, and count them as handled: mark through the app's highest seq.
 
-Each app is the only copy of its own data. Nobody else is going to interpret
-these events, so this run is where Eva learns what Michael actually did.
-Counting is the script's job; meaning is yours.
+Before you're woken, the script has already written every item to a **local
+store** (`~/.hermes/eva-poll/store/`: SQLite plus a raw archive; nothing leaves
+this machine). The digest's first line names the **run** (`run 812`): the store
+keeps that run's summary and your reply. Counting and storing are the script's
+job; meaning is yours. What you learn goes in two places: the run's takeaways
+(`learned`, below), and, when it is a pattern, the wiki.
+
+## The store: looking back
+
+```bash
+S=~/.hermes/eva-poll/eva_store.py
+python3 $S recent cadence --days 7     # or nihongo / trove, --days 30; --json for the raw rollups
+python3 $S review                       # trends + "how Eva can help" notes, goals first
+python3 $S last-run                     # the last run: digest summary, your reply, its takeaways
+python3 $S learned --run 812 "Sun 29 Nov: 42 reviews, 83%; 食べる missed again (3rd time this week)"
+python3 $S correct cadence 1042 --reason "weight typo, Michael said 70.4" --data '{…full corrected data…}'
+python3 $S stats
+```
+
+Use `recent`/`review` before deciding something is a pattern: the digest only
+shows this tick, the store shows the weeks around it. Events are never edited.
+If Michael tells you a logged value was wrong, record a `correct`ion (with
+`--void` for an entry that shouldn't exist); every trend reads the corrected
+record, and the original stays for the audit trail.
+
+"What did you learn last run?" is `last-run`: answer from its `learnings`, and
+from its summary if there are none.
 
 This run is not a conversation with Michael. **Don't message him from here**:
 no Slack, no desk. What you learn feeds the conversations he does have with you
@@ -77,7 +101,7 @@ the routine alone and just remember what you saw. Full contract:
 
 Leitner boxes go 1→1 day, 2→3 days, 3→7 days, 4→14 days, 5→30 days. `0 → 1` is a
 first exposure and `3 → 4` is a promotion. Don't relay every review: one session
-is one line in your memory ("Sun 29 Nov: 42 reviews, 83%; still missing 食べる
+is one `learned` line ("Sun 29 Nov: 42 reviews, 83%; still missing 食べる
 and the て-form of 行く"), plus any weak spot that has become a pattern.
 
 ### trove: saved reading (when it joins)
@@ -91,14 +115,55 @@ not a task.
 An app or kind not listed here: note it, don't act on it, and mention it in your
 reply so the skill can be updated.
 
-## 3. Record what you learned
+## 3. Weigh it: goals first
 
-Write durable takeaways to memory: patterns, weak spots, streaks, a rejected
-routine change, a joint-pain run. Don't write one row per event. The apps keep
-the events, and `GET /api/state` (Cadence) reconciles current state when you
-need it.
+Read every digest in this order, and spend your attention the same way:
 
-## 4. Mark the items handled
+1. **Michael's goals** (wiki `concepts/goals-and-focus`): health and weight
+   toward about 68 kg with joint longevity as the binding constraint, the US
+   transition, keeping his Japanese fluent, being present with his
+   daughters, FY27 planning. A joint-pain run, weight moving away from 68, a week
+   with no Japanese: these come first.
+2. **Well-being**: sleep, blood pressure, readiness and mood signals (`tired`,
+   low ratings, swaps).
+3. **Habits**: consistency, time of day, office days against WFH days
+   (`day_context`, wiki `concepts/weekly-schedule`).
+
+Reading only becomes conversation context.
+
+## 4. Record what you learned
+
+**Every run that isn't quiet:** one `learned --run N` line per app session
+worth remembering, in the shape "Sun 29 Nov: 42 reviews, 83%; still missing 食べる
+and the て-form of 行く". One line per session, not per event: the store already
+has every event. This is what "what did you learn last run?" reads.
+
+**When something is a pattern** (it holds across several sessions or days,
+checked with `recent` or `review`, not one item): update the wiki. Use the
+llm-wiki skill's rules: read `~/wiki/SCHEMA.md`, `index.md` and the tail of
+`log.md` first; update the page; bump `updated`; add any new page to
+`index.md`; append one line to `log.md`. The pages and their layout are in
+[wiki-pages.md](wiki-pages.md):
+
+| page | holds |
+|---|---|
+| `concepts/habits` | workout consistency, time-of-day patterns, office vs WFH days |
+| `concepts/health-trends` | weight toward 68 kg, BP, sleep, readiness and joint-pain runs |
+| `concepts/japanese-progress` | streaks, volume, accuracy by skill, weak and suspended cards |
+| `concepts/reading-interests` | what he's reading about (Trove) |
+| `concepts/eva-intake-log` | one line per day of takeaways, newest first |
+
+Each trend page ends with **How Eva can help**: what she could do about it, and
+where (morning brief, daily check-in, evening recap). Those notes are what the
+briefs and check-ins read, so keep them current and short, and remove one when
+it no longer holds.
+
+The intake log gets at most one line per day per app, written on the day's
+first non-quiet run and amended by later ones; quiet ticks write nothing to
+the wiki. Keep rejected routine changes and joint-pain runs in your built-in
+memory too, since they matter on every workout turn.
+
+## 5. Mark the items handled
 
 Do this last, once everything you decided to do is done:
 
@@ -110,14 +175,33 @@ Mark only the apps in this digest, each with the highest `seq` you handled
 (for an app whose raw items were left out in part, that is the highest seq in
 its `## app (seq a–b)` heading). If
 part of the work failed, for example a routine write that didn't verify, don't
-mark that app. It will come back next tick.
+mark that app. It will come back next tick. `mark` refuses a seq the store
+doesn't hold yet; if it does, say so in your reply and leave the app unmarked.
 
-## 5. End quietly when there's nothing to do
+## 6. End quietly when there's nothing to do
 
 Most digests are routine: a workout done as planned, a study session. If nothing
 in the digest is worth acting on, mark the items, reply with one short line
 ("nothing to act on: 1 workout as planned, 1 nihongo session"), and stop. Don't
-message anyone, and don't change anything.
+message anyone, and don't change anything. A routine session still gets its one
+`learned` line if it is the day's first; the wiki waits for a pattern.
+
+## Weekly review
+
+On Sunday evening (Tokyo) the timer sends "Eva intake, weekly review, run N"
+with the output of `eva_store.py review`: eight weeks of workouts, vitals
+against the 68 kg goal, Japanese streaks and weak spots, reading topics, and
+rule-based **How Eva can help** candidates, goals first. The numbers are
+computed; the candidates are only rules, so judge each one against what you
+know (a known holiday, an injury he already told you about).
+
+1. Bring each trend page in [wiki-pages.md](wiki-pages.md) up to date: its
+   **Now** section from the review, one line for the week in its **History**,
+   and its **How Eva can help** notes, in your own words, only the ones that hold.
+2. Append one line to `log.md` (`## [date] update | Weekly intake review`).
+3. `learned --run N` one line: the single most important thing this week.
+4. No marking, no routine change from the review alone, no message to Michael.
+   The notes reach him through the next brief or check-in.
 
 ## When to say something
 
@@ -128,5 +212,6 @@ don't mention the desk. Everything else waits for the next conversation.
 
 ## Your reply
 
-The script logs your reply in its journal and nothing else reads it. Keep it to
-one or two lines: what you did, or that there was nothing to do.
+The script logs your reply in its journal and keeps it with the run in the
+store. Keep it to one or two lines: what you did, or that there was nothing
+to do.

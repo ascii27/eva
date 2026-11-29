@@ -20,6 +20,13 @@ Each tick:
   5. Save the cursors only after hermes answers 200, atomically. A crash or a
      failed run before that redelivers the same rows next tick.
 
+Every fetched item is written to the local store (eva_store.py: SQLite plus a
+gzipped JSONL archive, ASC-83) before hermes is woken. An app whose store write
+fails is left out of the digest and its cursor stays put, and `mark` refuses a
+seq the store doesn't hold, so nothing is marked handled before it is stored.
+Each wake is a `run` in the store, with the digest's summary and hermes' reply,
+so "what did Eva learn last run?" has an answer (`eva_store.py last-run`).
+
 Failure visibility: per target (each app, and hermes) status.json keeps the
 last success and the last error. A target failing for ALERT_AFTER is posted
 once to #eva-direct through eva_slack.py, and once more when it recovers. Any
@@ -35,6 +42,7 @@ simply not polled (Trove also needs its URL).
   hermes    API_SERVER_KEY, API_SERVER_PORT (8642), API_SERVER_MODEL_NAME (hermes-agent)
   EVA_POLL_DIR   state directory, default $HERMES_HOME/eva-poll
   EVA_SLACK      path to eva_slack.py, default $HERMES_HOME/skills/eva-desk-slack/scripts/eva_slack.py
+  EVA_STORE_DIR  the store, default $EVA_POLL_DIR/store
   EVA_TZ         time zone for dates in the digest, default Asia/Tokyo
 
 Commands:
@@ -48,11 +56,16 @@ Commands:
   eva_poll.py mark APP SEQ [APP SEQ ...]
                                     record that hermes handled APP's items up to SEQ
   eva_poll.py status                print status.json and the cursors
+  eva_poll.py backfill APP [--from YYYY-MM-DD]
+                                    copy APP's feed into the store (from the start, or
+                                    from that date). Touches no cursor and wakes no one.
+  eva_poll.py review                send hermes the weekly review of trends (weekly timer)
 """
 
 from __future__ import annotations
 
 import argparse
+import eva_store
 import fcntl
 import json
 import os
@@ -132,6 +145,11 @@ class Config:
     state_dir: Path
     slack_script: Path
     tz: str
+    store_dir: Path | None = None  # None: <state_dir>/store
+
+    @property
+    def store_path(self) -> Path:
+        return self.store_dir or self.state_dir / "store"
 
 
 def load_config(environ=os.environ) -> Config:
@@ -150,14 +168,16 @@ def load_config(environ=os.environ) -> Config:
         if key and url:
             apps.append(App(name, url.rstrip("/"), key))
     port = get("API_SERVER_PORT", "8642")
+    state_dir = Path(get("EVA_POLL_DIR", str(home / "eva-poll"))).expanduser()
     return Config(
         apps=apps,
         hermes_url=f"http://127.0.0.1:{port}/v1/chat/completions",
         hermes_key=get("API_SERVER_KEY"),
         hermes_model=get("API_SERVER_MODEL_NAME", "hermes-agent"),
-        state_dir=Path(get("EVA_POLL_DIR", str(home / "eva-poll"))).expanduser(),
+        state_dir=state_dir,
         slack_script=Path(get("EVA_SLACK", str(home / "skills/eva-desk-slack/scripts/eva_slack.py"))).expanduser(),
         tz=get("EVA_TZ", "Asia/Tokyo"),
+        store_dir=Path(get("EVA_STORE_DIR", str(state_dir / "store"))).expanduser(),
     )
 
 
@@ -471,21 +491,41 @@ def raw_budgets(sizes: "OrderedDict[str, int]", total: int) -> dict:
     return budgets
 
 
-def build_digest(new: "OrderedDict[str, list]", tick: str, tz: str, raw_budget: int = RAW_BUDGET_CHARS) -> str:
+def app_heading(app: str, items: list) -> str:
+    seqs = [i.get("seq", 0) for i in items]
+    return f"## {app} (seq {min(seqs)}–{max(seqs)})"
+
+
+def app_summary(app: str, items: list, tz: str) -> list[str]:
+    summarize = SUMMARIZERS.get(app, lambda its, _tz: summarize_other(group_kinds(its)))
+    return [f"- {line}" if not line.startswith("  ") else line for line in summarize(items, tz)]
+
+
+def digest_summary(new: "OrderedDict[str, list]", tz: str) -> str:
+    """The digest without its raw items: what the run records in the store."""
+    out = []
+    for app, items in new.items():
+        out += [app_heading(app, items), *app_summary(app, items, tz), ""]
+    return "\n".join(out).strip() + "\n"
+
+
+def build_digest(new: "OrderedDict[str, list]", tick: str, tz: str, raw_budget: int = RAW_BUDGET_CHARS,
+                 run_id: int | None = None) -> str:
     counts = ", ".join(f"{app} {len(items)}" for app, items in new.items())
+    run = f", run {run_id}" if run_id is not None else ""
     out = [
-        f"Eva intake, tick {tick}. Use the eva-intake skill.",
+        f"Eva intake, tick {tick}{run}. Use the eva-intake skill.",
         f"New items from Eva's apps since the last tick: {counts}.",
         "The summary lines were counted by the poller; the raw items follow each app's summary.",
+        "Every item below is already in the local store (eva_store.py).",
     ]
     raw = OrderedDict((app, [compact(i) for i in items]) for app, items in new.items())
     budgets = raw_budgets(OrderedDict((a, sum(len(l) + 1 for l in ls)) for a, ls in raw.items()), raw_budget)
     for app, items in new.items():
         seqs = [i.get("seq", 0) for i in items]
         out.append("")
-        out.append(f"## {app} (seq {min(seqs)}–{max(seqs)})")
-        summarize = SUMMARIZERS.get(app, lambda its, _tz: summarize_other(group_kinds(its)))
-        out.extend(f"- {line}" if not line.startswith("  ") else line for line in summarize(items, tz))
+        out.append(app_heading(app, items))
+        out.extend(app_summary(app, items, tz))
         out.append("")
         out.append("Raw items:")
         used, kept = 0, 0
@@ -569,6 +609,17 @@ def tick(cfg: Config, http: Http, slack: Slack, now: datetime, dry_run: bool = F
     status = read_json(status_path, {})
     ok = True
 
+    store, store_ok = None, not dry_run
+    if not dry_run:
+        try:
+            store = eva_store.Store(cfg.store_path, cfg.tz)
+        except (eva_store.StoreError, eva_store.sqlite3.Error, OSError) as e:
+            # Without the store nothing may reach hermes: what it learns would
+            # rest on events Eva can't look back at. Feeds are still checked.
+            ok = store_ok = False
+            log(f"store: {e}")
+            record(status, "store", now, str(e))
+
     new: "OrderedDict[str, list]" = OrderedDict()
     advanced: dict[str, int] = {}
     for app in cfg.apps:
@@ -581,6 +632,20 @@ def tick(cfg: Config, http: Http, slack: Slack, now: datetime, dry_run: bool = F
             record(status, app.name, now, str(e))
             continue
         record(status, app.name, now, None)
+        if not dry_run:
+            # Store first, and only then deliver or advance: a stored item can be
+            # re-read; an item hermes saw but the store didn't is lost to trends.
+            if store is None:
+                continue
+            try:
+                added = store.ingest(app.name, items, now)
+            except eva_store.StoreError as e:
+                ok = store_ok = False
+                log(f"store ({app.name}): {e}")
+                record(status, "store", now, str(e))
+                continue
+            if items:
+                log(f"store ({app.name}): {added} new rows")
         mark = int(handled.get(app.name, 0))
         fresh = [i for i in items if int(i.get("seq", 0)) > mark]
         skipped = len(items) - len(fresh)
@@ -596,27 +661,46 @@ def tick(cfg: Config, http: Http, slack: Slack, now: datetime, dry_run: bool = F
         log(f"dry run: would save cursors {advanced or 'unchanged'}")
         return ok
 
+    if store_ok:
+        record(status, "store", now, None)
+
     if new:
         session_id = f"{SESSION_KEY}-{iso(now).replace(':', '-')}"
+        run_id = store.start_run("tick", now, {a: len(i) for a, i in new.items()}, digest_summary(new, cfg.tz))
         try:
-            reply = ask_hermes(http, cfg, build_digest(new, iso(now), cfg.tz), session_id)
+            reply = ask_hermes(http, cfg, build_digest(new, iso(now), cfg.tz, run_id=run_id), session_id)
         except PollError as e:
             ok = False
             log(f"hermes: {e}")
             record(status, "hermes", now, str(e))
+            store.finish_run(run_id, str(e), ok=False)
             advanced = {}  # redeliver everything next tick
         else:
             record(status, "hermes", now, None)
-            log(f"hermes ({session_id}): {reply.strip()[:300] or '(no reply text)'}")
+            store.finish_run(run_id, reply, ok=True)
+            log(f"hermes ({session_id}, run {run_id}): {reply.strip()[:300] or '(no reply text)'}")
 
     if advanced:
         write_json(cursors_path, {**cursors, **advanced})
         for app, cursor in advanced.items():
             status.setdefault(app, {})["cursor"] = cursor
 
-    alerts(status, now, slack, label=lambda t: "the hermes intake run" if t == "hermes" else f"the {t} feed")
+    if store is not None:
+        try:
+            if store.daily_maintenance(now):
+                log("store: daily backup and optimize done")
+        except (eva_store.StoreError, eva_store.sqlite3.Error, OSError) as e:
+            ok = False
+            log(f"store backup: {e}")
+            record(status, "store", now, f"backup failed: {e}")
+        store.close()
+
+    alerts(status, now, slack, label=lambda t: LABELS.get(t, f"the {t} feed"))
     write_json(status_path, status)
     return ok
+
+
+LABELS = {"hermes": "the hermes intake run", "store": "the intake store"}
 
 
 # ---------------------------------------------------------------------- --init
@@ -649,6 +733,68 @@ def save_init(cfg: Config, app_name: str, cursor: int, log) -> int:
     return cursor
 
 
+# ------------------------------------------------------------- backfill, review
+
+
+def backfill(cfg: Config, http: Http, app_name: str, since: datetime | None, now: datetime, log=print) -> int:
+    """Copy an app's feed into the store, a page at a time, from the start or
+    from `since`. The cursors, the handled ledger and hermes are untouched: a
+    backfill is history for the trends, not news for Eva."""
+    app = next((a for a in cfg.apps if a.name == app_name), None)
+    if app is None:
+        raise PollError(f"{app_name} is not configured (unknown app, or its key is missing)")
+    store = eva_store.Store(cfg.store_path, cfg.tz)
+    added = seen = 0
+    after = 0
+    try:
+        while True:
+            page = fetch_page(http, app, after, PAGE_LIMIT)
+            items = page["items"]
+            if since is not None:
+                items = [i for i in items if parse_time(i["occurred_at"]) >= since]
+            seen += len(items)
+            added += store.ingest(app.name, items, now)
+            after = page["next"]
+            if not page["more"] or not page["items"]:
+                break
+    except eva_store.StoreError as e:
+        raise PollError(str(e)) from e
+    finally:
+        store.close()
+    log(f"{app_name}: backfilled {added} new of {seen} items (store now through seq {after})")
+    return added
+
+
+def review(cfg: Config, http: Http, now: datetime, dry_run: bool = False, log=print) -> bool:
+    """The weekly look-back: trends and how-to-help notes, computed here, sent
+    to hermes so the eva-intake skill writes them into the wiki."""
+    store = eva_store.Store(cfg.store_path, cfg.tz)
+    try:
+        t = eva_store.trends(store, now)
+        text = eva_store.render_review(t, eva_store.help_notes(t))
+        if dry_run:
+            log(text)
+            return True
+        run_id = store.start_run("review", now, {}, text)
+        message = (
+            f"Eva intake, weekly review, run {run_id}. Use the eva-intake skill, section \"Weekly review\".\n"
+            "The trends below were computed from the local store; the how-to-help notes are rule-based candidates.\n\n"
+            + text
+        )
+        session_id = f"{SESSION_KEY}-review-{iso(now).replace(':', '-')}"
+        try:
+            reply = ask_hermes(http, cfg, message, session_id)
+        except PollError as e:
+            store.finish_run(run_id, str(e), ok=False)
+            log(f"hermes: {e}")
+            return False
+        store.finish_run(run_id, reply, ok=True)
+        log(f"hermes ({session_id}, run {run_id}): {reply.strip()[:300] or '(no reply text)'}")
+        return True
+    finally:
+        store.close()
+
+
 # ------------------------------------------------------------------------ main
 
 
@@ -657,7 +803,7 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="fetch and print the digest; call nothing, save nothing")
     p.add_argument("--init", metavar="APP", help="set APP's starting cursor (with --from)")
     p.add_argument("--from", dest="since", metavar="YYYY-MM-DD", help="date for --init (UTC midnight)")
-    p.add_argument("cmd", nargs="?", choices=["handled", "mark", "status"])
+    p.add_argument("cmd", nargs="?", choices=["handled", "mark", "status", "backfill", "review"])
     p.add_argument("args", nargs="*")
     a = p.parse_args(argv)
     cfg = load_config()
@@ -675,6 +821,12 @@ def main(argv=None) -> int:
                 "apps": [x.name for x in cfg.apps],
             }, indent=2, sort_keys=True))
             return 0
+        if a.cmd == "backfill":
+            if len(a.args) != 1:
+                p.error("usage: backfill APP [--from YYYY-MM-DD]")
+            since = datetime.fromisoformat(a.since).replace(tzinfo=timezone.utc) if a.since else None
+            backfill(cfg, urllib_http, a.args[0], since, datetime.now(timezone.utc))
+            return 0
         if a.init:
             if not a.since:
                 p.error("--init needs --from YYYY-MM-DD")
@@ -685,10 +837,13 @@ def main(argv=None) -> int:
         cfg.state_dir.mkdir(parents=True, exist_ok=True)
         with open(cfg.state_dir / ".lock", "w") as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # A review waits for a running tick; a tick never queues behind one.
+                fcntl.flock(lock, fcntl.LOCK_EX | (0 if a.cmd == "review" else fcntl.LOCK_NB))
             except BlockingIOError:
                 print("eva-poll: another tick is running", file=sys.stderr)
                 return 1
+            if a.cmd == "review":
+                return 0 if review(cfg, urllib_http, datetime.now(timezone.utc), a.dry_run) else 1
             if not cfg.apps:
                 print("eva-poll: no app keys configured", file=sys.stderr)
                 return 1
@@ -707,10 +862,23 @@ def mark(cfg: Config, args: list[str]) -> int:
         return 2
     path = cfg.state_dir / "handled.json"
     handled = read_json(path, {})
-    for app, seq in zip(args[::2], args[1::2]):
+    pairs = list(zip(args[::2], args[1::2]))
+    for app, _ in pairs:
         if app not in APPS:
             print(f"unknown app {app!r}; known: {', '.join(APPS)}", file=sys.stderr)
             return 2
+    # Handled means stored: a seq the store doesn't hold yet stays unmarked, so
+    # it comes back next tick rather than being lost to the trends.
+    store = eva_store.Store(cfg.store_path, cfg.tz)
+    try:
+        for app, seq in pairs:
+            have = store.max_seq(app)
+            if have < int(seq):
+                print(f"{app} {seq} is not in the store yet (it holds through {have}); nothing marked", file=sys.stderr)
+                return 1
+    finally:
+        store.close()
+    for app, seq in pairs:
         handled[app] = max(int(handled.get(app, 0)), int(seq))
     write_json(path, handled)
     print(json.dumps(handled, sort_keys=True))
