@@ -73,6 +73,22 @@ export function addItem(items, mealId, who) {
 
 export const removeItem = (items, index) => items.filter((_, i) => i !== index);
 
+/** Take one person off a planned meal; the others keep it. The last eater takes the item with them. */
+export function dropEater(items, index, who) {
+  const it = items[index];
+  if (!it) return items;
+  if (!who || it.who.length <= 1 || !it.who.includes(who)) return removeItem(items, index);
+  return items.map((x, i) => (i === index ? { ...x, who: x.who.filter((w) => w !== who) } : x));
+}
+
+/** Share a planned meal with one more person, or stop sharing it with them (never the last eater). */
+export function shareWith(items, index, who) {
+  const it = items[index];
+  if (!it) return null;
+  const next = toggleWho(it.who, who);
+  return next === it.who ? null : items.map((x, i) => (i === index ? { ...x, who: next } : x));
+}
+
 /** Toggle one eater; at least one person always eats it. */
 export function toggleWho(who, id) {
   if (who.includes(id)) return who.length > 1 ? who.filter((w) => w !== id) : who;

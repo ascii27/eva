@@ -27,7 +27,7 @@ import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
 import { formBody, formFor, mealsSheet, todayCard } from './mealview.js';
-import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, mondayOf, removeItem, slotItems, stepTarget, toggleWho, todayRows, weekDays, dayShort, mealOf } from './meals.js';
+import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, stepTarget, toggleWho, todayRows, weekDays, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1164,32 +1164,46 @@ async function mealAction(action, el) {
     }
     case 'ml-day': sheet.day = el.dataset.day; break;
     case 'ml-pick': {
+      // From a person's column: planning for them; the picker can share it with others.
       const { day, slot } = el.dataset;
       sheet.day = day;
-      sheet.pick = { day, slot, who: defaultWho(slotItems(mv?.days, day, slot)), page: 0 };
+      sheet.pick = { day, slot, who: el.dataset.for ? [el.dataset.for] : defaultWho(slotItems(mv?.days, day, slot)), page: 0, swap: null };
       break;
     }
     case 'ml-unpick': sheet.pick = null; break;
     case 'ml-meal': {
       const { id, day, slot, index } = el.dataset;
-      sheet.detail = day ? { id, day, slot, index: Number(index) } : { id };
+      sheet.detail = day ? { id, day, slot, index: Number(index), for: el.dataset.for ?? null, preview: el.dataset.preview === '1' } : { id };
       break;
     }
     case 'ml-unmeal': sheet.detail = null; break;
     case 'ml-swap': {
-      const { day, slot } = sheet.detail;
+      // Swap it for this person only: whoever shares it keeps it.
+      const { day, slot, index } = sheet.detail;
+      const it = slotItems(mv?.days, day, slot)[index];
+      const who = sheet.detail.for ? [sheet.detail.for] : [...(it?.who ?? defaultWho([]))];
       sheet.detail = null;
       sheet.day = day;
-      sheet.pick = { day, slot, who: defaultWho(slotItems(mv?.days, day, slot)), page: 0 };
+      sheet.pick = { day, slot, who, page: 0, swap: it ? { index, mealId: it.mealId } : null };
       break;
     }
     case 'ml-unplan': {
       const { day, slot, index } = sheet.detail;
       const before = slotItems(mv?.days, day, slot);
       const gone = mealOf(mv, before[index]?.mealId)?.name ?? 'It';
+      const forWho = sheet.detail.for;
       sheet.detail = null;
       renderSheet(true);
-      return setMealSlot(day, slot, removeItem(before, index), { title: `${gone} taken off`, sub: `${SLOT_LABEL[slot]} · ${dayShort(day)}` });
+      const shared = forWho && (before[index]?.who.length ?? 0) > 1;
+      return setMealSlot(day, slot, dropEater(before, index, forWho), { title: `${gone} taken off${shared ? ` for ${person(forWho).name}` : ''}`, sub: `${SLOT_LABEL[slot]} · ${dayShort(day)}` });
+    }
+    case 'ml-dwho': {
+      const { day, slot, index } = sheet.detail;
+      const items = shareWith(slotItems(mv?.days, day, slot), index, el.dataset.who);
+      if (!items) return;
+      const name = person(el.dataset.who).name;
+      const on = items[index].who.includes(el.dataset.who);
+      return setMealSlot(day, slot, items, { title: on ? `Shared with ${name}` : `${name} taken off`, sub: `${mealOf(mv, items[index].mealId)?.name ?? ''} · ${SLOT_LABEL[slot].toLowerCase()}` });
     }
     case 'ml-archive': {
       const m = mealOf(mv, el.dataset.id);
@@ -1211,7 +1225,13 @@ async function mealAction(action, el) {
     case 'ml-who': pick.who = toggleWho(pick.who, el.dataset.who); break;
     case 'ml-page': pick.page = (pick.page ?? 0) + Number(el.dataset.dir); break;
     case 'ml-add': {
-      const items = addItem(slotItems(mv?.days, pick.day, pick.slot), el.dataset.id, pick.who);
+      let base = slotItems(mv?.days, pick.day, pick.slot);
+      // Swapping: take the old meal off for these people first (if it is still where it was).
+      const sw = pick.swap;
+      if (sw && base[sw.index]?.mealId === sw.mealId && sw.mealId !== el.dataset.id) {
+        for (const w of pick.who) { const k = base.findIndex((it) => it.mealId === sw.mealId); if (k >= 0) base = dropEater(base, k, w); }
+      }
+      const items = addItem(base, el.dataset.id, pick.who);
       const { day, slot } = pick;
       sheet.pick = null;
       sheet.detail = null;
@@ -1223,7 +1243,7 @@ async function mealAction(action, el) {
     case 'ml-remove': {
       const before = slotItems(mv?.days, pick.day, pick.slot);
       const gone = mealOf(mv, before[Number(el.dataset.index)]?.mealId)?.name ?? 'It';
-      return setMealSlot(pick.day, pick.slot, removeItem(before, Number(el.dataset.index)), { title: `${gone} taken off`, sub: `${SLOT_LABEL[pick.slot]} · ${dayShort(pick.day)}` });
+      return setMealSlot(pick.day, pick.slot, (pick.who.length === 1 ? dropEater(before, Number(el.dataset.index), pick.who[0]) : removeItem(before, Number(el.dataset.index))), { title: `${gone} taken off${pick.who.length === 1 && (before[Number(el.dataset.index)]?.who.length ?? 0) > 1 ? ` for ${person(pick.who[0]).name}` : ''}`, sub: `${SLOT_LABEL[pick.slot]} · ${dayShort(pick.day)}` });
     }
     case 'ml-star': {
       const m = mealOf(mv, el.dataset.id);
@@ -1260,6 +1280,25 @@ async function mealAction(action, el) {
       return;
     }
     case 'ml-preview': sheet.preview = !sheet.preview; break;
+    case 'ml-approve-swap': {
+      // Eva's week, but not this one meal: take the week, then swap it like any planned meal.
+      const d = sheet.detail;
+      if (mealBusy.approve || !d) return;
+      mealBusy.approve = true;
+      renderSheet(true);
+      try {
+        const items = slotItems(mv?.suggestion?.days, d.day, d.slot);
+        await mealsCall('POST', '/suggestion/approve');
+        const it = items[d.index];
+        sheet.preview = false;
+        sheet.detail = null;
+        sheet.day = d.day;
+        sheet.pick = { day: d.day, slot: d.slot, who: d.for ? [d.for] : [...(it?.who ?? [])], page: 0, swap: it ? { index: d.index, mealId: it.mealId } : null };
+        showToast({ ok: true, title: 'Eva’s week is the plan', sub: 'Now pick the swap', undo: null });
+      } catch { mealsFailed(); }
+      finally { mealBusy.approve = false; renderSheet(true); }
+      return;
+    }
     case 'ml-approve': case 'ml-dismiss': {
       if (mealBusy.approve) return;
       mealBusy.approve = true;

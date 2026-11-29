@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
 import {
   SLOTS, SLOT_ICON, SLOT_LABEL, dayHead, dayShort, dayVerdict, eatenAsPlanned, kcal, macroSplit, mealMeta, mealOf,
-  panelPeople, pickerPage, shownDays, slotItems, targetGrams, todayRows, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
+  pickerPage, shownDays, slotItems, targetGrams, todayRows, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
 } from './meals.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -37,7 +37,8 @@ export function mealsSheet(v, mv, today, busy = {}) {
   const title = v.tab === 'plan'
     ? `<h2 class="mc-title">${esc(weekName(v.week, today))}<span class="ml-range">${esc(weekLabel(v.week))}</span></h2>`
     : '<h2 class="mc-title">Daily targets</h2>';
-  const head = `<div class="mc-head"><div class="mc-toggle">${tabs}</div>${title}${nav}</div>`;
+  const quick = v.tab === 'plan' ? headActions(v, mv, today, busy) : '';
+  const head = `<div class="mc-head"><div class="mc-toggle">${tabs}</div>${title}${quick}${nav}</div>`;
   return `<div class="mc ml">${head}<div class="mc-body ml-body">${v.tab === 'targets' ? targetsBody(mv) : planBody(v, mv, today, busy)}</div></div>`;
 }
 
@@ -46,33 +47,63 @@ export function mealsSheet(v, mv, today, busy = {}) {
 function planBody(v, mv, today, busy) {
   const preview = !!(v.preview && mv?.suggestion?.week === v.week);
   const days = shownDays(mv, v.week, preview);
-  const heads = weekDays(v.week).map((d) => {
+  // One day at a time (a week of names didn't fit the wall): the week is a strip of days to tap.
+  const strip = weekDays(v.week).map((d) => {
     const h = dayHead(d);
-    const cls = ['ml-dh', d === today ? 'today' : '', d === v.day ? 'on' : ''].filter(Boolean).join(' ');
-    return `<button type="button" class="${cls}" data-action="ml-day" data-day="${d}" aria-label="${esc(dayShort(d))}"><span class="mc-wd">${h.weekday}</span><span class="mc-n">${h.date}</span></button>`;
+    const planned = SLOTS.some((sl) => slotItems(days, d, sl).length);
+    const cls = ['ml-dh', d === today ? 'today' : '', d === v.day ? 'on' : '', d < today ? 'past' : ''].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" data-action="ml-day" data-day="${d}" aria-label="${esc(dayShort(d))}"><span class="mc-wd">${h.weekday}</span><span class="mc-n">${h.date}</span><span class="ml-dot${planned ? ' on' : ''}"></span></button>`;
   }).join('');
+  const people = dayPeople(days, v.day);
+  const heads = people.map((w) => personHead(mv, days, v.day, w, preview)).join('');
   const rows = SLOTS.map((slot) => `<div class="ml-slot"><span class="ico">${icon(SLOT_ICON[slot], 26, 1.9)}</span>${SLOT_LABEL[slot]}</div>${
-    weekDays(v.week).map((d) => cell(mv, days, d, slot, d === v.day, preview, d < today)).join('')}`).join('');
-  const grid = `<div class="ml-grid"><span></span>${heads}${rows}</div>`;
-  return `<div class="ml-main">${actions(v, mv, today, busy, preview)}${grid}</div>${dayPanel(mv, v.day, today, preview ? days : null)}`;
+    people.map((w) => cell(mv, days, v.day, slot, w, preview, v.day < today)).join('')}`).join('');
+  const grid = `<div class="ml-grid" style="grid-template-columns: 150px repeat(${people.length}, minmax(0, 1fr))"><span></span>${heads}${rows}</div>`;
+  return `<div class="ml-main">${actions(v, mv, today, busy, preview)}<div class="ml-strip">${strip}</div>${grid}</div>`;
 }
 
-function cell(mv, days, day, slot, on, preview, past) {
-  const items = slotItems(days, day, slot);
-  const chips = items.slice(0, 3).map((it, i) => {
+/** The day's columns: the household, plus anyone else a plan names. */
+function dayPeople(days, day) {
+  const extra = new Set();
+  for (const sl of SLOTS) for (const it of slotItems(days, day, sl)) for (const w of it.who) if (!ORDER.includes(w)) extra.add(w);
+  return [...ORDER, ...[...extra].sort()];
+}
+
+/** A person's column head: their day against their target, protein first. */
+function personHead(mv, days, day, w, preview) {
+  const t = mv?.targets?.[w] ?? null;
+  const tot = preview ? previewTotal(mv, days, day, w) : mv?.totals?.[day]?.[w] ?? { planned: { kcal: 0, protein: 0, fat: 0, carbs: 0 }, eaten: null };
+  const verdict = dayVerdict(tot.planned, t);
+  const split = macroSplit(tot.planned);
+  const kc = t ? `${kcal(tot.planned.kcal)}<span class="muted"> / ${kcal(t.kcal)} kcal</span>` : `${kcal(tot.planned.kcal)}<span class="muted"> kcal</span>`;
+  const bar = t ? `<span class="ml-track"><span class="ml-fill ${verdict?.tone ?? ''}" style="width:${Math.min(100, Math.round((verdict?.frac ?? 0) * 80))}%"></span><span class="ml-goal"></span></span>` : '';
+  const mac = (k, lbl) => `<span class="${k === 'protein' ? 'p' : ''}">${lbl} ${split ? split[k] : '–'}${t ? `<span class="muted">/${t[k]}</span>` : ''}%</span>`;
+  const eaten = tot.eaten ? `<span class="ml-eaten">${icon('check', 16, 3)}Ate ${kcal(tot.eaten.kcal)} kcal</span>` : '';
+  return `<div class="ml-ph">${avatar(w, 44, 16)}<div class="ml-phb"><span class="ml-phn">${esc(person(w).name)}</span>
+    <span class="ml-pk">${kc}</span>${bar}<span class="ml-pm">${mac('protein', 'P')}${mac('fat', 'F')}${mac('carbs', 'C')}</span>
+    ${verdict && split ? `<span class="ml-verdict ${verdict.tone}">${esc(verdict.word)}</span>` : ''}${eaten}</div></div>`;
+}
+
+/** One person's slot: the meals they eat there. Shared ones carry the others' initials. */
+function cell(mv, days, day, slot, w, preview, past) {
+  const all = slotItems(days, day, slot);
+  const mine = all.map((it, i) => ({ it, i })).filter(({ it }) => it.who.includes(w));
+  const chips = mine.slice(0, 2).map(({ it, i }) => {
     const m = mealOf(mv, it.mealId);
     const ate = !preview && eatenAsPlanned(mv, day, slot, it.mealId);
-    const who = everyone(it.who) ? '' : `<span class="ml-who">${it.who.map((w) => esc(person(w).ini)).join(' ')}</span>`;
-    // A meal opens its details (her week's too, read-only); the rest of the cell opens the picker.
-    const act = preview ? ` data-action="ml-meal" data-id="${esc(it.mealId)}"` : ` data-action="ml-meal" data-id="${esc(it.mealId)}" data-day="${day}" data-slot="${slot}" data-index="${i}"`;
-    return `<button type="button" class="ml-chip${ate ? ' ate' : ''}"${act}>${ate ? icon('check', 16, 3) : ''}<span class="ml-cn">${esc(m?.name ?? 'A meal')}</span>${who}</button>`;
+    const others = it.who.filter((x) => x !== w);
+    // A family meal (everyone) just gets the edge mark; a partly shared one says with whom.
+    const shared = others.length && !everyone(it.who) ? `<span class="ml-shared">${icon('people', 16, 2)}${others.map((x) => esc(person(x).ini)).join(' ')}</span>` : '';
+    const act = ` data-action="ml-meal" data-id="${esc(it.mealId)}" data-day="${day}" data-slot="${slot}" data-index="${i}" data-for="${w}"${preview ? ' data-preview="1"' : ''}`;
+    const meta = m && !(m.estimating && !m.nutrition.kcal) ? `<span class="ml-cm">${kcal(m.nutrition.kcal)} kcal · ${Math.round(m.nutrition.protein)} g P</span>` : '';
+    return `<button type="button" class="ml-chip${ate ? ' ate' : ''}${others.length ? ' sh' : ''}"${act}><span class="ml-cn">${ate ? icon('check', 16, 3) : ''}${esc(m?.name ?? 'A meal')}</span>${meta}${shared}</button>`;
   }).join('');
-  const more = items.length > 3 ? `<span class="mc-more">+${items.length - 3} more</span>` : '';
-  const cls = ['ml-cell', on ? 'on' : '', preview ? 'preview' : '', past ? 'past' : '', items.length ? '' : 'empty'].filter(Boolean).join(' ');
-  const label = `${SLOT_LABEL[slot]}, ${dayShort(day)}: ${items.length ? items.map((it) => mealOf(mv, it.mealId)?.name ?? 'a meal').join(', ') : 'nothing yet'}`;
+  const more = mine.length > 2 ? `<span class="mc-more">+${mine.length - 2} more</span>` : '';
+  const cls = ['ml-cell', preview ? 'preview' : '', past ? 'past' : '', mine.length ? '' : 'empty'].filter(Boolean).join(' ');
+  const label = `${person(w).name}’s ${SLOT_LABEL[slot].toLowerCase()}, ${dayShort(day)}: ${mine.length ? mine.map(({ it }) => mealOf(mv, it.mealId)?.name ?? 'a meal').join(', ') : 'nothing yet'}`;
   // Previewing Eva's week is look-only: the cells don't open the picker.
-  const act = preview ? '' : ` data-action="ml-pick" data-day="${day}" data-slot="${slot}"`;
-  const plus = preview ? '' : `<span class="ml-plus">${icon('plus', items.length ? 20 : 28, 2)}</span>`;
+  const act = preview ? '' : ` data-action="ml-pick" data-day="${day}" data-slot="${slot}" data-for="${w}"`;
+  const plus = preview ? '' : `<span class="ml-plus">${icon('plus', mine.length ? 20 : 28, 2)}</span>`;
   return `<div class="${cls}"${act} role="button" aria-label="${esc(label)}">${chips}${more}${plus}</div>`;
 }
 
@@ -91,36 +122,16 @@ function actions(v, mv, today, busy, preview) {
       <span class="ml-bt"><span class="ml-bh">Asking Eva for a week</span><span class="ml-bs">She plans it to everyone’s targets in a few minutes</span></span>
       <button type="button" class="pill-btn pill-neutral" data-action="ml-unask">Never mind</button></div>`;
   }
-  if (v.week < mondayOf(today)) return `<div class="ml-bar"><span class="ml-bs">A week that’s over · plans stay to copy from</span></div>`;
-  const prev = addDays(v.week, -7);
-  const canCopy = weekHasPlan(mv, prev);
-  return `<div class="ml-bar">
-    <button type="button" class="pill-btn pill-neutral" data-action="ml-copy" ${canCopy && !busy.copy ? '' : 'disabled'}>${icon('undo', 26, 2)}Copy last week</button>
-    <button type="button" class="pill-btn pill-neutral" data-action="ml-ask" ${busy.ask ? 'disabled' : ''}>${icon('eva', 28, 1.9)}Ask Eva for a week</button></div>`;
+  return '';
 }
 
-/** The selected day, per person: planned against their target, and what was eaten. */
-function dayPanel(mv, day, today, previewDays) {
-  const people = panelPeople(mv, day, previewDays);
-  const rows = people.map((w) => {
-    const t = mv?.targets?.[w] ?? null;
-    const tot = previewDays ? previewTotal(mv, previewDays, day, w) : mv?.totals?.[day]?.[w] ?? { planned: { kcal: 0, protein: 0, fat: 0, carbs: 0 }, eaten: null };
-    const verdict = dayVerdict(tot.planned, t);
-    const split = macroSplit(tot.planned);
-    const bar = t ? `<span class="ml-track"><span class="ml-fill ${verdict?.tone ?? ''}" style="width:${Math.min(100, Math.round((verdict?.frac ?? 0) * 80))}%"></span><span class="ml-goal"></span></span>` : '';
-    const kc = t ? `${kcal(tot.planned.kcal)} <span class="muted">/ ${kcal(t.kcal)} kcal</span>` : `${kcal(tot.planned.kcal)} kcal`;
-    const macros = ['protein', 'fat', 'carbs'].map((k) => {
-      const got = split ? `${split[k]}%` : '–';
-      return `<span class="ml-mac${k === 'protein' ? ' p' : ''}"><span class="k">${k}</span><span class="v">${got}</span>${t ? `<span class="g">goal ${t[k]}%</span>` : ''}</span>`;
-    }).join('');
-    const eaten = tot.eaten ? `<span class="ml-eaten">${icon('check', 18, 3)}Eaten ${kcal(tot.eaten.kcal)} kcal · ${Math.round(tot.eaten.protein)} g protein</span>` : '';
-    return `<div class="ml-person">${avatar(w, 48, 18)}<div class="ml-pb"><span class="ml-pk">${kc}</span>${bar}
-      <span class="ml-macs">${macros}</span>${verdict ? `<span class="ml-verdict ${verdict.tone}">${esc(verdict.word)}</span>` : ''}${eaten}</div></div>`;
-  }).join('');
-  const weekday = head(day).weekday;
-  const date = dayShort(day).slice(4);
-  return `<div class="mc-side ml-side"><div class="mc-side-head"><span class="eyebrow">${esc(weekday)}${day === today ? ' · today' : ''}</span><span class="mc-date">${esc(date)}</span></div>
-    ${rows || '<div class="ev-empty">No targets yet · set them under Targets</div>'}</div>`;
+/** Copy last week and Ask Eva sit in the head, so the day gets the height. */
+function headActions(v, mv, today, busy) {
+  if (mv?.suggestion?.week === v.week || mv?.request?.week === v.week) return '';
+  if (v.week < mondayOf(today)) return '<span class="ml-hnote">A week that’s over</span>';
+  const canCopy = weekHasPlan(mv, addDays(v.week, -7));
+  return `<div class="ml-hact"><button type="button" class="pill-btn pill-neutral" data-action="ml-copy" ${canCopy && !busy.copy ? '' : 'disabled'}>${icon('undo', 26, 2)}Copy last week</button>
+    <button type="button" class="pill-btn pill-neutral" data-action="ml-ask" ${busy.ask ? 'disabled' : ''}>${icon('eva', 28, 1.9)}Ask Eva</button></div>`;
 }
 
 /** While previewing Eva's week the server has no totals for it: sum her plan here. */
@@ -139,10 +150,11 @@ function previewTotal(mv, days, day, who) {
 function picker(v, mv) {
   const { day, slot, who } = v.pick;
   const items = slotItems(mv?.days, day, slot);
-  const back = `<button type="button" class="pill-btn pill-neutral" data-action="ml-unpick">${icon('prev', 26, 2)}Week</button>`;
-  const head = `<div class="mc-head">${back}<h2 class="mc-title">${SLOT_LABEL[slot]}<span class="ml-range">${esc(dayShort(day))}</span></h2>
+  const back = `<button type="button" class="pill-btn pill-neutral" data-action="ml-unpick">${icon('prev', 26, 2)}Day</button>`;
+  const forWhom = who.length === 1 ? `${person(who[0]).name}’s ${SLOT_LABEL[slot].toLowerCase()}` : SLOT_LABEL[slot];
+  const head = `<div class="mc-head">${back}<h2 class="mc-title">${v.pick.swap ? 'Swap · ' : ''}${esc(forWhom)}<span class="ml-range">${esc(dayShort(day))}</span></h2>
     <button type="button" class="pill-btn ml-go ml-new" data-action="ml-new">${icon('plus', 26, 2.2)}New meal</button></div>`;
-  const whoRow = `<div class="ml-whorow"><span class="eyebrow">Who’s eating</span>${ORDER.map((p) =>
+  const whoRow = `<div class="ml-whorow"><span class="eyebrow">Who’s eating · tap to share</span>${ORDER.map((p) =>
     `<button type="button" class="ml-wb ${who.includes(p) ? 'on' : ''}" data-action="ml-who" data-who="${p}" aria-pressed="${who.includes(p)}">${avatar(p, 44, 16)}<span>${esc(person(p).name)}</span></button>`).join('')}</div>`;
   const current = items.length ? `<div class="ml-current"><span class="eyebrow">Planned</span>${items.map((it, i) => {
     const m = mealOf(mv, it.mealId);
@@ -198,7 +210,7 @@ const SOURCE = {
 function detailView(v, mv) {
   const d = v.detail;
   const m = mealOf(mv, d.id);
-  const backTo = v.pick ? SLOT_LABEL[v.pick.slot] : 'Week';
+  const backTo = v.pick ? SLOT_LABEL[v.pick.slot] : 'Day';
   const back = `<button type="button" class="pill-btn pill-neutral" data-action="ml-unmeal">${icon('prev', 26, 2)}${esc(backTo)}</button>`;
   if (!m) return `<div class="mc ml"><div class="mc-head">${back}</div><div class="ev-empty">This meal has gone from the list.</div></div>`;
   const inLib = mv?.library?.some((x) => x.id === m.id && !x.archived);
@@ -221,14 +233,21 @@ function detailView(v, mv) {
 
   // Where it was opened from decides the main action.
   let context = '';
-  if (d.day && d.slot && d.index != null) {
+  if (d.preview) {
+    // A meal in Eva's suggested week: swapping it means taking her week first.
+    context = `<span class="eyebrow">In Eva’s suggested week</span><span class="ml-ctx">${esc(SLOT_LABEL[d.slot])} · ${esc(dayShort(d.day))}</span>
+      <div class="ml-dact"><button type="button" class="pill-btn ml-go" data-action="ml-approve-swap">${icon('swap', 26, 2)}Use her week, swap this</button></div>`;
+  } else if (d.day && d.slot && d.index != null) {
     const it = slotItems(mv?.days, d.day, d.slot)[d.index];
     const ate = eatenAsPlanned(mv, d.day, d.slot, m.id);
+    // Sharing: tap someone to add them to this meal, or take them off it.
+    const who = it ? `<span class="eyebrow ml-sh-h">${icon('people', 18, 2)}Who’s eating · tap to share</span><div class="ml-dwho">${ORDER.map((p) =>
+      `<button type="button" class="ml-wb sm ${it.who.includes(p) ? 'on' : ''}" data-action="ml-dwho" data-who="${p}" aria-pressed="${it.who.includes(p)}">${avatar(p, 36, 14)}<span>${esc(person(p).name)}</span></button>`).join('')}</div>` : '';
+    const forName = d.for && it && it.who.length > 1 ? ` for ${person(d.for).name}` : '';
     context = `<span class="eyebrow">Planned</span><span class="ml-ctx">${esc(SLOT_LABEL[d.slot])} · ${esc(dayShort(d.day))}</span>
-      ${it ? `<span class="ml-ctxwho">${it.who.map((w) => avatar(w, 40, 15)).join('')}</span>` : ''}
-      ${ate ? `<span class="ml-eaten">${icon('check', 18, 3)}Eaten as planned</span>` : ''}
-      <div class="ml-dact"><button type="button" class="pill-btn pill-neutral" data-action="ml-swap">${icon('swap', 26, 2)}Swap</button>
-      <button type="button" class="pill-btn pill-neutral" data-action="ml-unplan">${icon('close', 24, 2.4)}Take it off</button></div>`;
+      ${ate ? `<span class="ml-eaten">${icon('check', 18, 3)}Eaten as planned</span>` : ''}${who}
+      <div class="ml-dact"><button type="button" class="pill-btn pill-neutral" data-action="ml-swap">${icon('swap', 26, 2)}Swap${esc(forName)}</button>
+      <button type="button" class="pill-btn pill-neutral" data-action="ml-unplan">${icon('close', 24, 2.4)}Take it off${esc(forName)}</button></div>`;
   } else if (v.pick && inLib) {
     context = `<span class="eyebrow">Add to</span><span class="ml-ctx">${esc(SLOT_LABEL[v.pick.slot])} · ${esc(dayShort(v.pick.day))}</span>
       <span class="ml-ctxwho">${v.pick.who.map((w) => avatar(w, 40, 15)).join('')}</span>

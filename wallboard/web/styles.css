@@ -808,3 +808,42 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-addi { align-self: flex-start; height: 60px; }
 .ml-save[disabled] { opacity: .55; }
 .ml-nin.guess .ml-in { color: var(--ink-muted); font-style: italic; }
+
+/* One day at a time, a column per person (2026-11-29, after the Echo: a week of names didn't fit). */
+.ml-strip { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.ml-strip .ml-dh { height: 64px; justify-content: center; gap: 10px; background: var(--surface-200); position: relative; }
+.ml-strip .ml-dh.on { background: var(--accent-soft); }
+.ml-strip .ml-dh.past { opacity: .6; }
+.ml-strip .mc-wd { font-size: 18px; }
+.ml-dot { position: absolute; bottom: 6px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; }
+.ml-dot.on { background: var(--accent); }
+.ml-grid { grid-template-rows: auto repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
+.ml-ph { min-width: 0; display: flex; gap: 12px; align-items: flex-start; padding: 4px 4px 8px; }
+.ml-phb { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.ml-phn { font-size: 22px; line-height: 26px; font-weight: 700; }
+.ml-ph .ml-pk { font-size: 24px; line-height: 28px; }
+.ml-ph .ml-pk .muted { font-size: 18px; }
+.ml-pm { display: flex; gap: 12px; font-size: 18px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ml-pm .p { color: var(--accent); }
+.ml-pm .muted { font-weight: 400; }
+.ml-ph .ml-verdict { font-size: 16px; line-height: 20px; }
+.ml-ph .ml-eaten { font-size: 16px; }
+.ml-cell { padding: 10px; gap: 8px; }
+.ml-chip { flex-direction: column; flex-wrap: nowrap; gap: 2px; padding: 8px 12px; border-radius: 12px; font-size: 20px; line-height: 24px; }
+.ml-chip.sh { box-shadow: inset 4px 0 0 var(--accent); }
+.ml-chip .ml-cn { flex: none; display: -webkit-box; }
+.ml-chip .ml-cn svg { vertical-align: -2px; margin-right: 4px; }
+.ml-cm { font-size: 15px; line-height: 20px; font-weight: 500; color: var(--ink-muted); }
+.ml-shared { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--accent); }
+.ml-sh-h { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.ml-dwho { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ml-wb.sm { height: 52px; padding: 0 14px 0 8px; font-size: 18px; }
+.ml-pm > span { white-space: nowrap; }
+.ml-hact { margin-left: auto; display: flex; gap: 12px; }
+.ml-hact .pill-btn[disabled] { opacity: .4; }
+.ml-hact + .mc-nav { margin-left: 12px; }
+.ml-hnote { margin-left: auto; font-size: 20px; color: var(--ink-muted); }
+.ml-title-sm .ml-range { display: none; }
+.ml-pm { gap: 10px; font-size: 17px; }
+.ml-cell:not(.empty) { position: relative; padding-right: 44px; }
+.ml-cell:not(.empty) .ml-plus { position: absolute; right: 10px; top: 50%; margin: -10px 0 0; color: var(--ink-muted); }

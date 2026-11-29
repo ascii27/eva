@@ -152,3 +152,28 @@ test('details, form and today card render; grid meals open details', async () =>
   assert.match(todayCard(mv, '2026-11-30'), /Grilled salmon<span class="ml-who">Mi/);
   assert.match(todayCard(mv, '2026-12-01'), /Nothing planned today/);
 });
+
+test('per person: take one eater off a shared meal, share with one more', async () => {
+  const { dropEater, shareWith } = await import('./meals.js');
+  const items = [{ mealId: 'shabu', who: ['mariko', 'sarina', 'michael'] }, { mealId: 'salad', who: ['michael'] }];
+  assert.deepEqual(dropEater(items, 0, 'michael')[0].who, ['mariko', 'sarina']);
+  assert.deepEqual(dropEater(items, 1, 'michael'), [items[0]]);
+  assert.deepEqual(dropEater(items, 0, null), [items[1]]);
+  assert.deepEqual(shareWith(items, 1, 'nozomi')[1].who, ['nozomi', 'michael']);
+  assert.deepEqual(shareWith(items, 0, 'sarina')[0].who, ['mariko', 'michael']);
+  assert.equal(shareWith(items, 1, 'michael'), null); // never the last eater
+});
+
+test('the day view: a column per person, their meals only, family meals unlabelled', () => {
+  const mv = {
+    library: [meal('shabu', 'Buta shabu'), meal('salad', 'Chicken salad')],
+    days: { '2026-11-30': { dinner: [{ mealId: 'shabu', who: ['mariko', 'sarina', 'nozomi', 'michael'] }], lunch: [{ mealId: 'salad', who: ['nozomi', 'michael'] }] } },
+    recent: [], targets: {}, totals: {}, actuals: [], suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+  };
+  const html = mealsSheet({ tab: 'plan', week: '2026-11-30', day: '2026-11-30', pick: null, preview: false, detail: null, form: null }, mv, '2026-11-30');
+  assert.equal((html.match(/data-action="ml-pick" data-day="2026-11-30" data-slot="lunch"/g) ?? []).length, 4);
+  assert.match(html, /data-slot="lunch" data-index="0" data-for="michael"/);
+  assert.doesNotMatch(html, /data-slot="lunch" data-index="0" data-for="mariko"/);
+  assert.match(html, /ml-shared">.*?No<\/span>/);
+  assert.equal((html.match(/class="ml-shared"/g) ?? []).length, 2); // lunch, not the family dinner
+});
