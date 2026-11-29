@@ -19,7 +19,7 @@ import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
 import { ChoreReactor, sendToHermes } from './react.ts';
 import {
-  approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, restoreMeal, copyWeek, dismissSuggestion, ate, mealsView, parseAte, parseItems, parseMeal,
+  approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, parseQuick, quickAdd, restoreMeal, copyWeek, dismissSuggestion, ate, mealsView, parseAte, parseItems, parseMeal,
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
   upsertMeal, weekPlan, imagesWanted, setImageFile, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
@@ -285,6 +285,14 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     if (typeof input === 'string') { json(res, 400, { error: input }); return true; }
     const id = boardMealId(input.name, randomBytes(3).toString('hex'));
     mealsResult(res, boardMeal(m, id, input, at), { id });
+    askHermesToEstimate(id);
+    return true;
+  }
+  if (rest === '/quick' && method === 'POST' && !eva) {
+    const q = parseQuick(await body(req));
+    if (typeof q === 'string') { json(res, 400, { error: q }); return true; }
+    const id = boardMealId('quick-' + q.name, randomBytes(3).toString('hex'));
+    mealsResult(res, quickAdd(m, id, q, at), { id });
     askHermesToEstimate(id);
     return true;
   }

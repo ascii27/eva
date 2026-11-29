@@ -65,6 +65,12 @@ export interface Meal {
   imageFile: string | null;
   note: string | null;
   archived: boolean;
+  /**
+   * Something eaten once, not a meal to plan again: a quick add on the board
+   * ("a slice of cake, about 300 kcal") or a food photo nobody saved. On the
+   * plan like any meal, but never in the picker, the library or a copied week.
+   */
+  oneOff: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -258,7 +264,7 @@ function newMeal(id: string, input: MealInput, source: Meal['source'], at: numbe
     id, name: input.name, icon: input.icon ?? null, slot: input.slot ?? null, nutrition: input.nutrition,
     ingredients: input.ingredients ?? [], standard: input.standard ?? false, source, note: input.note ?? null,
     portion: input.portion ?? null, recipeUrl: input.recipeUrl ?? null, image: input.image ?? null, imageFile: null,
-    archived: false, estimating: false, createdAt: at, updatedAt: at,
+    archived: false, oneOff: false, estimating: false, createdAt: at, updatedAt: at,
   };
 }
 
@@ -299,7 +305,7 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 export function upsertMeal(m: MealsState, id: string, input: MealInput, at: number, source: Meal['source'] = 'eva'): Result {
   if (!ID.test(id)) return 'meal id must match ' + ID;
   const old = m.library[id];
-  if (!old && Object.values(m.library).filter((x) => !x.archived).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
+  if (!old && Object.values(m.library).filter((x) => !x.archived && !x.oneOff).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
   const meal: Meal = old
     ? {
       ...old, name: input.name, nutrition: input.nutrition, archived: false, estimating: false, updatedAt: at,
@@ -354,7 +360,7 @@ export function boardMealId(name: string, suffix: string): string {
 export function boardMeal(m: MealsState, id: string, input: BoardMealInput, at: number): Result {
   if (!ID.test(id)) return 'meal id must match ' + ID;
   const old = m.library[id];
-  if (!old && Object.values(m.library).filter((x) => !x.archived).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
+  if (!old && Object.values(m.library).filter((x) => !x.archived && !x.oneOff).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
   const fields = {
     name: input.name, slot: input.slot, ingredients: input.ingredients, note: input.note, portion: input.portion,
     nutrition: input.nutrition ?? ZERO, estimating: needsEstimate(input.nutrition, input.ingredients),
@@ -366,8 +372,43 @@ export function boardMeal(m: MealsState, id: string, input: BoardMealInput, at: 
   return { ...m, library: { ...m.library, [id]: meal } };
 }
 
+export interface QuickInput { day: string; slot: Slot; who: string[]; name: string; kcal: number | null; protein: number | null }
+
+/** The board's quick add: just a name (and calories or protein, if known) for something eaten once. */
+export function parseQuick(body: unknown): QuickInput | string {
+  const b = body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object') return 'expected {day, slot, who, name, kcal?, protein?}';
+  if (!isDay(b.day)) return 'day must be YYYY-MM-DD';
+  if (!isSlot(b.slot)) return `slot must be one of ${SLOTS.join(', ')}`;
+  if (!Array.isArray(b.who) || !b.who.length || b.who.length > 8 || !b.who.every((w) => typeof w === 'string' && WHO.test(w))) return 'who must be a list of household ids';
+  const name = text(b.name, 80);
+  if (!name) return 'name is required (at most 80 characters)';
+  if (b.kcal != null && !num(b.kcal, 5000)) return 'kcal must be a number from 0 to 5000';
+  if (b.protein != null && !num(b.protein, 500)) return 'protein must be grams from 0 to 500';
+  return { day: b.day, slot: b.slot, who: [...new Set(b.who as string[])], name, kcal: (b.kcal as number | null | undefined) ?? null, protein: (b.protein as number | null | undefined) ?? null };
+}
+
+/**
+ * Quick add: a one-off "meal" with whatever was typed, straight onto the plan
+ * for those people. Fat and carbohydrate (and anything not typed) are hermes'
+ * to estimate, so it is `estimating` until he saves it.
+ */
+export function quickAdd(m: MealsState, id: string, q: QuickInput, at: number): Result {
+  if (!ID.test(id)) return 'meal id must match ' + ID;
+  const items = m.days[q.day]?.[q.slot] ?? [];
+  if (items.length >= MAX_ITEMS) return `at most ${MAX_ITEMS} items in a slot`;
+  const nutrition = tidy({ kcal: q.kcal ?? 0, protein: q.protein ?? 0, fat: 0, carbs: 0 });
+  const meal: Meal = { ...newMeal(id, { name: q.name, nutrition, slot: q.slot }, 'board', at), oneOff: true, estimating: true };
+  return setSlot({ ...m, library: { ...m.library, [id]: meal } }, q.day, q.slot, [...items, { mealId: id, who: q.who }]);
+}
+
 /** What the board sends hermes when a meal is added or edited without nutrition. */
 export function estimateMessage(meal: Meal): string {
+  if (meal.oneOff) {
+    const typed = [meal.nutrition.kcal ? `${meal.nutrition.kcal} kcal` : '', meal.nutrition.protein ? `${meal.nutrition.protein} g protein` : ''].filter(Boolean).join(', ');
+    return `From the kitchen board: someone quick-added "${meal.name}" (id ${meal.id}) to the meal planner, something eaten once, not a meal to keep.${typed ? ` They typed ${typed}; keep that.` : ''} `
+      + `Use your eva-meals skill: estimate one normal serving (kcal, protein, fat, carbs in grams) and save it with \`meal ${meal.id}\` with the same name and the nutrition only (no ingredients, portion, recipe or picture needed). Reply with one short line; nothing else is needed.`;
+  }
   const blanks = meal.ingredients.filter((i) => i.grams == null).map((i) => i.name);
   const ing = meal.ingredients.length
     ? ` Ingredients for one serving: ${meal.ingredients.map((i) => (i.grams == null ? `${i.name} (no weight given)` : `${i.name} ${i.grams} g${i.guessed ? ' (your earlier guess)' : ''}`)).join(', ')}.` : '';
@@ -462,7 +503,7 @@ export function copyWeek(m: MealsState, from: string, to: string): Result {
   for (const [d, dp] of Object.entries(src)) {
     const out: DayPlan = {};
     for (const slot of SLOTS) {
-      const items = (dp[slot] ?? []).filter((it) => m.library[it.mealId] && !m.library[it.mealId].archived);
+      const items = (dp[slot] ?? []).filter((it) => m.library[it.mealId] && !m.library[it.mealId].archived && !m.library[it.mealId].oneOff);
       if (items.length) out[slot] = items.map((it) => ({ mealId: it.mealId, who: [...it.who] }));
     }
     if (Object.keys(out).length) plan[addDays(d, shift)] = out;
@@ -537,7 +578,7 @@ export function parseSuggestion(body: unknown, m: MealsState): SuggestionInput |
   const ids = new Set(meals.map((x) => x.id));
   if (!b.days || typeof b.days !== 'object' || Array.isArray(b.days)) return 'days must be {"YYYY-MM-DD": {"breakfast": [{mealId, who}], …}}';
   // Validate through replaceWeek against an empty plan, with the new meals counted as known.
-  const known = (id: string) => ids.has(id) || (!!m.library[id] && !m.library[id].archived);
+  const known = (id: string) => ids.has(id) || (!!m.library[id] && !m.library[id].archived && !m.library[id].oneOff);
   const checked = replaceWeek({ ...m, days: {} }, b.week, b.days as Record<string, DayPlan>, known);
   if (typeof checked === 'string') return checked;
   const days = checked ? weekPlan(checked, b.week) : {};
@@ -625,7 +666,7 @@ export interface AteResult {
  * their items in that slot are replaced by what they ate (others
  * sharing a replaced meal keep it). What they ate is a library meal: the one
  * hermes named, a planned one with the same name, `saveAs`, or else a one-off
- * kept out of the picker (archived), id `ate-<id>`, so a retried photo reuses it.
+ * kept out of the picker (`oneOff`), id `ate-<id>`, so a retried photo reuses it.
  */
 export function ate(m: MealsState, a: AteInput, at: number): { meals: MealsState | null; result: AteResult } | string {
   const items = m.days[a.day]?.[a.slot] ?? [];
@@ -643,7 +684,7 @@ export function ate(m: MealsState, a: AteInput, at: number): { meals: MealsState
     const key = (a.id || `${a.day}-${a.slot}-${a.who}-${norm(a.name)}`).replace(/[^A-Za-z0-9_-]+/g, '-');
     mealId = ('ate-' + key).slice(0, 64);
     if (!next.library[mealId]) {
-      next = { ...next, library: { ...next.library, [mealId]: { ...newMeal(mealId, { name: a.name, nutrition: a.nutrition, slot: a.slot }, 'photo', at), archived: true } } };
+      next = { ...next, library: { ...next.library, [mealId]: { ...newMeal(mealId, { name: a.name, nutrition: a.nutrition, slot: a.slot }, 'photo', at), oneOff: true } } };
     }
   }
   // One of their planned items: the plan was right (the rest of the slot stays too).
@@ -711,13 +752,13 @@ export function mealsView(m: MealsState, today: string): MealsView {
     if (d < addDays(thisWeek, -7 * 4)) continue;
     for (const items of Object.values(dp)) for (const it of items ?? []) uses.set(it.mealId, (uses.get(it.mealId) ?? 0) + 1);
   }
-  const library = Object.values(m.library).filter((x) => !x.archived)
+  const library = Object.values(m.library).filter((x) => !x.archived && !x.oneOff)
     .sort((a, b) => Number(b.standard) - Number(a.standard) || a.name.localeCompare(b.name));
-  const recent = [...uses.entries()].filter(([id]) => m.library[id] && !m.library[id].archived)
+  const recent = [...uses.entries()].filter(([id]) => m.library[id] && !m.library[id].archived && !m.library[id].oneOff)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id]) => id);
   // Archived meals a shown plan still names: the board needs their names.
   const named = new Set(Object.values(days).flatMap((dp) => Object.values(dp).flatMap((items) => (items ?? []).map((it) => it.mealId))));
-  for (const id of named) if (m.library[id]?.archived) library.push(m.library[id]);
+  for (const id of named) if (m.library[id]?.archived || m.library[id]?.oneOff) library.push(m.library[id]);
   const targets = Object.fromEntries(Object.entries(m.targets).map(([w, t]) => [w, { ...t, grams: targetGrams(t) }]));
   return { library, days, targets, totals, suggestion: m.suggestion, request: m.request, weeks, recent };
 }
@@ -741,7 +782,7 @@ export function reviveMeals(raw: unknown): MealsState {
       recipeUrl: typeof x.recipeUrl === 'string' && URL_RE.test(x.recipeUrl) ? x.recipeUrl : null,
       image: typeof x.image === 'string' && URL_RE.test(x.image) ? x.image : null,
       imageFile: typeof x.imageFile === 'string' && /^[a-f0-9]{16}\.(jpg|png|webp|gif)$/.test(x.imageFile) ? x.imageFile : null,
-      archived: x.archived === true, createdAt: Number(x.createdAt) || 0, updatedAt: Number(x.updatedAt) || 0,
+      archived: x.archived === true, oneOff: x.oneOff === true, createdAt: Number(x.createdAt) || 0, updatedAt: Number(x.updatedAt) || 0,
     };
   }
   const days: Record<string, DayPlan> = {};
@@ -774,7 +815,7 @@ export function reviveMeals(raw: unknown): MealsState {
 
 /** Pictures still to fetch: in the library or the suggested week, with no cached copy. */
 export function imagesWanted(m: MealsState): string[] {
-  const all = [...Object.values(m.library).filter((x) => !x.archived), ...(m.suggestion?.meals ?? [])];
+  const all = [...Object.values(m.library).filter((x) => !x.archived && !x.oneOff), ...(m.suggestion?.meals ?? [])];
   return [...new Set(all.filter((x) => x.image && !x.imageFile).map((x) => x.image as string))];
 }
 
@@ -789,6 +830,7 @@ export function setImageFile(m: MealsState, url: string, file: string): Result {
 
 /** What hermes still owes a meal: anything the family cooks or eats from. Empty when complete. */
 export function missingDetails(x: Meal): string[] {
+  if (x.oneOff) return x.estimating ? ['nutrition'] : [];
   return [
     x.estimating ? 'nutrition' : '',
     !x.ingredients.length || x.ingredients.some((g) => g.grams == null) ? 'ingredients' : '',

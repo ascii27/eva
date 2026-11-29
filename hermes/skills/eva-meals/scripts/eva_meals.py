@@ -105,6 +105,8 @@ def split(n: dict):
 
 def missing(m: dict) -> list:
     """What a library meal still lacks for the family to cook and eat from it (fill these in)."""
+    if m.get("oneOff"):  # eaten once (quick add, unsaved photo): only its numbers matter
+        return ["nutrition"] if m.get("estimating") else []
     ings = m.get("ingredients") or []
     return [k for k, gone in (
         ("nutrition", m.get("estimating")),
@@ -146,7 +148,10 @@ def summary(v: dict) -> dict:
         "request": v.get("request"),
         "library": [f"{m['id']}: {m['name']} · {m['nutrition']['kcal']} kcal, {m['nutrition']['protein']} g protein"
                     + (" · standard" if m.get("standard") else "")
-                    + (f" · MISSING: {', '.join(missing(m))}" if missing(m) else "") for m in v.get("library", []) if not m.get("archived")],
+                    + (f" · MISSING: {', '.join(missing(m))}" if missing(m) else "") for m in v.get("library", []) if not m.get("archived") and not m.get("oneOff")],
+        # Quick adds (one-offs) still waiting for their numbers: estimate and `meal <id>` them.
+        "one_offs_estimating": [f"{m['id']}: {m['name']}" + (f" (typed {m['nutrition']['kcal']} kcal)" if m['nutrition']['kcal'] else "")
+                                for m in v.get("library", []) if m.get("oneOff") and m.get("estimating")],
     }
 
 

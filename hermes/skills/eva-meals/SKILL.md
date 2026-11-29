@@ -151,6 +151,16 @@ planner without nutrition / some ingredient weights."*
 
 `read` marks any still waiting (`ESTIMATING`); fill those in whenever you see them.
 
+## Quick adds (one-offs)
+
+The family can **quick add** something eaten once ("two mikan", "a slice of
+cake, about 350 kcal") straight onto the plan. It is a `oneOff`: not a meal to
+keep, never in the picker. The board wakes you with *"From the kitchen board:
+someone quick-added "…" (id …)"*. Estimate one normal serving, keep any
+calories or protein they typed, and save it with `meal <id>`: the same name and
+the nutrition only. No ingredients, portion, recipe or picture. `read` lists
+any still waiting under `one_offs_estimating`.
+
 ## Logging a food photo (the plan is the log)
 
 There is no separate "eaten" record: whatever is on the plan is taken as what

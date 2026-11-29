@@ -866,3 +866,36 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-add.wide { flex: 1; justify-content: flex-start; padding-left: 24px; }
 .ml-add:active { transform: scale(.97); }
 .ml-rnone { align-self: center; font-size: 18px; color: var(--ink-faint); }
+
+/* The foot of the rail: targets, set rarely, so small (2026-11-29). */
+.ml-tlink { margin-top: auto; align-self: flex-start; height: 52px; padding: 0 18px 0 14px; border-radius: 999px; background: none; display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; color: var(--ink-muted); }
+.ml-tlink:active { background: var(--surface-200); }
+/* Quick add beside "+": a one-off, not a meal to keep. */
+.ml-qadd { width: auto; padding: 0 18px; font-size: 18px; }
+.ml-add.wide + .ml-qadd { flex: none; }
+.ml-one { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--ink-muted); }
+.ml-nfs.two { grid-template-columns: repeat(2, minmax(0, 220px)); }
+.ml-quick .ml-fside { width: 520px; }
+
+/* Week view, one person: a column per day, a row per slot, the day's calories at the foot. */
+.ml-week { flex: 1; min-height: 0; display: grid; grid-template-rows: 56px repeat(4, minmax(0, 1fr)) 36px; gap: 8px; }
+.ml-wh { display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; background: var(--surface-200); border: 2px solid transparent; }
+.ml-wh .mc-wd { padding-left: 0; }
+.ml-wh.today { border-color: var(--accent); }
+.ml-wh.today .mc-n { background: var(--accent); color: var(--on-accent); }
+.ml-wh.past { opacity: .6; }
+.ml-wcell { min-width: 0; min-height: 0; overflow: hidden; padding: 6px; border-radius: 14px; background: var(--surface-200); display: flex; flex-direction: column; gap: 6px; transition: transform .12s ease; }
+.ml-wcell:active { transform: scale(.97); }
+.ml-wcell.empty { align-items: center; justify-content: center; color: var(--ink-faint); }
+.ml-wcell.past { opacity: .6; }
+.ml-wcell.preview { background: none; border: 2px dashed var(--accent); }
+.ml-wchip { flex: none; min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--surface-100); text-align: left; display: flex; flex-direction: column; gap: 1px; }
+.ml-wchip.sh { box-shadow: inset 3px 0 0 var(--accent); }
+.ml-wchip .ml-cn { flex: none; font-size: 17px; line-height: 21px; font-weight: 600; -webkit-line-clamp: 2; }
+.ml-wchip .ml-cm { font-size: 14px; line-height: 18px; }
+.ml-wfl { display: flex; align-items: center; padding-left: 8px; font-size: 16px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
+.ml-wfoot { display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.ml-wfoot .muted { font-family: var(--font-sans); font-size: 14px; margin-left: 4px; }
+.ml-wfoot.good { color: var(--accent); }
+.ml-wfoot.warn { color: var(--warm); }
+.ml-wnote { margin-left: auto; font-size: 18px; color: var(--ink-muted); }

@@ -183,3 +183,37 @@ test('the day view: one person at a time, their meals only, shared ones say with
   assert.match(m, /Add lunch/);
   assert.match(m, /aria-label="Mariko’s Mon 30 Nov"/);
 });
+
+test('the week view: one person, a column per day, a day opens the day view; targets sit in the rail', () => {
+  const mv = {
+    library: [meal('shabu', 'Buta shabu'), meal('cake', 'Slice of cake', { oneOff: true, estimating: true, nutrition: { kcal: 350, protein: 0, fat: 0, carbs: 0 } })],
+    days: { '2026-11-30': { dinner: [{ mealId: 'shabu', who: ['nozomi', 'michael'] }] }, '2026-12-01': { snack: [{ mealId: 'cake', who: ['michael'] }] } },
+    recent: [], targets: { michael: { kcal: 2000, protein: 30, fat: 30, carbs: 40 } },
+    totals: { '2026-11-30': { michael: { planned: { kcal: 500, protein: 30, fat: 15, carbs: 60 } } }, '2026-12-01': { michael: { planned: { kcal: 350, protein: 0, fat: 0, carbs: 0 } } } },
+    suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+  };
+  const base = { tab: 'plan', mode: 'week', week: '2026-11-30', day: '2026-11-30', who: 'michael', pick: null, preview: false, detail: null, form: null };
+  const html = mealsSheet(base, mv, '2026-11-30');
+  assert.match(html, /class="evd-day on" data-action="ml-mode" data-mode="week"/);
+  assert.equal((html.match(/data-action="ml-open-day"/g) ?? []).length, 7);
+  assert.equal((html.match(/data-action="ml-pick"/g) ?? []).length, 28); // every cell opens the picker for him
+  assert.match(html, /data-id="shabu" data-day="2026-11-30" data-slot="dinner" data-index="0" data-for="michael"/);
+  assert.match(html, /425<span class="muted"> \/ 2,000 kcal a day/); // average of the two planned days
+  assert.match(html, /data-action="ml-tab" data-tab="targets"/);
+  assert.doesNotMatch(html, /data-tab="plan"/);
+  // The day view shows the quick add, marked as such.
+  const day = mealsSheet({ ...base, mode: 'day', day: '2026-12-01' }, mv, '2026-11-30');
+  assert.match(day, /350 kcal · Eva is filling in the rest/);
+  assert.match(day, /Quick add<\/span><\/span>/);
+  assert.equal((day.match(/data-action="ml-quick"/g) ?? []).length, 4);
+});
+
+test('quick add: name required, numbers optional', async () => {
+  const { quickBody, quickFor } = await import('./mealview.js');
+  const f = quickFor('2026-11-30', 'snack', ['michael']);
+  assert.equal(quickBody(f), 'What was it? Type a name');
+  assert.deepEqual(quickBody({ ...f, name: ' Cheesecake ' }), { day: '2026-11-30', slot: 'snack', who: ['michael'], name: 'Cheesecake' });
+  assert.deepEqual(quickBody({ ...f, name: 'Cake', kcal: '350', protein: '6,5' }), { day: '2026-11-30', slot: 'snack', who: ['michael'], name: 'Cake', kcal: 350, protein: 6.5 });
+  assert.equal(quickBody({ ...f, name: 'Cake', kcal: 'lots' }), 'Numbers only, please');
+  assert.match(mealsSheet({ tab: 'plan', week: '2026-11-30', day: '2026-11-30', form: f }, null, '2026-11-30'), /Who ate it/);
+});

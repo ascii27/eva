@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boardMeal, boardMealId, estimateMessage, needsEstimate, imagesWanted, missingDetails, setImageFile, parseBoardMeal, restoreMeal,
-  approveSuggestion, archiveMeal, cancelRequest, ate, copyWeek, emptyMeals, macroSplit, mealsView,
+  approveSuggestion, archiveMeal, cancelRequest, ate, copyWeek, parseQuick, quickAdd, missingDetails as missing2, emptyMeals, macroSplit, mealsView,
   mondayOf, parseAte, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
   reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
   REASK_MS, type MealInput, type MealsState,
@@ -198,7 +198,8 @@ test('a food photo is the plan: as planned changes nothing, else it replaces the
   const id = ramen.result.mealId;
   assert.equal(id, 'ate-slack-2');
   assert.deepEqual(ramen.meals.days[MON].dinner, [{ mealId: 'salmon', who: ['nozomi', 'mariko', 'sarina'] }, { mealId: id, who: ['michael'] }]);
-  assert.equal(ramen.meals.library[id].archived, true); // kept out of the picker
+  assert.equal(ramen.meals.library[id].oneOff, true); // kept out of the picker
+  assert.ok(!mealsView(ramen.meals, MON).library.some((x) => x.id === id && !x.oneOff));
   assert.equal(ramen.meals.library[id].source, 'photo');
   assert.equal(plannedFor(ramen.meals, MON, 'michael').kcal, 900);
   // A retry of the same photo changes nothing more.
@@ -211,7 +212,7 @@ test('a food photo is the plan: as planned changes nothing, else it replaces the
   const lunch = ate(m, { ...a, slot: 'lunch', name: 'Katsu curry', saveAs: 'katsu-curry', id: 'slack-3' }, at);
   assert.ok(typeof lunch === 'object' && lunch.meals);
   assert.equal(lunch.result.change, 'added');
-  assert.equal(lunch.meals.library['katsu-curry'].archived, false);
+  assert.equal(lunch.meals.library['katsu-curry'].oneOff, false);
   assert.deepEqual(lunch.meals.days[MON].lunch, [{ mealId: 'oyakodon', who: ['nozomi'] }, { mealId: 'katsu-curry', who: ['michael'] }]);
 
   // Eating what someone else has in that slot joins their item.
@@ -219,6 +220,31 @@ test('a food photo is the plan: as planned changes nothing, else it replaces the
   assert.ok(typeof shared === 'object' && shared.meals);
   assert.deepEqual(shared.meals.days[MON].lunch, [{ mealId: 'oyakodon', who: ['nozomi', 'michael'] }]);
   assert.match(String(parseAte({ who: 'Michael!', name: 'x', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 } }, at)), /who/);
+});
+
+test('quick add: a one-off on the plan, out of the library and copied weeks, estimating', () => {
+  let m = ok(setSlot(lib(), LAST, 'snack', [{ mealId: 'natto-rice', who: ['michael'] }]));
+  const q = parseQuick({ day: LAST, slot: 'snack', who: ['michael'], name: 'Slice of cake', kcal: 350 });
+  assert.equal(typeof q, 'object');
+  m = ok(quickAdd(m, 'quick-cake-1', q as Exclude<typeof q, string>, 5));
+  const cake = m.library['quick-cake-1'];
+  assert.deepEqual([cake.oneOff, cake.estimating, cake.nutrition.kcal, cake.source], [true, true, 350, 'board']);
+  assert.deepEqual(m.days[LAST].snack, [{ mealId: 'natto-rice', who: ['michael'] }, { mealId: 'quick-cake-1', who: ['michael'] }]);
+  assert.equal(plannedFor(m, LAST, 'michael').kcal, 450 + 350);
+  // Named on a shown day: the view carries it (for its name), the picker doesn't offer it.
+  const v = mealsView(m, MON);
+  assert.ok(v.library.some((x) => x.id === 'quick-cake-1'));
+  assert.ok(!v.recent.includes('quick-cake-1'));
+  // Copying last week leaves the one-off behind.
+  const copied = ok(copyWeek(m, LAST, MON));
+  assert.deepEqual(copied.days[MON].snack, [{ mealId: 'natto-rice', who: ['michael'] }]);
+  // hermes fills it in; it stays a one-off and owes nothing else.
+  const filled = ok(upsertMeal(m, 'quick-cake-1', meal('Slice of cake', 350, 5, 18, 42), 6));
+  assert.deepEqual([filled.library['quick-cake-1'].oneOff, filled.library['quick-cake-1'].estimating], [true, false]);
+  assert.deepEqual(missing2(filled.library['quick-cake-1']), []);
+  assert.match(estimateMessage(cake), /quick-added "Slice of cake" \(id quick-cake-1\).*They typed 350 kcal; keep that/);
+  assert.match(String(parseQuick({ day: LAST, slot: 'snack', who: [], name: 'x' })), /who/);
+  assert.match(String(parseQuick({ day: LAST, slot: 'snack', who: ['michael'], name: '' })), /name/);
 });
 
 test('old saved actuals are dropped on revive', () => {
