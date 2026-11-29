@@ -18,6 +18,11 @@ import { IKEJIRI, startWeather } from './weather.ts';
 import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
 import { ChoreReactor, sendToHermes } from './react.ts';
+import {
+  approveSuggestion, archiveMeal, cancelRequest, copyWeek, dismissSuggestion, logActual, mealsView, parseActual, parseItems, parseMeal,
+  parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
+  upsertMeal, weekPlan, type DayPlan, type MealsState, type Slot,
+} from './meals.ts';
 import sharp from 'sharp';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -91,7 +96,8 @@ function broadcast(): void {
 // Plans for days that have passed go at the same moment.
 setInterval(() => {
   if (tokyoDay(Date.now()) === broadcastDay) return;
-  if (!dispatch({ type: 'plans.prune', at: Date.now() })) broadcast();
+  const pruned = dispatch({ type: 'meals.prune', at: Date.now() });
+  if (!dispatch({ type: 'plans.prune', at: Date.now() }) && !pruned) broadcast();
 }, 60_000).unref();
 
 // Eva reacts to chores (ASC-29): a tick on the board is told to hermes, which
@@ -110,6 +116,19 @@ const reactor = HERMES_API_URL && HERMES_API_KEY && process.env.CHORE_REACT !== 
     log: (line) => console.log(line),
   })
   : null;
+
+// Meals (ASC-69): "Ask Eva for a week" on the board wakes hermes the same way
+// (fire and forget; its eva-meals skill reads the targets and pushes a suggestion).
+const hermesApi = HERMES_API_URL && HERMES_API_KEY
+  ? { url: HERMES_API_URL, key: HERMES_API_KEY, model: process.env.HERMES_AGENT_MODEL?.trim() || 'hermes-agent' }
+  : null;
+function askHermesForWeek(week: string): void {
+  if (!hermesApi) return;
+  const at = Date.now();
+  sendToHermes(hermesApi, suggestMessage(week), at, fetch, 'meals')
+    .then(() => console.log(`[meals] asked hermes for the week of ${week}`))
+    .catch((e) => console.error('[meals] asking hermes failed:', e instanceof Error ? e.message : e));
+}
 
 // Keeps idle connections alive through proxies, which drop a silent stream. A
 // named event rather than a comment, so the board can see it and tell a quiet
@@ -170,6 +189,102 @@ function validPayment(b: { who?: unknown; amount?: unknown; note?: unknown; id?:
   if (b.note !== undefined && (typeof b.note !== 'string' || b.note.length > 200)) return 'note must be a string of at most 200 characters';
   if (b.id !== undefined && (typeof b.id !== 'string' || !EVENT_ID.test(b.id))) return 'id must match ' + EVENT_ID;
   return null;
+}
+
+/** Answer a meals change: 400 for a refused one, else store it (null changes nothing). */
+function mealsResult(res: ServerResponse, r: MealsState | null | string, extra: Record<string, unknown> = {}): void {
+  if (typeof r === 'string') return json(res, 400, { error: r });
+  if (r) dispatch({ type: 'meals.set', meals: r });
+  json(res, 200, { ok: true, changed: !!r, ...extra });
+}
+
+/**
+ * The meal planner's routes, shared by hermes (/api/eva/meals…) and the board
+ * (/api/meals…). `rest` is the path after the prefix. Library edits, actuals and
+ * suggestions are hermes' alone; the board can only star a meal, since nobody
+ * types on the wall. Returns false for a path that isn't a meals route.
+ */
+async function mealsRoute(rest: string, method: string, req: IncomingMessage, res: ServerResponse, from: 'eva' | 'board'): Promise<boolean> {
+  const at = Date.now();
+  const m = state.meals;
+  const eva = from === 'eva';
+  let p: RegExpMatchArray | null;
+
+  if (rest === '' && method === 'GET') { json(res, 200, mealsView(m, tokyoDay(at))); return true; }
+
+  if ((p = rest.match(/^\/days\/([^/]+)\/([^/]+)$/)) && method === 'PUT') {
+    const b = (await body(req)) as { items?: unknown } | null;
+    const items = parseItems(b?.items, (id) => !!m.library[id]);
+    if (typeof items === 'string') { json(res, 400, { error: items }); return true; }
+    mealsResult(res, setSlot(m, p[1], p[2] as Slot, items));
+    return true;
+  }
+  if ((p = rest.match(/^\/weeks\/([^/]+)$/)) && method === 'PUT') {
+    const b = (await body(req)) as { days?: unknown } | null;
+    if (!b?.days || typeof b.days !== 'object') { json(res, 400, { error: 'expected {"days": {...}}' }); return true; }
+    mealsResult(res, replaceWeek(m, p[1], b.days as Record<string, DayPlan>));
+    return true;
+  }
+  if (rest === '/copy' && method === 'POST') {
+    const b = (await body(req)) as { from?: unknown; to?: unknown } | null;
+    if (typeof b?.from !== 'string' || typeof b.to !== 'string') { json(res, 400, { error: 'expected {"from": monday, "to": monday}' }); return true; }
+    // `previous` is what the week had, so the board's Undo can put it back.
+    mealsResult(res, copyWeek(m, b.from, b.to), { previous: weekPlan(m, b.to) });
+    return true;
+  }
+  if ((p = rest.match(/^\/targets\/([^/]+)$/))) {
+    if (method === 'PUT') {
+      const t = parseTarget(await body(req));
+      if (typeof t === 'string') { json(res, 400, { error: t }); return true; }
+      mealsResult(res, setTarget(m, p[1], t));
+      return true;
+    }
+    if (method === 'DELETE') { mealsResult(res, setTarget(m, p[1], null)); return true; }
+  }
+  if ((p = rest.match(/^\/library\/([^/]+)$/))) {
+    const id = decodeURIComponent(p[1]);
+    if (method === 'PUT' && eva) {
+      const input = parseMeal(await body(req));
+      if (typeof input === 'string') { json(res, 400, { error: input }); return true; }
+      mealsResult(res, upsertMeal(m, id, input, at));
+      return true;
+    }
+    if (method === 'PUT') {
+      const b = (await body(req)) as { standard?: unknown } | null;
+      if (typeof b?.standard !== 'boolean') { json(res, 400, { error: 'expected {"standard": true|false}' }); return true; }
+      mealsResult(res, setStandard(m, id, b.standard, at));
+      return true;
+    }
+    if (method === 'DELETE' && eva) { mealsResult(res, archiveMeal(m, id, at)); return true; }
+  }
+  if (rest === '/suggest' && method === 'POST' && !eva) {
+    const b = (await body(req)) as { week?: unknown } | null;
+    const r = requestSuggestion(m, typeof b?.week === 'string' ? b.week : '', at);
+    mealsResult(res, r);
+    if (r && typeof r === 'object') askHermesForWeek(r.request!.week);
+    return true;
+  }
+  if (rest === '/suggest' && method === 'DELETE' && !eva) { mealsResult(res, cancelRequest(m)); return true; }
+  if (rest === '/suggestion') {
+    if (method === 'PUT' && eva) {
+      const s = parseSuggestion(await body(req), m);
+      if (typeof s === 'string') { json(res, 400, { error: s }); return true; }
+      mealsResult(res, suggest(m, s, at));
+      return true;
+    }
+    if (method === 'DELETE') { mealsResult(res, dismissSuggestion(m)); return true; }
+  }
+  if (rest === '/suggestion/approve' && method === 'POST') { mealsResult(res, approveSuggestion(m, at)); return true; }
+  if (rest === '/actuals' && method === 'POST' && eva) {
+    const a = parseActual(await body(req), at);
+    if (typeof a === 'string') { json(res, 400, { error: a }); return true; }
+    const r = logActual(m, { ...a, id: a.id || newId('ev') }, at);
+    if (typeof r === 'string') { json(res, 400, { error: r }); return true; }
+    if (!r.duplicate) dispatch({ type: 'meals.set', meals: r.meals });
+    json(res, 200, { ok: true, duplicate: r.duplicate, actual: r.actual });
+    return true;
+  }
+  return false;
 }
 
 async function body(req: IncomingMessage): Promise<unknown> {
@@ -274,6 +389,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return json(res, 200, { ok: true, duplicate: !changed });
     }
 
+    // Meals (ASC-69): the planner, read and changed by the eva-meals skill.
+    if ((pathname === '/api/eva/meals' || pathname.startsWith('/api/eva/meals/')) && await mealsRoute(pathname.slice('/api/eva/meals'.length), method, req, res, 'eva')) return;
+
     const panel = pathname.match(/^\/api\/eva\/panels\/([^/]+)$/);
     if (panel) {
       const name = panel[1];
@@ -372,6 +490,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     dispatch(action);
     return json(res, 200, { ok: true, plan: state.plans[id] });
   }
+
+  // The meal planner from the wall (ASC-69): touch only.
+  if (pathname.startsWith('/api/meals/') && await mealsRoute(pathname.slice('/api/meals'.length), method, req, res, 'board')) return;
 
   const chore = pathname.match(/^\/api\/chores\/([^/]+)$/);
   if (chore && method === 'PUT') {

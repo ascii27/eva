@@ -1,0 +1,245 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  approveSuggestion, archiveMeal, cancelRequest, copyWeek, eatenFor, emptyMeals, logActual, macroSplit, matchPlan, mealsView,
+  mondayOf, parseActual, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
+  reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
+  REASK_MS, type MealInput, type MealsState,
+} from './meals.ts';
+import { apply, emptyState, reviveState, view } from './state.ts';
+
+const ok = (r: MealsState | null | string): MealsState => {
+  assert.equal(typeof r, 'object', `expected a state, got ${JSON.stringify(r)}`);
+  assert.ok(r);
+  return r as MealsState;
+};
+const meal = (name: string, kcal: number, protein: number, fat: number, carbs: number, extra: Partial<MealInput> = {}): MealInput =>
+  ({ name, nutrition: { kcal, protein, fat, carbs }, ...extra });
+
+/** A library with three meals. */
+function lib(): MealsState {
+  let m = emptyMeals();
+  m = ok(upsertMeal(m, 'natto-rice', meal('Natto rice + miso', 450, 22, 10, 65, { slot: 'breakfast' }), 1));
+  m = ok(upsertMeal(m, 'salmon', meal('Grilled salmon set', 620, 38, 22, 60, { slot: 'dinner' }), 1));
+  m = ok(upsertMeal(m, 'oyakodon', meal('Oyakodon', 700, 35, 18, 95), 1));
+  return m;
+}
+const ALL = ['michael', 'nozomi', 'mariko', 'sarina'];
+const MON = '2026-11-30'; // a Monday
+const LAST = '2026-11-23';
+
+test('weeks run Monday to Sunday', () => {
+  assert.equal(mondayOf('2026-11-30'), '2026-11-30');
+  assert.equal(mondayOf('2026-12-06'), '2026-11-30');
+  assert.equal(mondayOf('2026-11-29'), '2026-11-23');
+  assert.equal(mondayOf('2027-01-01'), '2026-12-28');
+});
+
+test('a photo with no slot gets one from the Tokyo time', () => {
+  const at = (h: number, m = 0) => Date.UTC(2026, 10, 30, h - 9, m);
+  assert.equal(slotAt(at(7, 30)), 'breakfast');
+  assert.equal(slotAt(at(12, 15)), 'lunch');
+  assert.equal(slotAt(at(15, 30)), 'snack');
+  assert.equal(slotAt(at(19)), 'dinner');
+});
+
+test('targets are percent of calories; grams follow 4/9/4 kcal per gram', () => {
+  assert.deepEqual(targetGrams({ kcal: 2000, protein: 36, fat: 28, carbs: 36 }), { protein: 180, fat: 62, carbs: 180 });
+  assert.deepEqual(parseTarget({ kcal: 2000, protein: 36, fat: 28, carbs: 36 }), { kcal: 2000, protein: 36, fat: 28, carbs: 36 });
+  assert.match(String(parseTarget({ kcal: 2000, protein: 36, fat: 30, carbs: 36 })), /add up to 100/);
+  assert.match(String(parseTarget({ kcal: 200, protein: 30, fat: 30, carbs: 40 })), /kcal/);
+  assert.match(String(parseTarget({ kcal: 2000, protein: 30.5, fat: 29.5, carbs: 40 })), /whole percent/);
+});
+
+test('macro split is each macro’s share of the macros’ calories', () => {
+  assert.deepEqual(macroSplit({ kcal: 620, protein: 38, fat: 22, carbs: 60 }), { protein: 26, fat: 34, carbs: 41 });
+  assert.equal(macroSplit({ kcal: 0, protein: 0, fat: 0, carbs: 0 }), null);
+});
+
+test('meals: validated, upserted, unchanged re-push is a no-op, archive keeps the record', () => {
+  assert.match(String(parseMeal({ name: '', nutrition: {} })), /name/);
+  assert.match(String(parseMeal({ name: 'X', nutrition: { kcal: -1, protein: 0, fat: 0, carbs: 0 } })), /kcal/);
+  assert.match(String(parseMeal({ name: 'X', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 }, slot: 'brunch' })), /slot/);
+  const custom = parseMeal({ name: 'Chicken salad', nutrition: { kcal: 380, protein: 40, fat: 15, carbs: 20 }, ingredients: [{ name: 'Chicken breast', grams: 150 }, { name: 'Cabbage', grams: 100 }] });
+  assert.equal(typeof custom, 'object');
+  let m = lib();
+  assert.equal(upsertMeal(m, 'salmon', meal('Grilled salmon set', 620, 38, 22, 60, { slot: 'dinner' }), 9), null);
+  m = ok(upsertMeal(m, 'salmon', meal('Grilled salmon set', 640, 40, 22, 60), 9));
+  assert.equal(m.library.salmon.nutrition.kcal, 640);
+  assert.equal(m.library.salmon.slot, 'dinner'); // absent fields keep their value
+  assert.match(String(upsertMeal(m, 'bad id!', meal('x', 1, 0, 0, 0), 1)), /id/);
+  m = ok(archiveMeal(m, 'salmon', 10));
+  assert.ok(m.library.salmon.archived);
+  assert.equal(archiveMeal(m, 'salmon', 11), null);
+  assert.ok(!mealsView(m, MON).library.some((x) => x.id === 'salmon'));
+});
+
+test('the board stars a standard; standards come first in the view', () => {
+  let m = ok(setStandard(lib(), 'oyakodon', true, 5));
+  assert.equal(setStandard(m, 'oyakodon', true, 6), null);
+  assert.match(String(setStandard(m, 'nope', true, 6)), /no such meal/);
+  assert.deepEqual(mealsView(m, MON).library.map((x) => x.id), ['oyakodon', 'salmon', 'natto-rice']);
+});
+
+test('setSlot is a set: same list is a no-op, empty removes the slot and the day', () => {
+  let m = ok(setSlot(lib(), MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  assert.equal(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]), null);
+  assert.match(String(setSlot(m, MON, 'dinner', [{ mealId: 'ghost', who: ALL }])), /no such meal/);
+  assert.match(String(setSlot(m, MON, 'elevenses' as never, [])), /slot/);
+  m = ok(setSlot(m, MON, 'dinner', []));
+  assert.equal(m.days[MON], undefined);
+});
+
+test('planned totals count one serving per item a person eats', () => {
+  let m = lib();
+  m = ok(setSlot(m, MON, 'breakfast', [{ mealId: 'natto-rice', who: ALL }]));
+  m = ok(setSlot(m, MON, 'lunch', [{ mealId: 'oyakodon', who: ['michael'] }]));
+  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  assert.deepEqual(plannedFor(m, MON, 'michael'), { kcal: 1770, protein: 95, fat: 50, carbs: 220 });
+  assert.equal(plannedFor(m, MON, 'sarina').kcal, 1070);
+  assert.equal(plannedFor(m, '2026-12-01', 'michael').kcal, 0);
+});
+
+test('copy last week: day for day, replaces the target week, skips archived meals', () => {
+  let m = lib();
+  m = ok(setSlot(m, LAST, 'breakfast', [{ mealId: 'natto-rice', who: ALL }]));      // Mon
+  m = ok(setSlot(m, '2026-11-27', 'dinner', [{ mealId: 'salmon', who: ALL }]));     // Fri
+  m = ok(setSlot(m, '2026-11-28', 'dinner', [{ mealId: 'oyakodon', who: ALL }]));   // Sat
+  m = ok(setSlot(m, '2026-12-02', 'lunch', [{ mealId: 'oyakodon', who: ['michael'] }])); // this week already had a lunch
+  m = ok(archiveMeal(m, 'oyakodon', 5));
+  const next = ok(copyWeek(m, LAST, MON));
+  assert.deepEqual(weekPlan(next, MON), {
+    '2026-11-30': { breakfast: [{ mealId: 'natto-rice', who: ALL }] },
+    '2026-12-04': { dinner: [{ mealId: 'salmon', who: ALL }] },
+  });
+  assert.deepEqual(weekPlan(next, LAST), weekPlan(m, LAST)); // the source is untouched
+  assert.equal(copyWeek(next, LAST, MON), null);              // again: nothing changes
+  assert.match(String(copyWeek(m, '2026-11-16', MON)), /nothing planned/);
+  assert.match(String(copyWeek(m, '2026-11-24', MON)), /Mondays/);
+});
+
+test('replaceWeek (the undo of a copy) refuses days outside the week', () => {
+  const m = ok(setSlot(lib(), MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  const back = ok(replaceWeek(m, MON, {}));
+  assert.deepEqual(weekPlan(back, MON), {});
+  assert.match(String(replaceWeek(m, MON, { '2026-12-07': { dinner: [{ mealId: 'salmon', who: ALL }] } })), /not in the week/);
+});
+
+test('targets: set, unchanged is a no-op, null clears', () => {
+  let m = ok(setTarget(lib(), 'michael', { kcal: 2200, protein: 36, fat: 28, carbs: 36 }));
+  assert.equal(setTarget(m, 'michael', { kcal: 2200, protein: 36, fat: 28, carbs: 36 }), null);
+  m = ok(setTarget(m, 'michael', null));
+  assert.deepEqual(m.targets, {});
+});
+
+test('a suggested week: new meals ride along, join the library only when approved', () => {
+  let m = ok(requestSuggestion(lib(), MON, 100));
+  assert.equal(requestSuggestion(m, MON, 200), null);                     // a second tap soon after
+  assert.ok(requestSuggestion(m, MON, 100 + REASK_MS));                    // later, it asks again
+  const body = {
+    week: MON, note: 'Protein-first week, fish twice',
+    meals: [{ id: 'tofu-steak', name: 'Tofu steak', nutrition: { kcal: 420, protein: 30, fat: 20, carbs: 25 } },
+      { id: 'salmon', name: 'Renamed salmon', nutrition: { kcal: 1, protein: 1, fat: 1, carbs: 1 } }],
+    days: { '2026-12-01': { dinner: [{ mealId: 'tofu-steak', who: ALL }], breakfast: [{ mealId: 'natto-rice', who: ALL }] } },
+  };
+  const s = parseSuggestion(body, m);
+  assert.equal(typeof s, 'object');
+  m = suggest(m, s as Exclude<typeof s, string>, 300);
+  assert.equal(m.request, null);                                          // answered
+  assert.deepEqual(m.suggestion!.meals.map((x) => x.id), ['tofu-steak']);  // an existing meal is only referenced
+  assert.equal(m.library['tofu-steak'], undefined);
+  const approved = ok(approveSuggestion(m, 400));
+  assert.equal(approved.suggestion, null);
+  assert.equal(approved.library['tofu-steak'].source, 'suggestion');
+  assert.equal(approved.library.salmon.name, 'Grilled salmon set');
+  assert.deepEqual(approved.days['2026-12-01'].dinner, [{ mealId: 'tofu-steak', who: ALL }]);
+  assert.match(String(approveSuggestion(approved, 500)), /no suggestion/);
+});
+
+test('a suggestion is refused for unknown meals, days outside its week, or an empty week', () => {
+  const m = lib();
+  assert.match(String(parseSuggestion({ week: MON, days: { '2026-12-01': { dinner: [{ mealId: 'ghost', who: ALL }] } } }, m)), /no such meal/);
+  assert.match(String(parseSuggestion({ week: MON, days: { '2026-12-08': { dinner: [{ mealId: 'salmon', who: ALL }] } } }, m)), /not in the week/);
+  assert.match(String(parseSuggestion({ week: MON, days: {} }, m)), /at least one/);
+  assert.match(String(parseSuggestion({ week: '2026-12-01', days: {} }, m)), /Monday/);
+});
+
+test('dismiss and never mind', () => {
+  const m = ok(requestSuggestion(lib(), MON, 1));
+  assert.equal(ok(cancelRequest(m)).request, null);
+  assert.equal(cancelRequest(lib()), null);
+  assert.match(suggestMessage(MON), /week of Monday 30 Nov \(2026-11-30\).*eva-meals/);
+});
+
+test('plan vs actual: as planned, different, unplanned', () => {
+  let m = lib();
+  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  m = ok(setSlot(m, MON, 'lunch', [{ mealId: 'oyakodon', who: ['nozomi'] }]));
+  assert.deepEqual(matchPlan(m, 'michael', MON, 'dinner', 'salmon', 'x'), { match: 'as-planned', planned: { mealId: 'salmon', name: 'Grilled salmon set' } });
+  assert.equal(matchPlan(m, 'michael', MON, 'dinner', null, 'grilled salmon SET').match, 'as-planned'); // by name
+  assert.equal(matchPlan(m, 'michael', MON, 'dinner', null, 'Ramen').match, 'different');
+  assert.deepEqual(matchPlan(m, 'michael', MON, 'lunch', null, 'Ramen'), { match: 'unplanned', planned: null }); // Nozomi's lunch, not his
+});
+
+test('logging an actual: idempotent on id, can save to the library, sums per day', () => {
+  let m = ok(setSlot(lib(), MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  const at = Date.UTC(2026, 10, 30, 10); // 19:00 Tokyo
+  const input = parseActual({ who: 'michael', name: 'Tonkotsu ramen', nutrition: { kcal: 900, protein: 35, fat: 40, carbs: 100 }, saveAs: 'ramen' }, at);
+  assert.equal(typeof input, 'object');
+  const a = input as Exclude<typeof input, string>;
+  assert.equal(a.day, MON);
+  assert.equal(a.slot, 'dinner');
+  const r = logActual(m, { ...a, id: 'ev-1' }, at);
+  assert.ok(typeof r === 'object');
+  assert.equal(r.actual.match, 'different');
+  assert.equal(r.actual.planned?.name, 'Grilled salmon set');
+  assert.equal(r.meals.library.ramen.source, 'photo');
+  m = r.meals;
+  const again = logActual(m, { ...a, id: 'ev-1' }, at + 1);
+  assert.ok(typeof again === 'object' && again.duplicate);
+  assert.equal(again.meals, m);
+  assert.deepEqual(eatenFor(m, MON, 'michael'), { kcal: 900, protein: 35, fat: 40, carbs: 100 });
+  assert.equal(eatenFor(m, MON, 'nozomi'), null);
+  assert.match(String(parseActual({ who: 'Michael!', name: 'x', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 } }, at)), /who/);
+});
+
+test('the view: three weeks, totals for everyone with a target or a meal, recent by use', () => {
+  let m = lib();
+  m = ok(setTarget(m, 'michael', { kcal: 2200, protein: 36, fat: 28, carbs: 36 }));
+  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ['michael', 'mariko'] }]));
+  m = ok(setSlot(m, LAST, 'dinner', [{ mealId: 'salmon', who: ['michael'] }]));
+  m = ok(setSlot(m, LAST, 'lunch', [{ mealId: 'oyakodon', who: ['michael'] }]));
+  m = ok(setSlot(m, '2026-11-01', 'lunch', [{ mealId: 'natto-rice', who: ['michael'] }])); // too old for the view
+  const v = mealsView(m, '2026-12-02');
+  assert.deepEqual(v.weeks, [LAST, MON, '2026-12-07']);
+  assert.deepEqual(Object.keys(v.days).sort(), [LAST, MON]);
+  assert.deepEqual(Object.keys(v.totals[MON]).sort(), ['mariko', 'michael']);
+  assert.equal(v.totals[MON].mariko.planned.kcal, 620);
+  assert.deepEqual(Object.keys(v.totals['2026-12-13']), ['michael']); // a target alone puts him in
+  assert.deepEqual(v.recent, ['salmon', 'oyakodon']);
+  assert.deepEqual(v.targets.michael.grams, { protein: 198, fat: 68, carbs: 198 });
+});
+
+test('prune: old weeks and logs go, finished weeks’ suggestions and requests go', () => {
+  let m = ok(setSlot(lib(), '2026-09-01', 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  m = ok(requestSuggestion(m, LAST, 1));
+  const p = pruneMeals(m, MON)!;
+  assert.deepEqual(Object.keys(p.days), [MON]);
+  assert.equal(p.request, null);
+  assert.equal(pruneMeals(p, MON), null);
+});
+
+test('state: meals are stored, viewed, pruned and revived', () => {
+  let s = emptyState('log-1');
+  const meals = ok(setSlot(lib(), MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  s = apply(s, { type: 'meals.set', meals })!;
+  assert.equal(s.version, 1);
+  assert.equal(apply(s, { type: 'meals.set', meals: s.meals }), null);
+  const v = view(s, Date.UTC(2026, 10, 30, 3));
+  assert.equal(v.meals.days[MON].dinner![0].mealId, 'salmon');
+  const back = reviveState(JSON.parse(JSON.stringify(s)), 'x');
+  assert.deepEqual(back.meals, s.meals);
+  assert.deepEqual(reviveState({ chores: [], panels: {} }, 'x').meals, emptyMeals()); // a file from before meals
+  assert.deepEqual(reviveMeals({ days: { [MON]: { dinner: [{ mealId: 'ghost', who: ALL }] } } }).days, {});
+});

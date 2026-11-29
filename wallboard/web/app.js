@@ -26,6 +26,8 @@ import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holi
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
+import { mealsSheet } from './mealview.js';
+import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, mondayOf, removeItem, slotItems, stepTarget, toggleWho, todayRows, weekDays, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -999,6 +1001,7 @@ function renderActive() {
       ${pickup ? '<div class="rule"></div>' : ''}` : ''}
       ${pickup ? `<span class="eyebrow">Pickup</span><span class="v">${esc(pickup.text)}</span>` : ''}</div>`);
   }
+  side.push(mealsCard());
   const cds = countdowns();
   if (cds.length) {
     side.push(`<div class="card side-count" id="act-count"><span class="eyebrow">Countdowns</span>${cds.map((c) =>
@@ -1093,13 +1096,177 @@ function renderSheet() {
   const el = $('sheet');
   if (!sheet || view !== 'active') { el.hidden = true; el.innerHTML = ''; return; }
   const close = `<button type="button" class="round-btn sheet-x" data-action="sheet-close" aria-label="Close">${icon('close', 32, 2)}</button>`;
-  const inner = `${sheet.kind === 'month' ? monthSheet(sheet, monthEntries(), todayKey()) : sheet.kind === 'detail' ? detailSheet() : browseSheet()}${close}`;
+  const body = sheet.kind === 'month' ? monthSheet(sheet, monthEntries(), todayKey())
+    : sheet.kind === 'meals' ? mealsSheet(sheet, server?.meals, todayKey(), mealBusy)
+    : sheet.kind === 'detail' ? detailSheet() : browseSheet();
+  const inner = `${body}${close}`;
   // Already open: swap only the card's contents, so the card stays put instead of
   // replaying its slide-in on every tap and every panel update.
   const card = el.hidden ? null : el.querySelector('.sheet-card');
   if (card) card.innerHTML = inner;
   else el.innerHTML = `<div class="sheet-back" data-action="sheet-close"></div><div class="sheet-card" role="dialog" aria-modal="true">${inner}</div>`;
   el.hidden = false;
+}
+
+// ---- meal planner (ASC-69) --------------------------------------------------------
+//
+// `server.meals` (server/meals.ts). The active view's "Meals today" card opens the
+// planner sheet (web/mealview.js): a week grid, a picker per slot, and targets.
+// Every change is a set sent to /api/meals/… and comes back over SSE; nothing is
+// optimistic, since a family member watching the grid wants what the board holds.
+
+const mealBusy = {};   // { copy, ask, approve }: a request in flight
+
+function mealsCard() {
+  const mv = server?.meals;
+  const rows = mv ? todayRows(mv, todayKey()) : [];
+  const body = rows.length
+    ? rows.map((r) => `<div class="ml-today"><span class="ico">${icon(SLOT_ICON[r.slot], 26, 1.9)}</span><span class="k">${SLOT_LABEL[r.slot]}</span>
+        <span class="v">${esc(r.items.map((it) => it.name).join(' · '))}</span></div>`).join('')
+    : '<div class="ml-today empty">Nothing planned today · tap to plan the week</div>';
+  return `<div class="card side-meals" id="act-meals" data-action="meals" role="button" aria-label="Meals today. Tap for the week's plan.">
+    <div class="wk-head"><span class="eyebrow">Meals today</span><span class="wk-all">Plan${icon('next', 22, 2.2)}</span></div>${body}</div>`;
+}
+
+function openMeals() {
+  if (view !== 'active') show('active');
+  const today = todayKey();
+  sheet = { kind: 'meals', tab: 'plan', week: mondayOf(today), day: today, pick: null, preview: false };
+  renderSheet();
+}
+
+async function mealsCall(method, path, body) {
+  const r = await fetch(`/api/meals${path}`, {
+    method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+  });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error ?? String(r.status));
+  return out;
+}
+const mealsFailed = (title = 'Couldn’t save that') => showToast({ ok: false, title, sub: 'Check the connection and tap again', undo: null });
+
+/** Set one slot. `undo` restores the list it had. */
+async function setMealSlot(day, slot, items, toast) {
+  const before = slotItems(server?.meals?.days, day, slot);
+  try {
+    await mealsCall('PUT', `/days/${day}/${slot}`, { items });
+    if (toast) showToast({ ok: true, ...toast, undo: () => setMealSlot(day, slot, before).catch(() => mealsFailed('Couldn’t undo that')) });
+  } catch {
+    mealsFailed();
+  }
+}
+
+async function mealAction(action, el) {
+  if (sheet?.kind !== 'meals') return;
+  const mv = server?.meals;
+  const pick = sheet.pick;
+  switch (action) {
+    case 'ml-tab': sheet.tab = el.dataset.tab; sheet.pick = null; break;
+    case 'ml-week': {
+      const weeks = mv?.weeks ?? [];
+      const i = weeks.indexOf(sheet.week) + Number(el.dataset.dir);
+      if (i < 0 || i >= weeks.length) return;
+      sheet.week = weeks[i];
+      sheet.day = weekDays(sheet.week).includes(todayKey()) ? todayKey() : sheet.week;
+      sheet.preview = false;
+      break;
+    }
+    case 'ml-day': sheet.day = el.dataset.day; break;
+    case 'ml-pick': {
+      const { day, slot } = el.dataset;
+      sheet.day = day;
+      sheet.pick = { day, slot, who: defaultWho(slotItems(mv?.days, day, slot)), page: 0 };
+      break;
+    }
+    case 'ml-unpick': sheet.pick = null; break;
+    case 'ml-who': pick.who = toggleWho(pick.who, el.dataset.who); break;
+    case 'ml-page': pick.page = (pick.page ?? 0) + Number(el.dataset.dir); break;
+    case 'ml-add': {
+      const items = addItem(slotItems(mv?.days, pick.day, pick.slot), el.dataset.id, pick.who);
+      const { day, slot } = pick;
+      sheet.pick = null;
+      renderSheet();
+      if (!items) return showToast({ ok: false, title: 'Already planned', sub: 'Pick someone else, or take one off first', undo: null });
+      const name = mealOf(mv, el.dataset.id)?.name ?? 'It';
+      return setMealSlot(day, slot, items, { title: `${name} · ${SLOT_LABEL[slot].toLowerCase()}`, sub: dayShort(day) });
+    }
+    case 'ml-remove': {
+      const before = slotItems(mv?.days, pick.day, pick.slot);
+      const gone = mealOf(mv, before[Number(el.dataset.index)]?.mealId)?.name ?? 'It';
+      return setMealSlot(pick.day, pick.slot, removeItem(before, Number(el.dataset.index)), { title: `${gone} taken off`, sub: `${SLOT_LABEL[pick.slot]} · ${dayShort(pick.day)}` });
+    }
+    case 'ml-star': {
+      const m = mealOf(mv, el.dataset.id);
+      if (!m) return;
+      try {
+        await mealsCall('PUT', `/library/${encodeURIComponent(m.id)}`, { standard: !m.standard });
+        showToast({ ok: true, title: m.standard ? `${m.name} is no longer a standard` : `${m.name} is a standard`, sub: m.standard ? '' : 'It stays at the top of the list', undo: null });
+      } catch { mealsFailed(); }
+      return;
+    }
+    case 'ml-copy': {
+      const to = sheet.week, from = addDays(to, -7);
+      if (mealBusy.copy) return;
+      mealBusy.copy = true;
+      renderSheet();
+      try {
+        const { previous } = await mealsCall('POST', '/copy', { from, to });
+        showToast({ ok: true, title: 'Copied last week', sub: 'Tap a meal to swap it', undo: () => mealsCall('PUT', `/weeks/${to}`, { days: previous }).catch(() => mealsFailed('Couldn’t undo that')) });
+      } catch (e) { mealsFailed(e.message === 'nothing planned that week to copy' ? 'Nothing to copy' : 'Couldn’t copy last week'); }
+      finally { mealBusy.copy = false; renderSheet(); }
+      return;
+    }
+    case 'ml-ask': case 'ml-unask': {
+      if (mealBusy.ask) return;
+      mealBusy.ask = true;
+      renderSheet();
+      try {
+        if (action === 'ml-ask') {
+          await mealsCall('POST', '/suggest', { week: sheet.week });
+          showToast({ ok: true, title: 'Asked Eva for a week', sub: 'She plans it to everyone’s targets in a few minutes', undo: null });
+        } else await mealsCall('DELETE', '/suggest');
+      } catch { mealsFailed('Couldn’t ask Eva'); }
+      finally { mealBusy.ask = false; renderSheet(); }
+      return;
+    }
+    case 'ml-preview': sheet.preview = !sheet.preview; break;
+    case 'ml-approve': case 'ml-dismiss': {
+      if (mealBusy.approve) return;
+      mealBusy.approve = true;
+      renderSheet();
+      try {
+        if (action === 'ml-approve') {
+          await mealsCall('POST', '/suggestion/approve');
+          showToast({ ok: true, title: 'Eva’s week is the plan', sub: 'Tap a meal to swap it', undo: null });
+        } else await mealsCall('DELETE', '/suggestion');
+        sheet.preview = false;
+      } catch { mealsFailed(); }
+      finally { mealBusy.approve = false; renderSheet(); }
+      return;
+    }
+    case 'ml-target': case 'ml-target-set': {
+      const who = el.dataset.who;
+      const t = mv?.targets?.[who];
+      const next = action === 'ml-target-set' ? (t ? null : { ...DEFAULT_TARGET })
+        : t ? stepTarget({ kcal: t.kcal, protein: t.protein, fat: t.fat, carbs: t.carbs }, el.dataset.field, Number(el.dataset.dir)) : null;
+      if (!next) return;
+      try { await mealsCall('PUT', `/targets/${who}`, next); } catch { mealsFailed(); }
+      return;
+    }
+    case 'ml-target-clear': {
+      const who = el.dataset.who;
+      const t = mv?.targets?.[who];
+      if (!t) return;
+      const keep = { kcal: t.kcal, protein: t.protein, fat: t.fat, carbs: t.carbs };
+      try {
+        await mealsCall('DELETE', `/targets/${who}`);
+        showToast({ ok: true, title: `${person(who).name}’s target cleared`, sub: '', undo: () => mealsCall('PUT', `/targets/${who}`, keep).catch(() => mealsFailed('Couldn’t undo that')) });
+      } catch { mealsFailed(); }
+      return;
+    }
+    default: return;
+  }
+  renderSheet();
 }
 
 // ---- month calendar (ASC-41) ----------------------------------------------------
@@ -1586,6 +1753,7 @@ $('stage').addEventListener('click', (e) => {
     case 'undo': { const u = undoFn; hideToast(); if (u) u(); return; }
     case 'event': return openEvent(el.dataset.id);
     case 'month': return openMonth();
+    case 'meals': return openMeals();
     case 'mc-mode': case 'mc-day': case 'mc-step': return monthAction(el.dataset.action, el);
     case 'events': sheet = { kind: 'browse', page: 0 }; return renderSheet();
     case 'browse-page': sheet.page += Number(el.dataset.dir); return renderSheet();
@@ -1594,6 +1762,7 @@ $('stage').addEventListener('click', (e) => {
     case 'event-day': sheet.day = el.dataset.day; return renderSheet();
     case 'plan-add': return askPlan(sheet.id, { want: 'add', day: el.dataset.day });
     case 'plan-remove': return askPlan(sheet.id, { want: 'remove' });
+    default: if (el.dataset.action.startsWith('ml-')) return mealAction(el.dataset.action, el);
   }
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());

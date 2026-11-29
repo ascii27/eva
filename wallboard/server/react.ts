@@ -173,7 +173,7 @@ export interface HermesApi {
  * per day keeps the board's reactions out of Michael's transcript with hermes,
  * while letting one day's reactions see each other.
  */
-export async function sendToHermes(api: HermesApi, message: string, at: number, fetchFn: typeof fetch = fetch): Promise<void> {
+export async function sendToHermes(api: HermesApi, message: string, at: number, fetchFn: typeof fetch = fetch, topic = 'chores'): Promise<void> {
   const day = new Date(at + 9 * 3_600_000).toISOString().slice(0, 10);
   const res = await fetchFn(`${api.url.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
@@ -181,7 +181,7 @@ export async function sendToHermes(api: HermesApi, message: string, at: number, 
       'Content-Type': 'application/json',
       Authorization: `Bearer ${api.key}`,
       'X-Hermes-Session-Key': 'eva-board',
-      'X-Hermes-Session-Id': `eva-board-chores-${day}`,
+      'X-Hermes-Session-Id': `eva-board-${topic}-${day}`,
     },
     body: JSON.stringify({ model: api.model, stream: false, messages: [{ role: 'user', content: message }] }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
