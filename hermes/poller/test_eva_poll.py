@@ -329,6 +329,15 @@ class Config(unittest.TestCase):
             self.assertEqual(cfg.hermes_url, "http://127.0.0.1:9000/v1/chat/completions")
             self.assertEqual(cfg.state_dir, Path(home) / "eva-poll")
 
+    def test_trove_needs_both_url_and_key(self):
+        with tempfile.TemporaryDirectory() as home:
+            only_key = ep.load_config({"HERMES_HOME": home, "TROVE_EVA_API_KEY": "tk"})
+            self.assertEqual(only_key.apps, [])
+            only_url = ep.load_config({"HERMES_HOME": home, "TROVE_EVA_URL": "https://trove.int.exe.xyz"})
+            self.assertEqual(only_url.apps, [])
+            both = ep.load_config({"HERMES_HOME": home, "TROVE_EVA_API_KEY": "tk", "TROVE_EVA_URL": "https://trove.int.exe.xyz/"})
+            self.assertEqual([(a.name, a.base_url) for a in both.apps], [("trove", "https://trove.int.exe.xyz")])
+
 
 class Digest(unittest.TestCase):
     def test_nihongo_session_becomes_one_summary_line_plus_raw_items(self):

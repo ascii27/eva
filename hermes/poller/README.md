@@ -33,13 +33,13 @@ exits non-zero, so `systemctl --user status eva-poll` and the journal show it.
 
 ## Keys (`~/.hermes/.env`)
 
-An app without a key isn't polled, so Trove joins by adding its key.
+An app without a key isn't polled. Trove also needs its URL.
 
 | app | key | base URL (default) |
 |---|---|---|
 | cadence | `EVA_APP_KEY` (already there) | `CADENCE_BASE_URL` (already there) |
 | nihongo | `NIHONGO_EVA_API_KEY` | `NIHONGO_EVA_URL` (`https://spruce-cedar.exe.xyz`) |
-| trove | `TROVE_EVA_API_KEY` (already there) | `TROVE_EVA_URL` (already there: `https://trove.int.exe.xyz`, VM-to-VM, so the share stays private) |
+| trove | `TROVE_EVA_API_KEY` (already there) | `TROVE_EVA_URL`, no default (already there: `https://trove.int.exe.xyz`, the exe.dev VM-to-VM integration, so the share stays private). Trove is skipped unless both are set. |
 
 hermes: `API_SERVER_KEY` and `API_SERVER_PORT`, which are already there for the desk.
 

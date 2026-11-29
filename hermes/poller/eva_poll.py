@@ -27,11 +27,11 @@ failure exits non-zero, so the journal shows it.
 
 Configuration, from the environment or else $HERMES_HOME/.env (default
 ~/.hermes/.env), the same way eva_slack.py reads it. An app without a key is
-simply not polled.
+simply not polled (Trove also needs its URL).
 
   cadence   EVA_APP_KEY,          CADENCE_BASE_URL  (https://cadence-fitness.exe.xyz)
   nihongo   NIHONGO_EVA_API_KEY,  NIHONGO_EVA_URL   (https://spruce-cedar.exe.xyz)
-  trove     TROVE_EVA_API_KEY,    TROVE_EVA_URL     (https://trove.int.exe.xyz)
+  trove     TROVE_EVA_API_KEY,    TROVE_EVA_URL     (no default: both must be set)
   hermes    API_SERVER_KEY, API_SERVER_PORT (8642), API_SERVER_MODEL_NAME (hermes-agent)
   EVA_POLL_DIR   state directory, default $HERMES_HOME/eva-poll
   EVA_SLACK      path to eva_slack.py, default $HERMES_HOME/skills/eva-desk-slack/scripts/eva_slack.py
@@ -77,7 +77,9 @@ SESSION_KEY = "eva-intake"
 APPS = OrderedDict(
     cadence=("EVA_APP_KEY", "CADENCE_BASE_URL", "https://cadence-fitness.exe.xyz"),
     nihongo=("NIHONGO_EVA_API_KEY", "NIHONGO_EVA_URL", "https://spruce-cedar.exe.xyz"),
-    trove=("TROVE_EVA_API_KEY", "TROVE_EVA_URL", "https://trove.int.exe.xyz")  # VM-to-VM; the share stays private,
+    # No default URL: Trove's share is private, so hermes reaches it through the
+    # exe.dev VM-to-VM integration (https://trove.int.exe.xyz). Unset URL or key: skip.
+    trove=("TROVE_EVA_API_KEY", "TROVE_EVA_URL", None),
 )
 
 # (status, body) for a request. Injected so tests never touch the network.
@@ -140,9 +142,9 @@ def load_config(environ=os.environ) -> Config:
 
     apps = []
     for name, (key_var, url_var, default_url) in APPS.items():
-        key = get(key_var)
-        if key:
-            apps.append(App(name, get(url_var, default_url).rstrip("/"), key))
+        key, url = get(key_var), get(url_var, default_url or "")
+        if key and url:
+            apps.append(App(name, url.rstrip("/"), key))
     port = get("API_SERVER_PORT", "8642")
     return Config(
         apps=apps,
