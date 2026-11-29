@@ -1,103 +1,132 @@
-# How app data reaches hermes: Cadence, nihongo-practice, Trove
+# How app data reaches hermes: retire Jester, poll the apps
 
-Linear: ASC-68. Status: **brainstorm — proposed, not approved.** Nothing here is built. It records what exists today, weighs the three options from the ticket, and recommends one, so the build tickets can be cut from it.
+Linear: ASC-68. Status: **direction decided 2026-11-29 (Michael): deprecate hermes-jester. A 15-minute poll fetches from each app, and each app protects its feed with its own API key.** Nothing here is built. This doc is the contract the build tickets work from.
 
-## The problem as reported
+## Why
 
-The hermes intake job polls the hermes-jester relay roughly every 30 minutes, and only bookmarks come through. Japanese practice and Cadence workout submissions are not clearly reaching hermes.
+The hermes intake job polls the hermes-jester relay about every 30 minutes, and only bookmarks come through. Japanese practice and Cadence workouts are not clearly reaching hermes. Reading the code showed:
 
-## What exists today (read from the code, 2026-11-29)
+- **Both apps already push to Jester.** Cadence sends `cadence_event` through a durable outbox. nihongo-practice sends `nihongo_event` fire-and-forget: no retry, so a Jester outage loses events silently. Trove has no Jester or hermes code at all.
+- **Jester can't show a failure.** It has no leases, retries or dead letters. An item nobody acks stays unread forever, and the feed is oldest first, so a pile of unacked items of one type can crowd every page. The likely cause of the symptom is an intake job that understands only bookmarks, which Jester has no way to reveal.
+- **The apps already keep the data.** A workout, a review and a save are each a row in the app's own database. Jester holds a second copy of the same thing, plus its own service, keys, schemas and VM.
 
-**Both apps already push to Jester.** The pipe from the apps to the queue is built. What isn't clear is what hermes does with the queue.
+Pulling straight from the apps removes the service and the silent loss together. It is the same choice the chores ledger made (ASC-24, `2026-11-16-chores-ledger-design.md`: "No jester queue … polling it is enough").
 
-| | Cadence (`~/dev/cadence-fitness`) | nihongo-practice (`~/dev/nihongo-practice`) | Trove (`~/dev/trove`) |
-|---|---|---|---|
-| Host | cadence-fitness.exe.xyz | spruce-cedar.exe.xyz | trove-app.exe.xyz |
-| Sends to Jester? | Yes. Type `cadence_event` | Yes. Type `nihongo_event` | **No.** No Jester or hermes code at all |
-| Event kinds | `workout_logged`, `milestone`, `routine_reverted`, `session_delayed`, `session_delay_reverted`, `health_logged` | `review_logged`, `milestone` | — |
-| Delivery | Durable outbox, written in the same transaction as the user action. Drained every 60 s with backoff, at-least-once, 5 attempts, then `failed` with only a log line (`backend/app/services/outbox.py`) | **Fire-and-forget**: after commit, not awaited, no retry, no outbox. A Jester outage loses events, and the only trace is `console.error` (`server/src/services/hermes.ts`) | — |
-| When unconfigured | Not a clean no-op. `JesterNotConfigured` counts as a failed attempt, so events burn their retries and end up `failed` | A clean no-op | — |
-| Failure visible to Michael? | No. Settings has only static text | No | — |
-| Write-back from Eva | Yes, direct to the app: `PUT /api/routine`, `PATCH /api/goals`, `GET /api/state` with `Bearer EVA_APP_KEY` | Planned (an Eva trainer API, in the Jul 2 lessons spec), not built | — |
-| Read API a poller could use | Only `/api/state` and `/api/exercises` take the Eva key. Session and vitals lists need user auth. Limit/offset only, no cursor | Everything sits behind one shared `x-passcode`. No review-history list and no cursor | No app auth at all, only exe.dev's private share. No cursor |
+## Goals
 
-**Jester** (`~/dev/hermes-jester`, lectern-queenside.exe.xyz) is a typed inbox. A type is registered with a JSON Schema, and senders `POST /api/item/{type}` with a write-scoped bearer key. Hermes reads `GET /api/items?unread=true&type=&since=&limit=` with a read-scoped key, oldest first, and acks with `POST /api/items/ack`. `GET /api/discover` describes every type. It has **no leases, retries, attempt counts or dead letters**. An item nobody acks stays unread forever, and the only sign is the dashboard's Unread count.
+- **One owner per dataset.** Each app is the source of truth for its own data and the only copy of it.
+- **No LLM run unless something arrived.** The poll is plain code. A quiet tick costs three HTTP GETs.
+- **Nothing lost, nothing silent.** A missed tick is caught up on the next one. An app that stays unreachable is reported in `#eva-direct`.
+- **Each app's API is closed to the world**, except a narrow read-only feed behind a key that only hermes holds.
 
-**The intake job** runs in hermes on `orbit-python.exe.xyz`. Its definition was not readable from this checkout. That gives two likely causes for the symptom, which still need checking against the job:
+## Non-goals
 
-1. **The job filters by type.** If it calls `GET /api/items?type=<bookmark type>`, or its prompt only knows what to do with bookmarks, then `cadence_event` and `nihongo_event` are never read. They stay unread and nothing complains.
-2. **Oldest-first paging can starve the feed.** If the job reads unread items of *every* type but acks only the ones it understands, the unacked Cadence and nihongo items pile up at the head of the feed. Every `limit`-sized page then fills with them, and newer items, bookmarks included, stop coming back at all.
+- No push to hermes, and no "something changed" ping. A 15-minute delay costs nothing for coaching signals.
+- No new writes. Eva's write-backs keep going straight to each app (Cadence's `PUT /api/routine` with `EVA_APP_KEY`). This design is only about reads.
+- No real-time anything.
 
-Either way the fix is in the consumer, not in the apps. Neither app needs a new API to fix the symptom.
+## Architecture
 
-**Precedent.** The chores ledger (ASC-24, `2026-11-16-chores-ledger-design.md`) looked at Jester and chose "hermes polls the board" instead. The board already had a hermes-facing API, and the data has one writer per kind.
+```
+ orbit-python (hermes VM)
+ ┌───────────────────────────────────────────────┐
+ │ systemd timer, every 15 min                    │
+ │   eva_poll.py  (no LLM)                        │
+ │     for each app: GET /api/eva/changes?after=N │──▶ cadence-fitness.exe.xyz
+ │     nothing new? exit                          │──▶ spruce-cedar.exe.xyz (nihongo)
+ │     new rows? build a digest ──┐               │──▶ trove-app.exe.xyz
+ │                                ▼               │
+ │   hermes API server (localhost) — one agent run│
+ │     skill: eva-intake                          │
+ │   200 → save cursors                           │
+ └───────────────────────────────────────────────┘
+```
 
-## The options
+### The feed contract (the same in all three apps)
 
-### 1. Push: apps call a hermes endpoint directly
+```
+GET /api/eva/changes?after=<seq>&limit=<n ≤ 200>
+Authorization: Bearer <app's Eva key>
 
-Hermes' only inbound surface is its API server, which is `POST /v1/chat/completions`. Every push would be a **full agent run**, with hermes' ~20k-token persona prefix, its tools and its latency (see CLAUDE.md, "The hermes brain"), spent on a workout log. There is no queue, so a hermes restart or a long-running turn drops the event unless the sender retries, and nihongo does not retry. It also gives each app a credential to hermes' main agent endpoint, a much wider door than "submit one typed item". **Rejected.** Jester exists to avoid exactly this, and both apps already speak to it.
+200 {
+  "items": [ { "seq": 1042, "kind": "workout_logged", "occurred_at": "2026-11-29T07:12:00Z", "data": { … } }, … ],
+  "next": 1042,       // pass as `after` next time; equals `after` when there are no items
+  "more": false       // true → call again straight away
+}
+```
 
-### 2. Pull: hermes polls each app
+- **`seq` is an integer that only goes up**, taken from an autoincrement row id the app already has (or adds). It's not a timestamp: two rows in the same millisecond, or a clock step, would make a timestamp cursor skip or repeat rows.
+- **Out-of-order commits.** In Postgres (nihongo), a lower `bigserial` id can commit *after* a higher one, so a cursor could step past it. The feed returns only rows committed more than 60 s ago, which closes that window for a single-user app. SQLite serialises writes, so Cadence and Trove don't have the problem, but they apply the same rule so all three behave alike.
+- **Read-only, and gated per app on what Eva may see.** Cadence returns only users with `eva_coached`, as it does today when enqueuing.
+- `kind` and `data` keep the event vocabulary the apps already use (`docs/cadence-event-contract.md`, `nihongo-practice/docs/hermes-type.md`), so the hermes skill's reading of them carries over.
 
-Each app stays the source of truth, which is the right instinct. The problem is that event-shaped data has no read API to poll. Every app would need a new key-authed list endpoint with a `since` cursor, and hermes would keep three cursors in three places. Cadence would need its session and vitals lists opened to the Eva key. nihongo would need a review-history endpoint and auth other than the shared passcode. Trove would need app-level auth for the first time. That rebuilds Jester's `unread`/`since`/`ack` three times. **Rejected for events.** Kept for *state*: see below.
+### The key
 
-### 3. Hybrid: scheduled pull plus a "something changed" ping
+- Each app reads one env var holding a long random key. The value is the same secret hermes holds for that app, stored in `~/.hermes/.env` on orbit-python. Cadence already has `EVA_APP_KEY` and reuses it. nihongo and Trove add `EVA_API_KEY`.
+- The key is accepted **only on `/api/eva/*`**. It is not a second passcode for the whole app.
+- Compared in constant time (`hmac.compare_digest` / `crypto.timingSafeEqual`).
+- **Unset key → the Eva routes return 503 and are closed.** They never fall open. Cadence's `eva_app_key` currently defaults to a dev value, which has to go.
+- Rotating a key is a manual edit of both env files. It's rare, and three keys don't justify anything fancier.
 
-This buys latency nobody here needs. A workout or a review session is a coaching signal, so a 30-minute delay costs nothing. The ping would also need the same inbound hermes endpoint as option 1. **Rejected** until there is data whose value decays within minutes.
+### Per app
 
-## Recommendation
+**Cadence** (`~/dev/cadence-fitness`). The outbox table `outbox_events` is already an event log written in the same transaction as the user action, so it becomes the feed:
+- Add an integer `seq` (a migrated autoincrement column, since SQLite can't add one with `ALTER`).
+- Serve rows ordered by `seq`.
+- Stop draining. Delete `services/jester.py` and the drain worker, and drop `status`/`attempts`/`next_attempt_at`/`last_error` once nothing reads them.
+- Events are never deleted.
+- The `eva_coached` gate at enqueue stays.
+- Change the Settings page text from "streamed to Jester" to "Eva reads your progress".
 
-**Keep Jester, and fix the consumer.** Jester is already option 1 with a queue in front of it: authenticated, schema-checked, durable. That answers the ticket's own objection to push ("no queue, so senders must retry"). The work is on the hermes side plus two small sender fixes.
+**nihongo-practice** (`~/dev/nihongo-practice`). The `reviews` table (a `bigserial` id, one row per grade) is the log:
+- `review_logged` items are served from it, joined to the item for `front`, `meaning` and skill.
+- `milestone` (7, 14 and 30-day streaks) has no row today. Add a small `eva_events` table written in the review's transaction when a streak crosses a threshold, and merge it into the feed. That gives the feed one `seq` space across both tables, which means one table (`eva_events` holding both kinds) or a view with a shared sequence. The builder picks.
+- Delete `server/src/services/hermes.ts`, `scripts/hermes-type.mjs` and the `HERMES_*` env vars.
+- The new key sits beside the passcode middleware, not inside it.
 
-The rule that falls out of this, for every app now and later:
+**Trove** (`~/dev/trove`). Saves and the reading log:
+- `kind: saved` comes from `items` in the saved and bookmark lanes (feed and X items stay out), and `kind: read` from the reading log.
+- An item enters the feed only once its enrichment has finished or failed, so hermes sees the summary and topics rather than a bare URL. The cursor must never step past an item still being enriched. So `next` stops at the first unfinished item, and a later tick picks up from there.
+- **Open question that blocks Trove: reachability.** Trove has no app-level auth. It is reachable only through exe.dev's private share, and every route behind it is open. Making the share public for hermes would expose all of Trove, not just `/api/eva/*`. Before building, find out whether orbit-python can reach trove-app VM-to-VM without the public proxy. If it can't, Trove needs auth on every route first, which is a bigger ticket. Cadence and nihongo are already public and don't have this problem.
 
-| Kind of data | Path | Example |
-|---|---|---|
-| **Events**: something happened | App → Jester → hermes intake | `workout_logged`, `review_logged` |
-| **State**: what is true now, owned by the app | Hermes reads the app's API when it needs it, with a per-app key | Cadence `GET /api/state`, the board's chores activity |
-| **Writes back**: Eva changes something | Hermes → the app's API directly, with that app's key | Cadence `PUT /api/routine` |
+### The poller (`hermes/poller/` in this repo)
 
-Jester carries data one way only, app to hermes. It never relays writes.
+`eva_poll.py`, run by a systemd user timer on orbit-python every 15 minutes. Plain Python with no agent, like `eva_slack.py` (ASC-49). It reads keys from `~/.hermes/.env` itself.
 
-### 1. Intake job: read every type, dispatch, ack only what was handled
+1. Load cursors from `~/.hermes/eva-poll/cursors.json`, one per app.
+2. For each app, page `GET /api/eva/changes` until `more` is false, capped at 500 items per app per tick. Whatever is left waits for the next tick.
+3. **Nothing new from any app → exit.** No LLM.
+4. **Build a digest in code, not in the agent.** For example, 42 nihongo reviews become "nihongo: one session, 42 reviews, 35 got it; missed: …; by skill: …", with the raw items attached. Counting and grouping are code; meaning is the agent's job (the ASC-24 rule).
+5. POST the digest to hermes' API server on localhost. Use `X-Hermes-Session-Key: eva-intake` and a fresh `X-Hermes-Session-Id` per tick, so intake stays out of Michael's transcript. The message names the `eva-intake` skill.
+6. **Save the new cursors only after hermes returns 200**, written atomically (tmp file then rename). A crash before that redelivers the same rows next tick. The skill dedupes on `(app, seq)`, so the redelivery repeats nothing.
+7. Per app, record the last success and last error in `~/.hermes/eva-poll/status.json`.
 
-- Poll `GET /api/items?unread=true` with **no `type=` filter**, paging until empty.
-- Dispatch by type to one skill per app: the existing bookmark handling, a new `eva-cadence-intake`, and a new `eva-nihongo-intake`. Each skill reads its app's contract (`cadence-fitness/docs/cadence-event-contract.md`, `nihongo-practice/docs/hermes-type.md`), which also covers dedupe, since Cadence is at-least-once.
-- **Ack only after the handler succeeded.** An item of an unknown type, or one whose handler failed, is *not* acked and is reported (next section). It is not silently skipped.
-- Use `GET /api/discover` at the start of each run to learn the registered types. A new type with no handler then shows up as an alarm the first time an item of it arrives, rather than quietly piling up.
-- Following ASC-24, the deterministic part (fetch, page, group by type, ack a list of ids) is a script, `eva_jester.py`, beside the skill. The agent reasons about what the events *mean*, not about paging. The script reads the Jester read key from `~/.hermes/.env` itself, as `eva_slack.py` does for Slack (ASC-49), so no curl pipe trips tirith.
+**Failure visibility.** If an app has failed for 2 hours (8 ticks), or the hermes run has failed for 2 hours, the poller posts one line to `#eva-direct` through `eva_slack.py post`. It posts once on failing and once on recovering, nothing in between. The poller exits non-zero on any failure, so `systemctl --user status eva-poll` and the journal show it as well.
 
-### 2. Failure visibility: one place, and it speaks up
+**The skill** (`hermes/skills/eva-intake/`): what each kind means and what Eva does with it, taken from the two apps' existing contract docs. Examples: retune Cadence's routine after a pattern of delays, remember nihongo weak spots, note saved reading. It also covers the `(app, seq)` dedupe, and says that a digest with nothing worth acting on ends quietly.
 
-The gap today is that every failure is a log line on some VM. Proposed:
+**Why not hermes' own cron?** Its jobs are agent runs. Starting one every 15 minutes to discover there's nothing new is exactly the LLM session this design avoids. If hermes cron gains a script-only pre-check, the timer can move there.
 
-- **Jester:** add `GET /api/health/backlog` with unread count and **oldest unread age per type**. That single number exposes both the "type never consumed" and the "starved feed" cases.
-- **Intake job:** if any type's oldest unread item is older than a threshold (say 2 h, four missed runs), hermes says so once in `#eva-direct`, and again only if it gets worse.
-- **Cadence:** surface `failed` outbox rows (count and last error) on the Settings page in place of the static "streamed to Jester" text. Fix the unconfigured case so it is a no-op that says so, rather than five failed retries.
-- **nihongo:** give it the Cadence treatment, a small outbox table written in the review's transaction plus a drain loop. It's the one sender that loses data when Jester blips. (The Jun 28 spec chose fire-and-forget deliberately; this reverses that, and the reason is this ticket.)
+## Migration
 
-### 3. Trove
+1. **Before anything: read the old intake job** on orbit-python and find **what writes bookmarks into Jester** (it isn't Trove). That writer moves to whichever app owns the data, or Trove's feed covers it.
+2. Ship the Cadence and nihongo feeds and keys. Senders keep pushing to Jester for now.
+3. Ship the poller and `eva-intake`. Set each cursor's starting point by hand with `eva_poll.py --init <app> --from <date>`. Starting at 0 would replay every workout ever logged. Starting "now" would drop whatever Jester never delivered. A date a few weeks back gives Eva the recent history once, and the dedupe makes the overlap harmless.
+4. Run both paths for a few days. Then disable the old intake job and remove the senders (Cadence's drain and `jester.py`, nihongo's `hermes.ts`).
+5. Trove, once the reachability question is answered.
+6. Retire Jester: stop `jester.service`, archive the repo, delete the lectern-queenside VM. **Ask Michael before deleting the VM.** Its database is the only copy of anything it never delivered.
 
-Trove has no outbound path and no auth. Treat it like the board: **hermes reads it**, when it wants to know what Michael saved or read, through a key-authed read endpoint that Trove would need to add (`GET /api/items?since=`, `GET /api/log?since=`). It should not push every save into Jester. Saves are *state* Trove owns, and Michael rarely needs hermes to react to one within 30 minutes. One open question: if bookmarks already reach Jester today, something other than Trove is sending them. Find it and decide whether it stays.
+## Build tickets
+
+1. **cadence-fitness**: `seq` on `outbox_events`, `GET /api/eva/changes`, closed-by-default `EVA_APP_KEY`, remove the dev default. Later: remove the drain.
+2. **nihongo-practice**: `eva_events` for milestones, `GET /api/eva/changes`, `EVA_API_KEY`. Later: remove `hermes.ts`.
+3. **eva (this repo)**: `hermes/poller/` (the poller, its tests, the systemd unit) and `hermes/skills/eva-intake/`. Install on orbit-python.
+4. **trove**: find out about reachability, then `GET /api/eva/changes` and `EVA_API_KEY`.
+5. **hermes-jester**: decommission, after Michael's OK.
 
 ## Answers to the ticket's open questions
 
-- **Does the Jester relay stay?** Yes, as the single inbound queue for events. It gains a backlog endpoint. It does not grow retries or dead letters, because the consumer acking only on success, plus the oldest-unread alarm, covers that.
-- **Which apps expose read APIs today?** For state, only Cadence (`/api/state` with the Eva key). None has an event-history API with a cursor. That's why events go through Jester.
-- **Auth model for an inbound endpoint.** There is no new inbound hermes endpoint. Senders keep Jester's per-sender, write-scoped bearer keys (one key per app, so one can be revoked alone). Hermes holds one read-scoped key. Each app that accepts writes from Eva has its own Eva key (Cadence's `EVA_APP_KEY` pattern).
-- **Retry and failure visibility.** Senders retry through an outbox (Cadence today, nihongo to add). Hermes acks only on success. Jester's oldest-unread age per type is the one alarm, raised by hermes in `#eva-direct`.
-
-## Before building: check the live job
-
-1. On orbit-python: read the intake cron job's definition and prompt (`hermes cron list`, or wherever it is defined) and confirm which of the two causes applies.
-2. In the Jester UI (`/ui/items`, or the dashboard Unread count) check the unread `cadence_event` and `nihongo_event` counts and the oldest item's date. Then the backlog can be processed once rather than lost.
-3. Find out what currently writes bookmarks into Jester.
-
-## Proposed build tickets
-
-1. hermes: intake job reads all types, `eva_jester.py`, Cadence and nihongo intake skills, ack on success, and the oldest-unread alarm (this repo's `hermes/skills/`).
-2. hermes-jester: `GET /api/health/backlog`.
-3. nihongo-practice: outbox and drain for `nihongo_event`.
-4. cadence-fitness: surface failed outbox rows, and make the unconfigured case a no-op.
-5. trove: key-authed read endpoints with `since`, plus an `eva-trove` skill. Lowest priority.
+- **Does the Jester relay stay?** No. It is deprecated, and retired once the poll has run alongside it.
+- **Which apps expose read APIs today?** None that a poller can use. Cadence's Eva key reaches only `/api/state` and `/api/exercises`. nihongo is all passcode. Trove has no auth. None has a cursor. That's tickets 1, 2 and 4.
+- **Auth model.** One key per app, held by hermes, accepted only on `/api/eva/*`, closed when unset. There is no inbound hermes endpoint at all.
+- **Retry and failure visibility.** Nothing needs retrying: the apps keep the data, and the cursor only moves after hermes handled a batch. An app or hermes failing for 2 hours is posted once to `#eva-direct`.
