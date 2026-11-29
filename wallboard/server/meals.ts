@@ -705,6 +705,10 @@ const WEEKDAY = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday'
 const weekday = (day: string) => WEEKDAY[((toNum(day) % 7) + 7) % 7];
 const capital = (w: string) => w[0].toUpperCase() + w.slice(1);
 
+/** Lunch is always an obento, and not the same one every day (ASC-72): unprompted, Eva planned one lunch for the whole week. */
+export const LUNCH_RULE = 'Lunch is always an obento (a packed bento box: rice with a few okazu), and a different one each day: '
+  + 'one may come back once or twice in the week, but never the same lunch every day. Lunch alternates are obento too.';
+
 /** The settings, as Eva reads them: who eats what, and what to plan to. */
 function settingsWords(m: MealsState): string {
   const st = m.settings;
@@ -714,6 +718,7 @@ function settingsWords(m: MealsState): string {
     adults.length ? `People with targets: ${adults.map(capital).join(', ')}.` : 'Nobody has a target yet.',
     each.length ? `${each.map(capital).join(' and ')}: planned for each person separately (their own meal; who: [one person]).` : '',
     st.together.filter((sl) => sl !== 'snack').length ? `${st.together.filter((sl) => sl !== 'snack').map(capital).join(' and ')}: one meal together${st.dinnerJoin.length && st.together.includes('dinner') ? ` (dinner also for ${st.dinnerJoin.map(capital).join(' and ')}, one serving each)` : ''}; size each adult's share with "portions" (0.5, 0.75, 1, 1.25 or 1.5 servings) so their day fits their target.` : '',
+    LUNCH_RULE,
     'Snacks are not planned: leave the snack slot empty.',
     Object.keys(st.snack).length ? `Snack allowance set aside each day (plan the meals to the target minus this): ${Object.entries(st.snack).map(([w, k]) => `${capital(w)} ${k} kcal`).join(', ')}.` : '',
   ];
