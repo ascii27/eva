@@ -118,11 +118,14 @@ Authorization: Bearer <app's Eva key>
 
 ## Build tickets
 
-1. **cadence-fitness**: `seq` on `outbox_events`, `GET /api/eva/changes`, closed-by-default `EVA_APP_KEY`, remove the dev default. Later: remove the drain.
-2. **nihongo-practice**: `eva_events` for milestones, `GET /api/eva/changes`, `EVA_API_KEY`. Later: remove `hermes.ts`.
-3. **eva (this repo)**: `hermes/poller/` (the poller, its tests, the systemd unit) and `hermes/skills/eva-intake/`. Install on orbit-python.
-4. **trove**: find out about reachability, then `GET /api/eva/changes` and `EVA_API_KEY`.
-5. **hermes-jester**: decommission, after Michael's OK.
+The apps come first, then hermes (Michael, 2026-11-29).
+
+1. **ASC-74** (Cadence Fit): `seq` on `outbox_events`, `GET /api/eva/changes`, a closed-by-default `EVA_APP_KEY` with no dev default.
+2. **ASC-75** (Nihongo Practice): `eva_events` for milestones, `GET /api/eva/changes`, `EVA_API_KEY`.
+3. **ASC-76** (Trove): answer the reachability question, then `GET /api/eva/changes` and `EVA_API_KEY`.
+4. **ASC-77** (Eva, blocked by 74 and 75): `hermes/poller/` and `hermes/skills/eva-intake/`, installed on orbit-python and run alongside Jester. It starts by reading the old intake job and finding the bookmark writer.
+5. **ASC-78** (Cadence) and **ASC-79** (nihongo), both blocked by ASC-77: remove the Jester senders.
+6. **ASC-80** (Eva, blocked by ASC-77): retire Jester. Michael's OK is needed before the VM is deleted.
 
 ## Answers to the ticket's open questions
 
