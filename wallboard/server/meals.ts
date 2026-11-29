@@ -4,9 +4,10 @@
 // What lives here, and who changes it:
 //   - **library**: meals the family can drop into a day, each with its
 //     nutrition *per serving*. hermes adds them (from a photo of food, from
-//     ingredients and weights, or as part of a suggested week); the board can
-//     only star one as a *standard* (a standard breakfast) — no typing on the
-//     wall. A meal is archived, never deleted, so a past plan still names it.
+//     ingredients and weights, or as part of a suggested week), and the family
+//     can add or edit one on the board, typing a name and, if they know it, the
+//     nutrition. Left blank, the meal is *estimating* until hermes fills it in.
+//     A meal is archived, never deleted, so a past plan still names it.
 //   - **days**: the plan. Each day has slots (breakfast, lunch, dinner, snack),
 //     and each slot a short list of items: a library meal and who eats it, so
 //     Michael's work lunch and the girls' school lunch can differ. Everyone who
@@ -45,7 +46,9 @@ export interface Meal {
   /** Starred: shown first in the picker ("a standard breakfast"). */
   standard: boolean;
   /** Where it came from: Eva by hand, a food photo, or a suggested week. */
-  source: 'eva' | 'photo' | 'suggestion';
+  source: 'eva' | 'photo' | 'suggestion' | 'board';
+  /** Added on the board without nutrition: zeros until hermes estimates it. */
+  estimating: boolean;
   note: string | null;
   archived: boolean;
   createdAt: number;
@@ -231,7 +234,7 @@ function newMeal(id: string, input: MealInput, source: Meal['source'], at: numbe
   return {
     id, name: input.name, icon: input.icon ?? null, slot: input.slot ?? null, nutrition: input.nutrition,
     ingredients: input.ingredients ?? [], standard: input.standard ?? false, source, note: input.note ?? null,
-    archived: false, createdAt: at, updatedAt: at,
+    archived: false, estimating: false, createdAt: at, updatedAt: at,
   };
 }
 
@@ -275,7 +278,7 @@ export function upsertMeal(m: MealsState, id: string, input: MealInput, at: numb
   if (!old && Object.values(m.library).filter((x) => !x.archived).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
   const meal: Meal = old
     ? {
-      ...old, name: input.name, nutrition: input.nutrition, archived: false, updatedAt: at,
+      ...old, name: input.name, nutrition: input.nutrition, archived: false, estimating: false, updatedAt: at,
       ...(input.icon !== undefined ? { icon: input.icon } : {}),
       ...(input.slot !== undefined ? { slot: input.slot } : {}),
       ...(input.ingredients !== undefined ? { ingredients: input.ingredients } : {}),
@@ -285,6 +288,67 @@ export function upsertMeal(m: MealsState, id: string, input: MealInput, at: numb
     : newMeal(id, input, source, at);
   if (old && sameJson({ ...old, updatedAt: 0 }, { ...meal, updatedAt: 0 })) return null;
   return { ...m, library: { ...m.library, [id]: meal } };
+}
+
+export interface BoardMealInput {
+  name: string;
+  /** Null: the family left it for Eva to work out. */
+  nutrition: Nutrition | null;
+  slot: Slot | null;
+  ingredients: Ingredient[];
+  note: string | null;
+}
+
+/** A meal typed on the board. Nutrition is all four numbers or none (then Eva estimates it). */
+export function parseBoardMeal(body: unknown): BoardMealInput | string {
+  const b = body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object') return 'expected a JSON body';
+  const nutrition = b.nutrition == null ? null : parseNutrition(b.nutrition);
+  if (typeof nutrition === 'string') return nutrition;
+  const base = parseMeal({ ...b, nutrition: nutrition ?? { kcal: 0, protein: 0, fat: 0, carbs: 0 } });
+  if (typeof base === 'string') return base;
+  return { name: base.name, nutrition, slot: base.slot ?? null, ingredients: base.ingredients ?? [], note: base.note ?? null };
+}
+
+/** A new meal's id from its name: readable, and unique however many "Curry" there are. */
+export function boardMealId(name: string, suffix: string): string {
+  const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return `${slug || 'meal'}-${suffix}`.slice(0, 64);
+}
+
+/**
+ * The family adds a meal (no `id` yet) or edits one on the board. Without
+ * nutrition it is `estimating` until hermes fills it in with upsertMeal.
+ */
+export function boardMeal(m: MealsState, id: string, input: BoardMealInput, at: number): Result {
+  if (!ID.test(id)) return 'meal id must match ' + ID;
+  const old = m.library[id];
+  if (!old && Object.values(m.library).filter((x) => !x.archived).length >= MAX_LIBRARY) return `the library is full (${MAX_LIBRARY}); archive some first`;
+  const fields = {
+    name: input.name, slot: input.slot, ingredients: input.ingredients, note: input.note,
+    nutrition: input.nutrition ?? ZERO, estimating: input.nutrition === null,
+  };
+  const meal: Meal = old
+    ? { ...old, ...fields, archived: false, updatedAt: at }
+    : { ...newMeal(id, { name: input.name, nutrition: ZERO }, 'board', at), ...fields };
+  if (old && sameJson({ ...old, updatedAt: 0 }, { ...meal, updatedAt: 0 })) return null;
+  return { ...m, library: { ...m.library, [id]: meal } };
+}
+
+/** What the board sends hermes when a meal is added or edited without nutrition. */
+export function estimateMessage(meal: Meal): string {
+  const ing = meal.ingredients.length ? ` Ingredients for one serving: ${meal.ingredients.map((i) => `${i.name} ${i.grams} g`).join(', ')}.` : '';
+  return `From the kitchen board: the family added the meal "${meal.name}" (id ${meal.id}) to the meal planner without nutrition.${ing} `
+    + 'Use your eva-meals skill: estimate one serving (kcal, protein, fat, carbs in grams) as a normal home portion, '
+    + `and save it with \`meal ${meal.id}\`, keeping the name, slot and ingredients. Reply with one short line; nothing else is needed.`;
+}
+
+/** Undo of an archive. */
+export function restoreMeal(m: MealsState, id: string, at: number): Result {
+  const old = m.library[id];
+  if (!old) return 'no such meal';
+  if (!old.archived) return null;
+  return { ...m, library: { ...m.library, [id]: { ...old, archived: false, updatedAt: at } } };
 }
 
 /** Out of the picker; plans that name it still show it. */
@@ -604,7 +668,8 @@ export function reviveMeals(raw: unknown): MealsState {
     library[id] = {
       id, name: x.name, icon: typeof x.icon === 'string' ? x.icon : null, slot: isSlot(x.slot) ? x.slot : null,
       nutrition: x.nutrition, ingredients: Array.isArray(x.ingredients) ? x.ingredients : [], standard: x.standard === true,
-      source: x.source === 'photo' || x.source === 'suggestion' ? x.source : 'eva', note: typeof x.note === 'string' ? x.note : null,
+      source: x.source === 'photo' || x.source === 'suggestion' || x.source === 'board' ? x.source : 'eva', note: typeof x.note === 'string' ? x.note : null,
+      estimating: x.estimating === true,
       archived: x.archived === true, createdAt: Number(x.createdAt) || 0, updatedAt: Number(x.updatedAt) || 0,
     };
   }

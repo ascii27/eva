@@ -19,7 +19,7 @@ import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
 import { ChoreReactor, sendToHermes } from './react.ts';
 import {
-  approveSuggestion, archiveMeal, cancelRequest, copyWeek, dismissSuggestion, logActual, mealsView, parseActual, parseItems, parseMeal,
+  approveSuggestion, archiveMeal, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, restoreMeal, copyWeek, dismissSuggestion, logActual, mealsView, parseActual, parseItems, parseMeal,
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
   upsertMeal, weekPlan, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
@@ -122,6 +122,13 @@ const reactor = HERMES_API_URL && HERMES_API_KEY && process.env.CHORE_REACT !== 
 const hermesApi = HERMES_API_URL && HERMES_API_KEY
   ? { url: HERMES_API_URL, key: HERMES_API_KEY, model: process.env.HERMES_AGENT_MODEL?.trim() || 'hermes-agent' }
   : null;
+function askHermesToEstimate(id: string): void {
+  const meal = state.meals.library[id];
+  if (!hermesApi || !meal?.estimating) return;
+  sendToHermes(hermesApi, estimateMessage(meal), Date.now(), fetch, 'meals')
+    .then(() => console.log(`[meals] asked hermes to estimate ${id}`))
+    .catch((e) => console.error('[meals] asking hermes failed:', e instanceof Error ? e.message : e));
+}
 function askHermesForWeek(week: string): void {
   if (!hermesApi) return;
   const at = Date.now();
@@ -241,6 +248,19 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     }
     if (method === 'DELETE') { mealsResult(res, setTarget(m, p[1], null)); return true; }
   }
+  // The family types a new meal on the board. Without nutrition, Eva estimates it.
+  if (rest === '/library' && method === 'POST' && !eva) {
+    const input = parseBoardMeal(await body(req));
+    if (typeof input === 'string') { json(res, 400, { error: input }); return true; }
+    const id = boardMealId(input.name, randomBytes(3).toString('hex'));
+    mealsResult(res, boardMeal(m, id, input, at), { id });
+    askHermesToEstimate(id);
+    return true;
+  }
+  if ((p = rest.match(/^\/library\/([^/]+)\/restore$/)) && method === 'POST') {
+    mealsResult(res, restoreMeal(m, decodeURIComponent(p[1]), at));
+    return true;
+  }
   if ((p = rest.match(/^\/library\/([^/]+)$/))) {
     const id = decodeURIComponent(p[1]);
     if (method === 'PUT' && eva) {
@@ -250,12 +270,17 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
       return true;
     }
     if (method === 'PUT') {
-      const b = (await body(req)) as { standard?: unknown } | null;
-      if (typeof b?.standard !== 'boolean') { json(res, 400, { error: 'expected {"standard": true|false}' }); return true; }
-      mealsResult(res, setStandard(m, id, b.standard, at));
+      const b = (await body(req)) as { standard?: unknown; name?: unknown } | null;
+      // The star alone, or an edit from the board's form.
+      if (typeof b?.standard === 'boolean' && b.name === undefined) { mealsResult(res, setStandard(m, id, b.standard, at)); return true; }
+      if (!m.library[id]) { json(res, 404, { error: 'no such meal' }); return true; }
+      const input = parseBoardMeal(b);
+      if (typeof input === 'string') { json(res, 400, { error: input }); return true; }
+      mealsResult(res, boardMeal(m, id, input, at));
+      askHermesToEstimate(id);
       return true;
     }
-    if (method === 'DELETE' && eva) { mealsResult(res, archiveMeal(m, id, at)); return true; }
+    if (method === 'DELETE') { mealsResult(res, archiveMeal(m, id, at)); return true; }
   }
   if (rest === '/suggest' && method === 'POST' && !eva) {
     const b = (await body(req)) as { week?: unknown } | null;

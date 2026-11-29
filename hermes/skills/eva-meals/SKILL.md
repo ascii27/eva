@@ -8,8 +8,8 @@ description: Use for the family's weekly meal planner on the kitchen board — w
 The kitchen board (an Echo Show 15 on the wall) has a **meal planner**: a week
 grid (breakfast, lunch, dinner, snack), filled by touch from a **library** of
 meals. Anyone in the family (Michael, Nozomi, Mariko 11, Sarina 8) taps a cell,
-picks who's eating, and taps a meal. There is **no typing on the wall**, so
-everything that needs words or numbers comes through you:
+picks who's eating, and taps a meal. They can also type a new meal on the board,
+often without knowing its nutrition. The rest comes through you:
 
 - adding meals to the library (from a photo, a dish name, or ingredients and weights);
 - suggesting a whole week;
@@ -94,6 +94,16 @@ suggest meals for the week of …"* (or someone asks you directly).
 - Pick a sensible `slot` (where it's usually eaten). Don't set `standard`
   unless asked: the family stars standards on the board.
 - To remove one: `archive`. Plans that used it keep it.
+
+## Meals the family typed on the board
+
+A meal added on the board without numbers is `estimating` (0 kcal until you
+fill it in). The board wakes you with *"From the kitchen board: the family
+added the meal "…" (id …) to the meal planner without nutrition."* Estimate one
+serving as a normal home portion, using the ingredients and weights when given
+(`build` sums per-100 g values), and save it with `meal <id>`, keeping its name,
+slot and ingredients. That clears `estimating`. `read` lists any still waiting
+(`library` shows `"estimating": true`); fill those in whenever you see them.
 
 ## Logging a food photo (plan vs actual)
 

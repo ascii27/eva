@@ -79,7 +79,7 @@ Both are generated into `/etc/wallboard.env` on the first deploy:
 | Method | Path | Body | Effect |
 |---|---|---|---|
 | `GET` | `/api/eva/meals` | — | The planner (also `meals` in every state): `{library, days, targets, totals, actuals, suggestion, request, weeks, recent}`. `days` covers last, this and next week (Mon–Sun, Tokyo) as `{"YYYY-MM-DD": {breakfast\|lunch\|dinner\|snack: [{mealId, who: [...]}]}}`; `totals[day][who]` is `{planned, eaten}` nutrition; `targets[who]` carries its `grams`. |
-| `PUT` | `/api/eva/meals/library/<id>` | `{name, nutrition: {kcal, protein, fat, carbs}, slot?, icon?, ingredients?: [{name, grams}], standard?, note?}` | Add or edit a meal. Nutrition is **per serving**, macros in grams. |
+| `PUT` | `/api/eva/meals/library/<id>` | `{name, nutrition: {kcal, protein, fat, carbs}, slot?, icon?, ingredients?: [{name, grams}], standard?, note?}` | Add or edit a meal. Nutrition is **per serving**, macros in grams. Also how hermes fills in a meal the family typed without nutrition (`estimating: true`, `source: "board"`): it clears `estimating`. |
 | `DELETE` | `/api/eva/meals/library/<id>` | — | Archive it: out of the picker, past plans keep it. |
 | `PUT` | `/api/eva/meals/days/<day>/<slot>` | `{items: [{mealId, who}]}` | Set one slot (a set; `[]` empties it). Also the board's. |
 | `PUT` | `/api/eva/meals/targets/<who>` | `{kcal, protein, fat, carbs}` | A daily calorie goal and each macro as a whole **percent of calories**, summing to 100. `DELETE` clears. Also the board's. |
@@ -93,7 +93,7 @@ never told us" and the board shouldn't pretend it knows. A panel pushed as `[]`
 means "there is nothing". Only `DELETE` makes a panel absent again.
 
 Panels the board knows (shapes in `web/dummy.js`): `eva` (Eva's bubble, below),
-`weather`, `leave-by`, `pickup`, `countdowns`, `schedule`,
+`weather`, `leave-by`, `countdowns`, `schedule`,
 `tomorrow`, `memories`.
 
 `eva` is Eva's speech bubble: `{text, sub?, mood?: "happy" | "excited", at?}`
@@ -220,7 +220,10 @@ the weekend list to suggest one now and then.
   added event is a move. `400` with the reason for a bad day, `404` for an unknown event.
 - `GET /event-photos/<id>.jpg`: an event's photo (the panel's `image`).
 - Meals (ASC-69), touch only: `PUT /api/meals/days/<day>/<slot>` `{items}`, `PUT|DELETE /api/meals/targets/<who>`,
-  `PUT /api/meals/library/<id>` `{"standard": bool}` (the star; nothing else about a meal), `POST /api/meals/copy`
+  `POST /api/meals/library` `{name, slot?, nutrition?, ingredients?, note?}` (a meal typed on the board; returns its `id`.
+  No `nutrition` = `estimating: true` and the board asks hermes to fill it in), `PUT /api/meals/library/<id>` with the
+  same body (edit) or just `{"standard": bool}` (the star), `DELETE /api/meals/library/<id>` (archive) and
+  `POST /api/meals/library/<id>/restore` (its undo), `POST /api/meals/copy`
   `{from, to}` (Mondays; returns `previous` for Undo), `PUT /api/meals/weeks/<monday>` `{days}` (the Undo),
   `POST /api/meals/suggest` `{week}` / `DELETE` (ask Eva for a week, or never mind; a second ask inside 30 min
   stands), `POST /api/meals/suggestion/approve`, `DELETE /api/meals/suggestion`.

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  boardMeal, boardMealId, estimateMessage, parseBoardMeal, restoreMeal,
   approveSuggestion, archiveMeal, cancelRequest, copyWeek, eatenFor, emptyMeals, logActual, macroSplit, matchPlan, mealsView,
   mondayOf, parseActual, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
   reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
@@ -242,4 +243,33 @@ test('state: meals are stored, viewed, pruned and revived', () => {
   assert.deepEqual(back.meals, s.meals);
   assert.deepEqual(reviveState({ chores: [], panels: {} }, 'x').meals, emptyMeals()); // a file from before meals
   assert.deepEqual(reviveMeals({ days: { [MON]: { dinner: [{ mealId: 'ghost', who: ALL }] } } }).days, {});
+});
+
+test('the board adds a meal: typed name, nutrition all or nothing, blank means Eva estimates', () => {
+  assert.equal(boardMealId('Mama’s Curry!', 'a1b2c3'), 'mama-s-curry-a1b2c3');
+  assert.equal(boardMealId('お好み焼き', 'a1b2c3'), 'meal-a1b2c3');
+  assert.match(String(parseBoardMeal({ name: ' ' })), /name/);
+  assert.match(String(parseBoardMeal({ name: 'X', nutrition: { kcal: 300 } })), /protein/);
+  const blank = parseBoardMeal({ name: 'Okonomiyaki', slot: 'dinner', ingredients: [{ name: 'Cabbage', grams: 150 }, { name: 'Pork belly', grams: 60 }] });
+  assert.ok(typeof blank === 'object' && blank.nutrition === null);
+  let m = ok(boardMeal(lib(), 'okonomiyaki-1', blank as Exclude<typeof blank, string>, 5));
+  const added = m.library['okonomiyaki-1'];
+  assert.deepEqual([added.source, added.estimating, added.nutrition.kcal, added.slot], ['board', true, 0, 'dinner']);
+  assert.match(estimateMessage(added), /"Okonomiyaki" \(id okonomiyaki-1\).*Cabbage 150 g, Pork belly 60 g.*meal okonomiyaki-1/);
+  // hermes fills it in: no longer estimating, the board's fields kept
+  m = ok(upsertMeal(m, 'okonomiyaki-1', meal('Okonomiyaki', 620, 22, 30, 60), 9));
+  assert.deepEqual([m.library['okonomiyaki-1'].estimating, m.library['okonomiyaki-1'].ingredients.length], [false, 2]);
+  // an edit with the numbers typed in
+  const typed = parseBoardMeal({ name: 'Okonomiyaki (big)', nutrition: { kcal: 800, protein: 28, fat: 38, carbs: 80 } });
+  m = ok(boardMeal(m, 'okonomiyaki-1', typed as Exclude<typeof typed, string>, 10));
+  assert.deepEqual([m.library['okonomiyaki-1'].name, m.library['okonomiyaki-1'].estimating, m.library['okonomiyaki-1'].source], ['Okonomiyaki (big)', false, 'board']);
+  assert.equal(boardMeal(m, 'okonomiyaki-1', typed as Exclude<typeof typed, string>, 11), null);
+});
+
+test('archive from the board, and its undo', () => {
+  const m = ok(archiveMeal(lib(), 'salmon', 1));
+  const back = ok(restoreMeal(m, 'salmon', 2));
+  assert.equal(back.library.salmon.archived, false);
+  assert.equal(restoreMeal(back, 'salmon', 3), null);
+  assert.match(String(restoreMeal(back, 'ghost', 3)), /no such meal/);
 });

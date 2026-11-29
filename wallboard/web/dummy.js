@@ -37,7 +37,6 @@ export function dummy() {
 
     'leave-by': { label: 'Leave for school', who: ['mariko', 'sarina'], at: '7:55' },
 
-    pickup: { text: 'Swim · 16:30 · Nozomi' },
 
     countdowns: [
       { label: 'Grandma', headline: 'Grandma comes', days: 12, icon: 'gift', kind: 'visit' },

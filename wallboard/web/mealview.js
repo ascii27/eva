@@ -1,8 +1,10 @@
 // The meal planner sheet's markup (ASC-69): HTML strings only, no DOM, like
 // monthview.js. Styles: `.ml-*` in styles.css. Every control is a single tap
-// (data-action, handled in app.js): no typing, swiping or scrolling on the wall.
+// (data-action, handled in app.js), except the add/edit form's text fields,
+// the only typing on the wall: no swiping or scrolling.
 //
-// view: { tab: 'plan' | 'targets', week: monday, day, pick: null | { day, slot, who, page }, preview }
+// view: { tab: 'plan' | 'targets', week: monday, day, pick: null | { day, slot, who, page }, preview,
+//         detail: null | { id, day?, slot?, index? }, form: null | { id?, name, slot, kcal, protein, fat, carbs, ingredients, addTo? } }
 // mv:   server.meals (server/meals.ts mealsView)
 // busy: { copy, ask, approve } — a request in flight disables its button
 
@@ -10,7 +12,7 @@ import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
 import {
   SLOTS, SLOT_ICON, SLOT_LABEL, dayHead, dayShort, dayVerdict, eatenAsPlanned, kcal, macroSplit, mealMeta, mealOf,
-  panelPeople, pickerPage, shownDays, slotItems, targetGrams, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
+  panelPeople, pickerPage, shownDays, slotItems, targetGrams, todayRows, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
 } from './meals.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -23,6 +25,8 @@ const everyone = (who) => ORDER.every((p) => who.includes(p));
 
 /** The whole sheet body. */
 export function mealsSheet(v, mv, today, busy = {}) {
+  if (v.form) return formView(v, mv, busy);
+  if (v.detail) return detailView(v, mv);
   if (v.pick) return picker(v, mv);
   const tabs = [['plan', 'Plan'], ['targets', 'Targets']].map(([k, label]) =>
     `<button type="button" class="evd-day ${v.tab === k ? 'on' : ''}" data-action="ml-tab" data-tab="${k}">${label}</button>`).join('');
@@ -55,18 +59,21 @@ function planBody(v, mv, today, busy) {
 
 function cell(mv, days, day, slot, on, preview, past) {
   const items = slotItems(days, day, slot);
-  const chips = items.slice(0, 3).map((it) => {
+  const chips = items.slice(0, 3).map((it, i) => {
     const m = mealOf(mv, it.mealId);
     const ate = !preview && eatenAsPlanned(mv, day, slot, it.mealId);
     const who = everyone(it.who) ? '' : `<span class="ml-who">${it.who.map((w) => esc(person(w).ini)).join(' ')}</span>`;
-    return `<span class="ml-chip${ate ? ' ate' : ''}">${ate ? icon('check', 16, 3) : ''}<span class="ml-cn">${esc(m?.name ?? 'A meal')}</span>${who}</span>`;
+    // A meal opens its details (her week's too, read-only); the rest of the cell opens the picker.
+    const act = preview ? ` data-action="ml-meal" data-id="${esc(it.mealId)}"` : ` data-action="ml-meal" data-id="${esc(it.mealId)}" data-day="${day}" data-slot="${slot}" data-index="${i}"`;
+    return `<button type="button" class="ml-chip${ate ? ' ate' : ''}"${act}>${ate ? icon('check', 16, 3) : ''}<span class="ml-cn">${esc(m?.name ?? 'A meal')}</span>${who}</button>`;
   }).join('');
   const more = items.length > 3 ? `<span class="mc-more">+${items.length - 3} more</span>` : '';
   const cls = ['ml-cell', on ? 'on' : '', preview ? 'preview' : '', past ? 'past' : '', items.length ? '' : 'empty'].filter(Boolean).join(' ');
   const label = `${SLOT_LABEL[slot]}, ${dayShort(day)}: ${items.length ? items.map((it) => mealOf(mv, it.mealId)?.name ?? 'a meal').join(', ') : 'nothing yet'}`;
   // Previewing Eva's week is look-only: the cells don't open the picker.
   const act = preview ? '' : ` data-action="ml-pick" data-day="${day}" data-slot="${slot}"`;
-  return `<button type="button" class="${cls}"${act} aria-label="${esc(label)}">${chips}${more}${items.length || preview ? '' : `<span class="ml-plus">${icon('plus', 28, 2)}</span>`}</button>`;
+  const plus = preview ? '' : `<span class="ml-plus">${icon('plus', items.length ? 20 : 28, 2)}</span>`;
+  return `<div class="${cls}"${act} role="button" aria-label="${esc(label)}">${chips}${more}${plus}</div>`;
 }
 
 /** The row over the grid: Eva's suggestion, or the asking state, or the two shortcuts. */
@@ -133,24 +140,26 @@ function picker(v, mv) {
   const { day, slot, who } = v.pick;
   const items = slotItems(mv?.days, day, slot);
   const back = `<button type="button" class="pill-btn pill-neutral" data-action="ml-unpick">${icon('prev', 26, 2)}Week</button>`;
-  const head = `<div class="mc-head">${back}<h2 class="mc-title">${SLOT_LABEL[slot]}<span class="ml-range">${esc(dayShort(day))}</span></h2></div>`;
+  const head = `<div class="mc-head">${back}<h2 class="mc-title">${SLOT_LABEL[slot]}<span class="ml-range">${esc(dayShort(day))}</span></h2>
+    <button type="button" class="pill-btn ml-go ml-new" data-action="ml-new">${icon('plus', 26, 2.2)}New meal</button></div>`;
   const whoRow = `<div class="ml-whorow"><span class="eyebrow">Who’s eating</span>${ORDER.map((p) =>
     `<button type="button" class="ml-wb ${who.includes(p) ? 'on' : ''}" data-action="ml-who" data-who="${p}" aria-pressed="${who.includes(p)}">${avatar(p, 44, 16)}<span>${esc(person(p).name)}</span></button>`).join('')}</div>`;
   const current = items.length ? `<div class="ml-current"><span class="eyebrow">Planned</span>${items.map((it, i) => {
     const m = mealOf(mv, it.mealId);
-    return `<span class="ml-cur"><span class="ml-cn">${esc(m?.name ?? 'A meal')}</span>${everyone(it.who) ? '' : it.who.map((w) => avatar(w, 28, 11)).join('')}
+    return `<span class="ml-cur"><button type="button" class="ml-cn ml-link" data-action="ml-meal" data-id="${esc(it.mealId)}" data-day="${day}" data-slot="${slot}" data-index="${i}">${esc(m?.name ?? 'A meal')}</button>${everyone(it.who) ? '' : it.who.map((w) => avatar(w, 28, 11)).join('')}
       <button type="button" class="ml-x" data-action="ml-remove" data-index="${i}" aria-label="Take ${esc(m?.name ?? 'it')} off">${icon('close', 22, 2.4)}</button></span>`;
   }).join('')}</div>` : '';
   const pg = pickerPage(mv, slot, v.pick.page ?? 0);
   const tiles = pg.items.map((m) => `<div class="ml-tile${m.standard ? ' std' : ''}">
       <button type="button" class="ml-tb" data-action="ml-add" data-id="${esc(m.id)}"><span class="ml-tn">${esc(m.name)}</span><span class="ml-tm">${esc(mealMeta(m))}</span>${m.source === 'photo' ? `<span class="ml-src">${icon('photo', 18, 1.9)}From a photo</span>` : ''}</button>
-      <button type="button" class="ml-star ${m.standard ? 'on' : ''}" data-action="ml-star" data-id="${esc(m.id)}" aria-pressed="${m.standard}" aria-label="${m.standard ? 'Standard' : 'Make it a standard'}">${icon('star', 28, 2)}</button></div>`).join('');
-  const empty = pg.total ? '' : `<div class="ml-none"><span class="ml-eva">${icon('eva', 40, 1.9)}</span><span><b>No meals yet.</b> Send Eva a photo of a meal on Slack, or tell her a dish and its ingredients, and it lands here.</span></div>`;
+      <button type="button" class="ml-star ${m.standard ? 'on' : ''}" data-action="ml-star" data-id="${esc(m.id)}" aria-pressed="${m.standard}" aria-label="${m.standard ? 'Standard' : 'Make it a standard'}">${icon('star', 28, 2)}</button>
+      <button type="button" class="ml-info" data-action="ml-meal" data-id="${esc(m.id)}" aria-label="About ${esc(m.name)}">${icon('info', 26, 2)}</button></div>`).join('');
+  const empty = pg.total ? '' : `<div class="ml-none"><span class="ml-eva">${icon('eva', 40, 1.9)}</span><span><b>No meals yet.</b> Tap <b>New meal</b>, or send Eva a photo of a meal on Slack, and it lands here.</span></div>`;
   const foot = pg.pages > 1 ? `<div class="evb-foot"><button type="button" class="pill-btn pill-neutral" data-action="ml-page" data-dir="-1" ${pg.page === 0 ? 'disabled' : ''}>${icon('prev', 26, 2)}Back</button>
     <span class="evb-page">Page ${pg.page + 1} of ${pg.pages}</span>
     <button type="button" class="pill-btn pill-neutral" data-action="ml-page" data-dir="1" ${pg.page === pg.pages - 1 ? 'disabled' : ''}>More${icon('next', 26, 2)}</button></div>` : '';
   return `<div class="mc ml">${head}<div class="ml-pick">${whoRow}${current}
-    <span class="eyebrow ml-libh">Tap a meal to add it · ${icon('star', 18, 2)} keeps it at the top</span>
+    <span class="eyebrow ml-libh">Tap a meal to add it · ${icon('star', 18, 2)} keeps it at the top · ${icon('info', 18, 2)} details</span>
     <div class="ml-tiles">${tiles}</div>${empty}${foot}</div></div>`;
 }
 
@@ -176,4 +185,149 @@ function targetsBody(mv) {
       <button type="button" class="ml-x ml-tclear" data-action="ml-target-clear" data-who="${w}" aria-label="Clear ${esc(person(w).name)}’s target">${icon('close', 24, 2.4)}</button></div>`;
   }).join('');
   return `<div class="ml-targets">${rows}<p class="ml-tnote">Percent of calories. Protein and fat take from carbs; carbs take from fat, so it always adds up to 100. You can also ask Eva to set them.</p></div>`;
+}
+
+// ---- details --------------------------------------------------------------------
+
+const SOURCE = {
+  photo: ['photo', 'From a photo'], board: ['plus', 'Added on the board'],
+  suggestion: ['eva', 'From Eva’s suggested week'], eva: ['eva', 'Added by Eva'],
+};
+
+/** One meal: what it is, what's in it, and what you can do with it from here. */
+function detailView(v, mv) {
+  const d = v.detail;
+  const m = mealOf(mv, d.id);
+  const backTo = v.pick ? SLOT_LABEL[v.pick.slot] : 'Week';
+  const back = `<button type="button" class="pill-btn pill-neutral" data-action="ml-unmeal">${icon('prev', 26, 2)}${esc(backTo)}</button>`;
+  if (!m) return `<div class="mc ml"><div class="mc-head">${back}</div><div class="ev-empty">This meal has gone from the list.</div></div>`;
+  const inLib = mv?.library?.some((x) => x.id === m.id && !x.archived);
+  const star = inLib ? `<button type="button" class="round-btn ml-star big ${m.standard ? 'on' : ''}" data-action="ml-star" data-id="${esc(m.id)}" aria-pressed="${m.standard}" aria-label="${m.standard ? 'Standard' : 'Make it a standard'}">${icon('star', 34, 2)}</button>` : '';
+  const head = `<div class="mc-head">${back}<h2 class="mc-title ml-dtitle">${esc(m.name)}</h2>${star}</div>`;
+
+  const n = m.nutrition;
+  const split = macroSplit(n);
+  const nutrition = m.estimating
+    ? `<div class="ml-est"><span class="ml-eva">${icon('eva', 32, 1.9)}</span>Eva is working out the nutrition. It shows here in a few minutes.</div>`
+    : `<div class="ml-dk"><span class="n">${kcal(n.kcal)}</span><span class="u">kcal per serving</span></div>
+      <div class="ml-dmacs">${['protein', 'fat', 'carbs'].map((k) => `<div class="ml-dmac${k === 'protein' ? ' p' : ''}">
+        <span class="k">${k}</span><span class="g">${fmtG(n[k])} g</span>
+        <span class="ml-track"><span class="ml-fill ${k === 'protein' ? 'good' : ''}" style="width:${split ? split[k] : 0}%"></span></span>
+        <span class="pc">${split ? `${split[k]}% of calories` : '–'}</span></div>`).join('')}</div>`;
+  const ings = m.ingredients?.length ? `<div class="ml-ings"><span class="eyebrow">Ingredients · one serving</span>${m.ingredients.map((g) =>
+    `<div class="ml-ing"><span>${esc(g.name)}</span><span class="muted">${fmtG(g.grams)} g</span></div>`).join('')}</div>` : '';
+  const [srcIcon, srcText] = SOURCE[m.source] ?? SOURCE.eva;
+  const facts = `<div class="ml-facts"><span>${icon(srcIcon, 22, 1.9)}${esc(srcText)}</span>${m.slot ? `<span>${icon(SLOT_ICON[m.slot], 22, 1.9)}Usually ${esc(SLOT_LABEL[m.slot].toLowerCase())}</span>` : ''}${m.note ? `<span class="ml-note">${esc(m.note)}</span>` : ''}</div>`;
+
+  // Where it was opened from decides the main action.
+  let context = '';
+  if (d.day && d.slot && d.index != null) {
+    const it = slotItems(mv?.days, d.day, d.slot)[d.index];
+    const ate = eatenAsPlanned(mv, d.day, d.slot, m.id);
+    context = `<span class="eyebrow">Planned</span><span class="ml-ctx">${esc(SLOT_LABEL[d.slot])} · ${esc(dayShort(d.day))}</span>
+      ${it ? `<span class="ml-ctxwho">${it.who.map((w) => avatar(w, 40, 15)).join('')}</span>` : ''}
+      ${ate ? `<span class="ml-eaten">${icon('check', 18, 3)}Eaten as planned</span>` : ''}
+      <div class="ml-dact"><button type="button" class="pill-btn pill-neutral" data-action="ml-swap">${icon('swap', 26, 2)}Swap</button>
+      <button type="button" class="pill-btn pill-neutral" data-action="ml-unplan">${icon('close', 24, 2.4)}Take it off</button></div>`;
+  } else if (v.pick && inLib) {
+    context = `<span class="eyebrow">Add to</span><span class="ml-ctx">${esc(SLOT_LABEL[v.pick.slot])} · ${esc(dayShort(v.pick.day))}</span>
+      <span class="ml-ctxwho">${v.pick.who.map((w) => avatar(w, 40, 15)).join('')}</span>
+      <div class="ml-dact"><button type="button" class="pill-btn ml-go" data-action="ml-add" data-id="${esc(m.id)}">${icon('plus', 26, 2.2)}Add it</button></div>`;
+  }
+  const manage = inLib ? `<div class="ml-dact ml-manage"><button type="button" class="pill-btn pill-neutral" data-action="ml-edit" data-id="${esc(m.id)}">${icon('pen', 24, 2)}Edit</button>
+    <button type="button" class="pill-btn pill-neutral" data-action="ml-archive" data-id="${esc(m.id)}">Remove from list</button></div>` : '';
+  return `<div class="mc ml">${head}<div class="mc-body ml-detail"><div class="ml-dmain">${nutrition}${ings}${facts}</div>
+    <div class="mc-side ml-dside">${context}${manage}</div></div></div>`;
+}
+
+const fmtG = (g) => (Math.round(g * 10) / 10).toLocaleString('en-US');
+
+// ---- add / edit ---------------------------------------------------------------------
+
+/** Most ingredient rows the form offers (one serving). */
+export const MAX_FORM_INGREDIENTS = 8;
+
+/**
+ * Typing on the wall: Silk's on-screen keyboard. The fields carry data-f so
+ * app.js copies each keystroke into the form state, and the sheet isn't redrawn
+ * under a field being typed in.
+ */
+function formView(v, mv, busy) {
+  const f = v.form;
+  const field = (k, label, unit) => `<label class="ml-nf"><span class="k">${label}</span><span class="ml-nin">
+    <input class="ml-in num" data-f="${k}" inputmode="decimal" autocomplete="off" value="${esc(f[k])}" aria-label="${label}"><span class="u">${unit}</span></span></label>`;
+  const slots = SLOTS.map((sl) => `<button type="button" class="evd-day ${f.slot === sl ? 'on' : ''}" data-action="ml-f-slot" data-slot="${sl}">${SLOT_LABEL[sl]}</button>`).join('');
+  const ings = f.ingredients.map((g, i) => `<div class="ml-irow">
+    <input class="ml-in" data-f="ing-name" data-i="${i}" autocomplete="off" maxlength="80" value="${esc(g.name)}" placeholder="Ingredient" aria-label="Ingredient ${i + 1}">
+    <span class="ml-nin"><input class="ml-in num" data-f="ing-grams" data-i="${i}" inputmode="decimal" autocomplete="off" value="${esc(g.grams)}" aria-label="Grams"><span class="u">g</span></span>
+    <button type="button" class="ml-x" data-action="ml-f-uning" data-i="${i}" aria-label="Remove ingredient">${icon('close', 22, 2.4)}</button></div>`).join('');
+  const addTo = f.addTo ? ` and add to ${SLOT_LABEL[f.addTo.slot].toLowerCase()}` : '';
+  const head = `<div class="mc-head"><button type="button" class="pill-btn pill-neutral" data-action="ml-f-cancel">${icon('prev', 26, 2)}Cancel</button>
+    <h2 class="mc-title">${f.id ? 'Edit meal' : 'New meal'}</h2>
+    <button type="button" class="pill-btn ml-go ml-save" data-action="ml-f-save" ${busy.save ? 'disabled' : ''}>${icon('check', 26, 2.6)}Save${esc(addTo)}</button></div>`;
+  return `<div class="mc ml">${head}<div class="mc-body ml-form">
+    <div class="ml-fcol">
+      <label class="ml-fl"><span class="eyebrow">Name</span><input class="ml-in name" data-f="name" autocomplete="off" maxlength="80" value="${esc(f.name)}" placeholder="e.g. Okonomiyaki"></label>
+      <div class="ml-fl"><span class="eyebrow">Usually eaten at</span><div class="evd-days">${slots}</div></div>
+      <div class="ml-fl"><span class="eyebrow">Nutrition · one serving</span>
+        <div class="ml-nfs">${field('kcal', 'Calories', 'kcal')}${field('protein', 'Protein', 'g')}${field('fat', 'Fat', 'g')}${field('carbs', 'Carbs', 'g')}</div>
+        <span class="ml-hint">${icon('eva', 22, 1.9)}Don’t know? Leave all four empty and Eva works them out${f.ingredients.length ? ' from the ingredients' : ''}.</span></div>
+    </div>
+    <div class="mc-side ml-fside"><span class="eyebrow">Ingredients · optional</span>${ings}
+      ${f.ingredients.length < MAX_FORM_INGREDIENTS ? `<button type="button" class="pill-btn pill-neutral ml-addi" data-action="ml-f-ing">${icon('plus', 24, 2.2)}Add ingredient</button>` : ''}
+      <span class="ml-hint">Weights for one serving help Eva get the numbers right.</span></div>
+  </div></div>`;
+}
+
+/** The form's starting state: blank for a new meal (in this slot), or the meal's own values. */
+export function formFor(meal, slot, addTo = null) {
+  if (!meal) return { name: '', slot: slot ?? null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [], addTo };
+  const n = meal.estimating ? null : meal.nutrition;
+  return {
+    id: meal.id, name: meal.name, slot: meal.slot ?? null,
+    kcal: n ? String(n.kcal) : '', protein: n ? String(n.protein) : '', fat: n ? String(n.fat) : '', carbs: n ? String(n.carbs) : '',
+    ingredients: (meal.ingredients ?? []).map((g) => ({ name: g.name, grams: String(g.grams) })), addTo: null,
+  };
+}
+
+/**
+ * The form as a request body, or an error to show. Nutrition is all four or
+ * none; ingredient rows with no name are dropped.
+ */
+export function formBody(f) {
+  const name = String(f.name ?? '').trim();
+  if (!name) return 'Give the meal a name';
+  if (name.length > 80) return 'That name is too long';
+  const raw = ['kcal', 'protein', 'fat', 'carbs'].map((k) => String(f[k] ?? '').trim().replace(',', '.'));
+  const filled = raw.filter(Boolean).length;
+  if (filled && filled < 4) return 'Fill in all four numbers, or leave them all for Eva';
+  let nutrition = null;
+  if (filled) {
+    const [kc, p, fa, c] = raw.map(Number);
+    if ([kc, p, fa, c].some((x) => !Number.isFinite(x) || x < 0)) return 'Numbers only, please';
+    if (kc > 5000 || p > 500 || fa > 500 || c > 500) return 'One of those numbers is too big for a serving';
+    nutrition = { kcal: kc, protein: p, fat: fa, carbs: c };
+  }
+  const ingredients = [];
+  for (const g of f.ingredients ?? []) {
+    const iname = String(g.name ?? '').trim();
+    if (!iname) continue;
+    const grams = Number(String(g.grams ?? '').trim().replace(',', '.'));
+    if (!Number.isFinite(grams) || grams <= 0 || grams > 5000) return `How many grams of ${iname}?`;
+    ingredients.push({ name: iname.slice(0, 80), grams });
+  }
+  return { name, slot: f.slot ?? null, nutrition, ingredients };
+}
+
+// ---- the active view's card ----------------------------------------------------
+
+/** "Meals today": one column per slot, under the chores. */
+export function todayCard(mv, today) {
+  const rows = todayRows(mv, today);
+  const cols = rows.length ? `<div class="ml-tcols">${SLOTS.map((slot) => {
+    const r = rows.find((x) => x.slot === slot);
+    return `<div class="ml-tcol${r ? '' : ' empty'}"><span class="ml-tk">${icon(SLOT_ICON[slot], 24, 1.9)}${SLOT_LABEL[slot]}</span>
+      ${r ? r.items.map((it) => `<span class="ml-tv">${esc(it.name)}${everyone(it.who) ? '' : `<span class="ml-who">${it.who.map((w) => esc(person(w).ini)).join(' ')}</span>`}</span>`).join('') : '<span class="ml-tv muted">–</span>'}</div>`;
+  }).join('')}</div>` : '<div class="ml-tempty">Nothing planned today · tap to plan the week</div>';
+  return `<div class="card-head"><span class="ico-muted">${icon('dinner', 32)}</span><span class="card-title">Meals today</span><span class="wk-all">Plan${icon('next', 22, 2)}</span></div>${cols}`;
 }

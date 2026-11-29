@@ -26,7 +26,7 @@ import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holi
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
-import { mealsSheet } from './mealview.js';
+import { formBody, formFor, mealsSheet, todayCard } from './mealview.js';
 import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, mondayOf, removeItem, slotItems, stepTarget, toggleWho, todayRows, weekDays, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
@@ -987,21 +987,21 @@ function renderActive() {
   renderChores();
 
 
-  // Right column: leave/pickup, countdowns. Eva's bubble sits above
+  // Meals today sits under the chores, where the middle column has room.
+  $('act-meals').innerHTML = todayCard(server?.meals, todayKey());
+
+  // Right column: leave-by, countdowns. Eva's bubble sits above
   // these in its own mount (#act-bubble), so a re-render never restarts her.
+  // (The old "Pickup" card was dummy content only; dropped in ASC-69.)
   const side = [];
   const wkReview = weekCard('card side-week');
   if (wkReview) side.push(wkReview);
-  const pickup = content('pickup');
   const due = countdown();
-  if (due || pickup) {
-    side.push(`<div class="card side-go ${due ? 'glow' : ''}">${due ? `
+  if (due) {
+    side.push(`<div class="card side-go glow">
       <span class="eyebrow" style="color:var(--accent)">${esc(due.item.label)}</span>
-      <div class="mins"><span class="big">${due.mins}</span><span class="unit">min</span><span class="by">by ${esc(due.item.at)}</span></div>
-      ${pickup ? '<div class="rule"></div>' : ''}` : ''}
-      ${pickup ? `<span class="eyebrow">Pickup</span><span class="v">${esc(pickup.text)}</span>` : ''}</div>`);
+      <div class="mins"><span class="big">${due.mins}</span><span class="unit">min</span><span class="by">by ${esc(due.item.at)}</span></div></div>`);
   }
-  side.push(mealsCard());
   const cds = countdowns();
   if (cds.length) {
     side.push(`<div class="card side-count" id="act-count"><span class="eyebrow">Countdowns</span>${cds.map((c) =>
@@ -1092,9 +1092,11 @@ function openEvent(id, from = sheet?.kind === 'browse' ? sheet : null) {
   renderSheet();
 }
 
-function renderSheet() {
+function renderSheet(force = false) {
   const el = $('sheet');
   if (!sheet || view !== 'active') { el.hidden = true; el.innerHTML = ''; return; }
+  // Someone is typing a meal: a broadcast must not redraw the fields under them.
+  if (!force && sheet.kind === 'meals' && sheet.form && el.querySelector('.ml-form')) return;
   const close = `<button type="button" class="round-btn sheet-x" data-action="sheet-close" aria-label="Close">${icon('close', 32, 2)}</button>`;
   const body = sheet.kind === 'month' ? monthSheet(sheet, monthEntries(), todayKey())
     : sheet.kind === 'meals' ? mealsSheet(sheet, server?.meals, todayKey(), mealBusy)
@@ -1117,21 +1119,10 @@ function renderSheet() {
 
 const mealBusy = {};   // { copy, ask, approve }: a request in flight
 
-function mealsCard() {
-  const mv = server?.meals;
-  const rows = mv ? todayRows(mv, todayKey()) : [];
-  const body = rows.length
-    ? rows.map((r) => `<div class="ml-today"><span class="ico">${icon(SLOT_ICON[r.slot], 26, 1.9)}</span><span class="k">${SLOT_LABEL[r.slot]}</span>
-        <span class="v">${esc(r.items.map((it) => it.name).join(' · '))}</span></div>`).join('')
-    : '<div class="ml-today empty">Nothing planned today · tap to plan the week</div>';
-  return `<div class="card side-meals" id="act-meals" data-action="meals" role="button" aria-label="Meals today. Tap for the week's plan.">
-    <div class="wk-head"><span class="eyebrow">Meals today</span><span class="wk-all">Plan${icon('next', 22, 2.2)}</span></div>${body}</div>`;
-}
-
 function openMeals() {
   if (view !== 'active') show('active');
   const today = todayKey();
-  sheet = { kind: 'meals', tab: 'plan', week: mondayOf(today), day: today, pick: null, preview: false };
+  sheet = { kind: 'meals', tab: 'plan', week: mondayOf(today), day: today, pick: null, preview: false, detail: null, form: null };
   renderSheet();
 }
 
@@ -1161,7 +1152,7 @@ async function mealAction(action, el) {
   const mv = server?.meals;
   const pick = sheet.pick;
   switch (action) {
-    case 'ml-tab': sheet.tab = el.dataset.tab; sheet.pick = null; break;
+    case 'ml-tab': sheet.tab = el.dataset.tab; sheet.pick = null; sheet.detail = null; break;
     case 'ml-week': {
       const weeks = mv?.weeks ?? [];
       const i = weeks.indexOf(sheet.week) + Number(el.dataset.dir);
@@ -1179,13 +1170,52 @@ async function mealAction(action, el) {
       break;
     }
     case 'ml-unpick': sheet.pick = null; break;
+    case 'ml-meal': {
+      const { id, day, slot, index } = el.dataset;
+      sheet.detail = day ? { id, day, slot, index: Number(index) } : { id };
+      break;
+    }
+    case 'ml-unmeal': sheet.detail = null; break;
+    case 'ml-swap': {
+      const { day, slot } = sheet.detail;
+      sheet.detail = null;
+      sheet.day = day;
+      sheet.pick = { day, slot, who: defaultWho(slotItems(mv?.days, day, slot)), page: 0 };
+      break;
+    }
+    case 'ml-unplan': {
+      const { day, slot, index } = sheet.detail;
+      const before = slotItems(mv?.days, day, slot);
+      const gone = mealOf(mv, before[index]?.mealId)?.name ?? 'It';
+      sheet.detail = null;
+      renderSheet(true);
+      return setMealSlot(day, slot, removeItem(before, index), { title: `${gone} taken off`, sub: `${SLOT_LABEL[slot]} · ${dayShort(day)}` });
+    }
+    case 'ml-archive': {
+      const m = mealOf(mv, el.dataset.id);
+      if (!m) return;
+      try {
+        await mealsCall('DELETE', `/library/${encodeURIComponent(m.id)}`);
+        sheet.detail = null;
+        showToast({ ok: true, title: `${m.name} removed from the list`, sub: 'Plans that have it keep it', undo: () => mealsCall('POST', `/library/${encodeURIComponent(m.id)}/restore`).catch(() => mealsFailed('Couldn’t undo that')) });
+      } catch { mealsFailed(); }
+      break;
+    }
+    case 'ml-new': sheet.form = formFor(null, pick?.slot, pick ? { day: pick.day, slot: pick.slot, who: [...pick.who] } : null); break;
+    case 'ml-edit': sheet.form = formFor(mealOf(mv, el.dataset.id)); break;
+    case 'ml-f-slot': sheet.form.slot = sheet.form.slot === el.dataset.slot ? null : el.dataset.slot; break;
+    case 'ml-f-ing': sheet.form.ingredients.push({ name: '', grams: '' }); break;
+    case 'ml-f-uning': sheet.form.ingredients.splice(Number(el.dataset.i), 1); break;
+    case 'ml-f-cancel': sheet.form = null; break;
+    case 'ml-f-save': return saveMealForm();
     case 'ml-who': pick.who = toggleWho(pick.who, el.dataset.who); break;
     case 'ml-page': pick.page = (pick.page ?? 0) + Number(el.dataset.dir); break;
     case 'ml-add': {
       const items = addItem(slotItems(mv?.days, pick.day, pick.slot), el.dataset.id, pick.who);
       const { day, slot } = pick;
       sheet.pick = null;
-      renderSheet();
+      sheet.detail = null;
+      renderSheet(true);
       if (!items) return showToast({ ok: false, title: 'Already planned', sub: 'Pick someone else, or take one off first', undo: null });
       const name = mealOf(mv, el.dataset.id)?.name ?? 'It';
       return setMealSlot(day, slot, items, { title: `${name} · ${SLOT_LABEL[slot].toLowerCase()}`, sub: dayShort(day) });
@@ -1266,8 +1296,54 @@ async function mealAction(action, el) {
     }
     default: return;
   }
-  renderSheet();
+  renderSheet(true);
 }
+
+/** Save the add/edit form; a new meal opened from a slot also goes into that slot. */
+async function saveMealForm() {
+  const f = sheet?.form;
+  if (!f || mealBusy.save) return;
+  const b = formBody(f);
+  if (typeof b === 'string') return showToast({ ok: false, title: b, sub: '', undo: null });
+  mealBusy.save = true;
+  renderSheet(true);
+  try {
+    const r = f.id ? await mealsCall('PUT', `/library/${encodeURIComponent(f.id)}`, b) : await mealsCall('POST', '/library', b);
+    const id = f.id ?? r.id;
+    const est = b.nutrition ? '' : ' · Eva works out the nutrition';
+    if (f.addTo) {
+      // The new meal isn't in server.meals until the broadcast lands, so build the slot list by hand.
+      const items = addItem(slotItems(server?.meals?.days, f.addTo.day, f.addTo.slot), id, f.addTo.who) ?? null;
+      if (items) await mealsCall('PUT', `/days/${f.addTo.day}/${f.addTo.slot}`, { items });
+      showToast({ ok: true, title: `${b.name} · ${SLOT_LABEL[f.addTo.slot].toLowerCase()}`, sub: `${dayShort(f.addTo.day)}${est}`, undo: null });
+      sheet.pick = null;
+      sheet.detail = null;
+    } else {
+      showToast({ ok: true, title: f.id ? `${b.name} saved` : `${b.name} added`, sub: est.replace(' · ', ''), undo: null });
+      if (f.id) sheet.detail = { ...(sheet.detail ?? {}), id };
+    }
+    sheet.form = null;
+  } catch (e) {
+    showToast({ ok: false, title: 'Couldn’t save the meal', sub: e.message && e.message.length < 60 ? e.message : 'Check the connection and tap Save again', undo: null });
+  } finally {
+    mealBusy.save = false;
+    renderSheet(true);
+  }
+}
+
+// The form's fields write straight into its state, so a redraw (adding an
+// ingredient row) keeps what was typed. Typing counts as using the board.
+$('sheet').addEventListener('input', (e) => {
+  const f = sheet?.form;
+  const k = e.target?.dataset?.f;
+  if (!f || !k) return;
+  if (k === 'ing-name' || k === 'ing-grams') {
+    const row = f.ingredients[Number(e.target.dataset.i)];
+    if (row) row[k === 'ing-name' ? 'name' : 'grams'] = e.target.value;
+  } else f[k] = e.target.value;
+  armIdle();
+});
+$('sheet').addEventListener('focusin', () => armIdle());
 
 // ---- month calendar (ASC-41) ----------------------------------------------------
 

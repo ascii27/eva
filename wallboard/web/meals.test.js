@@ -113,3 +113,40 @@ test('the sheet renders every view without throwing, and escapes names', () => {
   assert.match(mealsSheet(base, { ...mv, suggestion: null }, '2026-11-30'), /Copy last week/);
   assert.match(mealsSheet(base, null, '2026-11-30'), /Ask Eva/); // before the first state arrives
 });
+
+test('the add form: name required, nutrition all four or none, blank ingredient rows dropped', async () => {
+  const { formBody, formFor } = await import('./mealview.js');
+  const f = formFor(null, 'dinner', { day: '2026-11-30', slot: 'dinner', who: ['michael'] });
+  assert.deepEqual([f.slot, f.addTo.slot, f.name], ['dinner', 'dinner', '']);
+  assert.equal(formBody(f), 'Give the meal a name');
+  assert.equal(formBody({ ...f, name: 'Okonomiyaki', kcal: '600' }), 'Fill in all four numbers, or leave them all for Eva');
+  assert.equal(formBody({ ...f, name: 'X', kcal: 'lots', protein: '1', fat: '1', carbs: '1' }), 'Numbers only, please');
+  assert.deepEqual(formBody({ ...f, name: ' Okonomiyaki ', ingredients: [{ name: 'Cabbage', grams: '150' }, { name: '', grams: '' }] }),
+    { name: 'Okonomiyaki', slot: 'dinner', nutrition: null, ingredients: [{ name: 'Cabbage', grams: 150 }] });
+  assert.equal(formBody({ ...f, name: 'X', ingredients: [{ name: 'Pork', grams: '' }] }), 'How many grams of Pork?');
+  assert.deepEqual(formBody({ ...f, name: 'X', kcal: '620', protein: '38,5', fat: '22', carbs: '60' }).nutrition, { kcal: 620, protein: 38.5, fat: 22, carbs: 60 });
+  const edit = formFor(meal('x', 'Saba', { estimating: false, ingredients: [{ name: 'Saba', grams: 120 }] }));
+  assert.deepEqual([edit.id, edit.kcal, edit.ingredients[0].grams], ['x', '500', '120']);
+  assert.equal(formFor(meal('y', 'New', { estimating: true })).kcal, '');
+});
+
+test('details, form and today card render; grid meals open details', async () => {
+  const { todayCard } = await import('./mealview.js');
+  const mv = {
+    library: [meal('salmon', 'Grilled salmon', { ingredients: [{ name: 'Salmon', grams: 100 }], source: 'photo' }), meal('est', 'Mystery', { estimating: true })],
+    days: { '2026-11-30': { dinner: [{ mealId: 'salmon', who: ['michael'] }] } }, recent: [], targets: {}, totals: {}, actuals: [],
+    suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+  };
+  const base = { tab: 'plan', week: '2026-11-30', day: '2026-11-30', pick: null, preview: false, detail: null, form: null };
+  assert.match(mealsSheet(base, mv, '2026-11-30'), /data-action="ml-meal" data-id="salmon" data-day="2026-11-30" data-slot="dinner" data-index="0"/);
+  const d = mealsSheet({ ...base, detail: { id: 'salmon', day: '2026-11-30', slot: 'dinner', index: 0 } }, mv, '2026-11-30');
+  assert.match(d, /From a photo/);
+  assert.match(d, /Take it off/);
+  assert.match(d, /Salmon<\/span><span class="muted">100 g/);
+  assert.match(mealsSheet({ ...base, detail: { id: 'est' } }, mv, '2026-11-30'), /Eva is working out the nutrition/);
+  const pickDetail = mealsSheet({ ...base, pick: { day: '2026-11-30', slot: 'lunch', who: ['michael'], page: 0 }, detail: { id: 'salmon' } }, mv, '2026-11-30');
+  assert.match(pickDetail, /Add it/);
+  assert.match(mealsSheet({ ...base, form: { name: '<x>', slot: null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [{ name: 'a', grams: '1' }] } }, mv, '2026-11-30'), /value="&lt;x&gt;"/);
+  assert.match(todayCard(mv, '2026-11-30'), /Grilled salmon<span class="ml-who">Mi/);
+  assert.match(todayCard(mv, '2026-12-01'), /Nothing planned today/);
+});
