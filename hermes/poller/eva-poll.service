@@ -1,0 +1,9 @@
+[Unit]
+Description=Eva poller: fetch app changes, wake hermes only when something is new (ASC-77)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.hermes/eva-poll/eva_poll.py
+# A tick that wakes hermes is a full agent run; the script's own timeout is 15 min.
+TimeoutStartSec=20min

@@ -1,0 +1,387 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+import urllib.parse
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import eva_poll as ep
+
+T0 = datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc)
+
+
+def item(seq, kind="workout_logged", occurred_at="2026-11-28T07:00:00Z", **data):
+    return {"seq": seq, "kind": kind, "occurred_at": occurred_at, "data": data}
+
+
+class FakeApps:
+    """The feeds and hermes, in memory. `feeds[app]` is that app's full log;
+    `hermes_status` is what the API server answers."""
+
+    def __init__(self, feeds, hermes_status=200):
+        self.feeds = feeds
+        self.hermes_status = hermes_status
+        self.gets = []
+        self.posts = []
+        self.down = set()
+
+    def __call__(self, method, url, headers, body, timeout):
+        if method == "POST":
+            self.posts.append({"url": url, "headers": headers, "body": json.loads(body)})
+            reply = {"choices": [{"message": {"content": "noted"}}]}
+            return self.hermes_status, json.dumps(reply).encode()
+        parsed = urllib.parse.urlparse(url)
+        app = parsed.hostname.split(".")[0]
+        if app in self.down:
+            raise ep.PollError("unreachable: connection refused")
+        q = urllib.parse.parse_qs(parsed.query)
+        after, limit = int(q["after"][0]), int(q["limit"][0])
+        assert limit <= ep.PAGE_LIMIT
+        self.gets.append((app, after, limit))
+        rows = [i for i in self.feeds.get(app, []) if i["seq"] > after]
+        page = rows[:limit]
+        return 200, json.dumps({
+            "items": page,
+            "next": page[-1]["seq"] if page else after,
+            "more": len(rows) > limit,
+        }).encode()
+
+
+class Slack:
+    def __init__(self, works=True):
+        self.posted = []
+        self.works = works
+
+    def __call__(self, text):
+        self.posted.append(text)
+        return self.works
+
+
+def config(state_dir, apps=("cadence", "nihongo")):
+    return ep.Config(
+        apps=[ep.App(a, f"https://{a}.test", f"key-{a}") for a in apps],
+        hermes_url="http://127.0.0.1:8642/v1/chat/completions",
+        hermes_key="hk",
+        hermes_model="hermes-agent",
+        state_dir=Path(state_dir),
+        slack_script=Path("/nonexistent"),
+        tz="Asia/Tokyo",
+    )
+
+
+def cursors(state_dir):
+    return ep.read_json(Path(state_dir) / "cursors.json", {})
+
+
+def status(state_dir):
+    return ep.read_json(Path(state_dir) / "status.json", {})
+
+
+def quiet(*_):
+    pass
+
+
+class Paging(unittest.TestCase):
+    def test_pages_until_more_is_false(self):
+        feed = [item(s) for s in range(1, 451)]
+        http = FakeApps({"cadence": feed})
+        items, cursor = ep.fetch_app(http, ep.App("cadence", "https://cadence.test", "k"), 0)
+        self.assertEqual([i["seq"] for i in items], list(range(1, 451)))
+        self.assertEqual(cursor, 450)
+        self.assertEqual(http.gets, [("cadence", 0, 200), ("cadence", 200, 200), ("cadence", 400, 100)])
+
+    def test_caps_at_500_and_leaves_the_rest_for_next_tick(self):
+        feed = [item(s) for s in range(1, 701)]
+        http = FakeApps({"cadence": feed})
+        items, cursor = ep.fetch_app(http, ep.App("cadence", "https://cadence.test", "k"), 0)
+        self.assertEqual(len(items), 500)
+        self.assertEqual(cursor, 500)
+        self.assertEqual(http.gets[-1], ("cadence", 400, 100))
+
+    def test_starts_from_the_saved_cursor(self):
+        with tempfile.TemporaryDirectory() as d:
+            ep.write_json(Path(d) / "cursors.json", {"cadence": 3})
+            http = FakeApps({"cadence": [item(s) for s in range(1, 6)]})
+            self.assertTrue(ep.tick(config(d, ["cadence"]), http, Slack(), T0, log=quiet))
+            self.assertEqual(http.gets[0], ("cadence", 3, 200))
+            raw = [json.loads(l)["seq"] for l in http.posts[0]["body"]["messages"][0]["content"].splitlines() if l.startswith("{")]
+            self.assertEqual(raw, [4, 5])
+            self.assertEqual(cursors(d), {"cadence": 5})
+
+    def test_a_backwards_cursor_is_an_error(self):
+        def http(*_):
+            return 200, json.dumps({"items": [], "next": 2, "more": False}).encode()
+
+        with self.assertRaises(ep.PollError):
+            ep.fetch_page(http, ep.App("cadence", "https://c", "k"), 5, 200)
+
+    def test_bad_status_is_an_error(self):
+        with self.assertRaises(ep.PollError):
+            ep.fetch_page(lambda *_: (401, b""), ep.App("cadence", "https://c", "k"), 0, 200)
+
+
+class CursorsOnlyAfterHermes(unittest.TestCase):
+    def feeds(self):
+        return {"cadence": [item(1), item(2)], "nihongo": [item(10, "review_logged", result="got_it")]}
+
+    def test_saved_after_200(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds())
+            self.assertTrue(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            self.assertEqual(len(http.posts), 1)
+            self.assertEqual(cursors(d), {"cadence": 2, "nihongo": 10})
+
+    def test_not_saved_when_hermes_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds(), hermes_status=502)
+            self.assertFalse(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            self.assertEqual(cursors(d), {})
+            self.assertEqual(status(d)["hermes"]["last_error"][:18], "hermes answered 50")
+            # Next tick, hermes is back: the same rows are delivered again.
+            http.hermes_status = 200
+            self.assertTrue(ep.tick(config(d), http, Slack(), T0 + timedelta(minutes=15), log=quiet))
+            self.assertEqual(cursors(d), {"cadence": 2, "nihongo": 10})
+            body = lambda n: http.posts[n]["body"]["messages"][0]["content"].split("\n", 1)[1]
+            self.assertEqual(body(0), body(1))
+
+    def test_hermes_unreachable_counts_as_failure(self):
+        def http(method, url, headers, body, timeout):
+            if method == "POST":
+                raise ep.PollError("unreachable: connection refused")
+            return FakeApps(self.feeds())(method, url, headers, body, timeout)
+
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            self.assertEqual(cursors(d), {})
+
+    def test_one_app_down_still_delivers_the_other(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds())
+            http.down.add("nihongo")
+            self.assertFalse(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            self.assertEqual(cursors(d), {"cadence": 2})
+            self.assertIn("## cadence", http.posts[0]["body"]["messages"][0]["content"])
+            self.assertNotIn("## nihongo", http.posts[0]["body"]["messages"][0]["content"])
+            self.assertTrue(status(d)["nihongo"]["failing_since"])
+
+    def test_request_shape(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds())
+            ep.tick(config(d), http, Slack(), T0, log=quiet)
+            post = http.posts[0]
+            self.assertEqual(post["url"], "http://127.0.0.1:8642/v1/chat/completions")
+            self.assertEqual(post["headers"]["X-Hermes-Session-Key"], "eva-intake")
+            self.assertEqual(post["headers"]["X-Hermes-Session-Id"], "eva-intake-2026-11-29T03-00-00Z")
+            self.assertEqual(post["headers"]["Authorization"], "Bearer hk")
+            self.assertIn("eva-intake skill", post["body"]["messages"][0]["content"])
+
+    def test_fresh_session_id_per_tick(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps(self.feeds(), hermes_status=500)
+            ep.tick(config(d), http, Slack(), T0, log=quiet)
+            ep.tick(config(d), http, Slack(), T0 + timedelta(minutes=15), log=quiet)
+            ids = {p["headers"]["X-Hermes-Session-Id"] for p in http.posts}
+            self.assertEqual(len(ids), 2)
+
+    def test_cursor_file_is_written_atomically(self):
+        with tempfile.TemporaryDirectory() as d:
+            ep.tick(config(d), FakeApps(self.feeds()), Slack(), T0, log=quiet)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir() if p.name.endswith(".tmp")), [])
+
+
+class EmptyTick(unittest.TestCase):
+    def test_nothing_new_never_calls_hermes(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [], "nihongo": []})
+            self.assertTrue(ep.tick(config(d), http, Slack(), T0, log=quiet))
+            self.assertEqual(http.posts, [])
+            self.assertEqual(len(http.gets), 2)
+            self.assertEqual(cursors(d), {})
+
+    def test_already_handled_items_are_not_redelivered(self):
+        # hermes acted and marked them, but its 200 never reached us.
+        with tempfile.TemporaryDirectory() as d:
+            ep.write_json(Path(d) / "handled.json", {"cadence": 2})
+            http = FakeApps({"cadence": [item(1), item(2)]})
+            self.assertTrue(ep.tick(config(d, ["cadence"]), http, Slack(), T0, log=quiet))
+            self.assertEqual(http.posts, [])
+            self.assertEqual(cursors(d), {"cadence": 2})
+
+    def test_dry_run_calls_and_saves_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [item(1)]})
+            out = []
+            ep.tick(config(d, ["cadence"]), http, Slack(), T0, dry_run=True, log=out.append)
+            self.assertEqual(http.posts, [])
+            self.assertEqual(cursors(d), {})
+            self.assertTrue(any("## cadence" in line for line in out))
+
+
+class Alerts(unittest.TestCase):
+    def test_fires_once_after_two_hours_and_clears_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [], "nihongo": []})
+            http.down.add("nihongo")
+            slack = Slack()
+            for n in range(12):  # three hours of ticks
+                ep.tick(config(d), http, slack, T0 + timedelta(minutes=15 * n), log=quiet)
+            self.assertEqual(len(slack.posted), 1)
+            self.assertIn("nihongo feed has been failing for 2h", slack.posted[0])
+            self.assertIn("unreachable", slack.posted[0])
+
+            http.down.clear()
+            for n in range(12, 16):
+                ep.tick(config(d), http, slack, T0 + timedelta(minutes=15 * n), log=quiet)
+            self.assertEqual(len(slack.posted), 2)
+            self.assertEqual(slack.posted[1], "eva-poll: the nihongo feed is working again.")
+            self.assertFalse(status(d)["nihongo"]["alerted"])
+
+    def test_short_outage_posts_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": []})
+            http.down.add("cadence")
+            slack = Slack()
+            for n in range(7):  # 1h30
+                ep.tick(config(d, ["cadence"]), http, slack, T0 + timedelta(minutes=15 * n), log=quiet)
+            http.down.clear()
+            ep.tick(config(d, ["cadence"]), http, slack, T0 + timedelta(hours=2), log=quiet)
+            self.assertEqual(slack.posted, [])
+
+    def test_hermes_failing_is_alerted(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": [item(1)]}, hermes_status=500)
+            slack = Slack()
+            for n in range(9):
+                ep.tick(config(d, ["cadence"]), http, slack, T0 + timedelta(minutes=15 * n), log=quiet)
+            self.assertEqual(len(slack.posted), 1)
+            self.assertIn("hermes intake run has been failing", slack.posted[0])
+
+    def test_a_failed_post_is_retried(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": []})
+            http.down.add("cadence")
+            slack = Slack(works=False)
+            for n in range(9):
+                ep.tick(config(d, ["cadence"]), http, slack, T0 + timedelta(minutes=15 * n), log=quiet)
+            self.assertEqual(len(slack.posted), 1)  # 2h00 is tick 8
+            slack.works = True
+            ep.tick(config(d, ["cadence"]), http, slack, T0 + timedelta(minutes=15 * 9), log=quiet)
+            ep.tick(config(d, ["cadence"]), http, slack, T0 + timedelta(minutes=15 * 10), log=quiet)
+            self.assertEqual(len(slack.posted), 2)
+
+    def test_status_records_success_and_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            http = FakeApps({"cadence": []})
+            ep.tick(config(d, ["cadence"]), http, Slack(), T0, log=quiet)
+            http.down.add("cadence")
+            ep.tick(config(d, ["cadence"]), http, Slack(), T0 + timedelta(minutes=15), log=quiet)
+            s = status(d)["cadence"]
+            self.assertEqual(s["last_success"], "2026-11-29T03:00:00Z")
+            self.assertEqual(s["last_error_at"], "2026-11-29T03:15:00Z")
+            self.assertEqual(s["failing_since"], "2026-11-29T03:15:00Z")
+
+
+class Init(unittest.TestCase):
+    def test_cursor_lands_just_before_the_date(self):
+        feed = [
+            item(1, occurred_at="2026-10-01T00:00:00.123456Z"),
+            item(2, occurred_at="2026-11-01T00:00:00Z"),
+            item(4, occurred_at="2026-11-10T00:00:00Z"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            got = ep.init_cursor(config(d, ["cadence"]), FakeApps({"cadence": feed}), "cadence",
+                                 datetime(2026, 11, 5, tzinfo=timezone.utc), log=quiet)
+            self.assertEqual(got, 2)
+            self.assertEqual(cursors(d), {"cadence": 2})
+
+    def test_date_after_everything_is_the_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            got = ep.init_cursor(config(d, ["cadence"]), FakeApps({"cadence": [item(1), item(2)]}), "cadence",
+                                 datetime(2027, 1, 1, tzinfo=timezone.utc), log=quiet)
+            self.assertEqual(got, 2)
+
+    def test_unconfigured_app(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(ep.PollError):
+            ep.init_cursor(config(d, ["cadence"]), FakeApps({}), "trove", T0, log=quiet)
+
+
+class Mark(unittest.TestCase):
+    def test_marks_only_go_up(self):
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            cfg = config(d)
+            self.assertEqual(ep.mark(cfg, ["cadence", "10", "nihongo", "5"]), 0)
+            self.assertEqual(ep.mark(cfg, ["cadence", "4"]), 0)
+            self.assertEqual(ep.read_json(Path(d) / "handled.json", {}), {"cadence": 10, "nihongo": 5})
+            self.assertEqual(ep.mark(cfg, ["nope", "1"]), 2)
+
+
+class Config(unittest.TestCase):
+    def test_reads_hermes_env_file_and_skips_apps_without_a_key(self):
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, ".env").write_text('EVA_APP_KEY="ck"\nAPI_SERVER_KEY=hk\nAPI_SERVER_PORT=9000\n')
+            cfg = ep.load_config({"HERMES_HOME": home, "NIHONGO_EVA_API_KEY": "nk"})
+            self.assertEqual([(a.name, a.key) for a in cfg.apps], [("cadence", "ck"), ("nihongo", "nk")])
+            self.assertEqual(cfg.apps[0].base_url, "https://cadence-fitness.exe.xyz")
+            self.assertEqual(cfg.hermes_url, "http://127.0.0.1:9000/v1/chat/completions")
+            self.assertEqual(cfg.state_dir, Path(home) / "eva-poll")
+
+
+class Digest(unittest.TestCase):
+    def test_nihongo_session_becomes_one_summary_line_plus_raw_items(self):
+        reviews = [
+            item(100 + n, "review_logged", "2026-11-29T00:10:00Z", session_id="s1", skill="vocab",
+                 result="got_it", front=f"w{n}", meaning="m", box_before=1, box_after=2)
+            for n in range(5)
+        ] + [
+            item(105, "review_logged", "2026-11-29T00:11:00Z", session_id="s1", skill="grammar",
+                 result="missed", front="食べる", meaning="to eat", box_before=4, box_after=1, suspended=None),
+            item(106, "milestone", "2026-11-29T00:11:00Z", milestone_type="streak", streak_days=7, session_date="2026-11-29"),
+        ]
+        text = ep.build_digest(OrderedDict(nihongo=reviews), "T", "Asia/Tokyo")
+        self.assertIn("- 1 session, 6 reviews, 5 got it, 1 missed", text)
+        self.assertIn("session 2026-11-29: 6 reviews, 5 got it; missed: 食べる (to eat); by skill: vocab 5/5, grammar 0/1", text)
+        self.assertIn("lapses on mature cards: 食べる (box 4→1)", text)
+        self.assertIn("milestone: 7-day study streak on 2026-11-29", text)
+        raw = [json.loads(l) for l in text.splitlines() if l.startswith("{")]
+        self.assertEqual([r["seq"] for r in raw], list(range(100, 107)))
+        self.assertNotIn("suspended", raw[5]["data"])  # nulls dropped
+
+    def test_cadence_upserts_workouts_by_log_id(self):
+        items = [
+            item(1, occurred_at="2026-11-28T07:00:00Z", log_id="a", status="partial", session_date="2026-11-28",
+                 session_type="run", day_of_week="saturday"),
+            item(2, occurred_at="2026-11-28T08:00:00Z", log_id="a", status="completed", session_date="2026-11-28",
+                 session_type="run", day_of_week="saturday", duration_minutes=30, readiness="joint_pain"),
+            item(3, "health_logged", entry_date="2026-11-28", weight_kg=80.9, sleep_minutes=445, sleep_quality=4),
+            item(4, "routine_reverted", from_version=4, to_version=3),
+        ]
+        text = ep.build_digest(OrderedDict(cadence=items), "T", "Asia/Tokyo")
+        self.assertIn("workouts: 1 session logged (1 completed); 1 re-saves folded in", text)
+        self.assertIn("2026-11-28 sat run: completed, 30 min, readiness joint_pain", text)
+        self.assertIn("joint pain reported on 1 session", text)
+        self.assertIn("2026-11-28: weight 80.9 kg, sleep 7h25 (quality 4/5)", text)
+        self.assertIn("routine reverted: Michael rejected v4, back on v3", text)
+
+    def test_trove_lists_saves_and_totals_reading(self):
+        items = [
+            item(1, "saved", "2026-11-20T02:00:00Z", title="NFRs as guardrails", source="Thoughtworks",
+                 saved_at="2026-11-20T02:00:00Z", topics=["architecture"]),
+            item(2, "read", reading_minutes=12, topics=["architecture", "AI"]),
+            item(3, "read", reading_minutes=5, topics=["architecture"]),
+        ]
+        text = ep.build_digest(OrderedDict(trove=items), "T", "Asia/Tokyo")
+        self.assertIn("- saved: 1 item\n  - 2026-11-20 NFRs as guardrails (Thoughtworks)", text)
+        self.assertIn("- read: 2 items, about 17 min of reading; top topics: architecture (2), AI (1)", text)
+
+    def test_unknown_app_and_kind_are_counted(self):
+        text = ep.build_digest(OrderedDict(newapp=[item(1, "a"), item(2, "a"), item(3, "b")]), "T", "UTC")
+        self.assertIn("- a: 2 items", text)
+        self.assertIn("- b: 1 item", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
