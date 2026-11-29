@@ -129,13 +129,13 @@ test('the add form: name required, nutrition all four or none, blank ingredient 
   assert.deepEqual(formBody({ ...f, name: 'X', kcal: '620', protein: '38,5', fat: '22', carbs: '60' }).nutrition, { kcal: 620, protein: 38.5, fat: 22, carbs: 60 });
   const edit = formFor(meal('x', 'Saba', { estimating: false, ingredients: [{ name: 'Saba', grams: 120 }] }));
   assert.deepEqual([edit.id, edit.kcal, edit.ingredients[0].grams], ['x', '500', '120']);
-  assert.equal(formFor(meal('y', 'New', { estimating: true })).kcal, '');
+  assert.equal(formFor(meal('y', 'New', { estimating: true, nutrition: { kcal: 0, protein: 0, fat: 0, carbs: 0 } })).kcal, '');
 });
 
 test('details, form and today card render; grid meals open details', async () => {
   const { todayCard } = await import('./mealview.js');
   const mv = {
-    library: [meal('salmon', 'Grilled salmon', { ingredients: [{ name: 'Salmon', grams: 100 }], source: 'photo' }), meal('est', 'Mystery', { estimating: true })],
+    library: [meal('salmon', 'Grilled salmon', { ingredients: [{ name: 'Salmon', grams: 100 }], source: 'photo' }), meal('est', 'Mystery', { estimating: true, nutrition: { kcal: 0, protein: 0, fat: 0, carbs: 0 } })],
     days: { '2026-11-30': { dinner: [{ mealId: 'salmon', who: ['michael'] }] } }, recent: [], targets: {}, totals: {}, actuals: [],
     suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
   };
