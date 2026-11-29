@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meal planner · Eva is planning</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#d6c7ae}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.ech{height:48px;padding:0 18px;border-radius:999px;background:#f1e6d3;border:2px solid #c9b89c;font-size:19px;line-height:44px;font-weight:600;box-sizing:border-box}
+.gh{border-radius:14px;border:2px dashed #c9b89c;background:#fbf4e7}
+</style>
+</helmet>
+<div style="width:1600px;height:920px;box-sizing:border-box;padding:40px 48px;background:#fffaf1;border:1px solid #c9b89c;border-radius:28px;font-family:Inter,system-ui,sans-serif;color:#1d1712;display:flex;flex-direction:column;gap:28px;overflow:hidden">
+  <div style="display:flex;align-items:center;gap:28px;min-height:72px">
+    <button type="button" style="height:72px;padding:0 28px 0 20px;border-radius:999px;background:#dccdb4;border:0;font-size:22px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Week</button>
+    <h2 style="margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:44px;line-height:52px;font-weight:600;letter-spacing:-0.01em">Eva’s plan<span style="margin-left:18px;font-family:Inter;font-size:24px;font-weight:600;color:#4b4034">Next week · 30 Nov – 6 Dec</span></h2>
+    <span style="flex:1"></span>
+    <button type="button" aria-label="Close" style="width:72px;height:72px;border-radius:50%;background:#f1e6d3;border:0;display:grid;place-items:center;color:#4b4034"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:32px;padding:28px 32px;border-radius:28px;background:#cfe9e1">
+    <span style="width:120px;height:120px;flex:none;border-radius:50%;background:#fffaf1;color:#0b6760;display:grid;place-items:center"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg></span>
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+      <h3 style="margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:40px;line-height:48px;font-weight:600">Eva is planning next week</h3>
+      <p style="margin:0;font-size:22px;line-height:30px;color:#1d1712">Usually 2–4 minutes. You can close this; the Meal planner button and the Meals card will say when her week is ready.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+        <span class="ech">A fresh week</span><span class="ech">Fish twice</span><span class="ech">Quick weeknights</span><span class="ech">2–3 new recipes</span><span class="ech">Own breakfasts &amp; lunches</span><span class="ech">Dinner together, portions to targets</span>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;flex:none">
+      <button type="button" style="height:72px;padding:0 32px;border-radius:999px;border:0;background:#0b6760;color:#fff;font-size:22px;font-weight:600">Close for now</button>
+      <button type="button" style="height:64px;padding:0 32px;border-radius:999px;border:0;background:transparent;font-size:21px;font-weight:600;color:#1d1712">Never mind</button>
+    </div>
+  </div>
+
+  <div style="flex:1;min-height:0;display:grid;grid-template-columns:104px repeat(7, minmax(0, 1fr));grid-template-rows:36px repeat(3, minmax(0, 1fr));gap:10px;opacity:.75">
+    <span></span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">MON 30</span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">TUE 1</span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">WED 2</span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">THU 3</span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">FRI 4</span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">SAT 5</span>
+    <span style="text-align:center;font-size:17px;font-weight:600;letter-spacing:.06em;color:#4b4034">SUN 6</span>
+    <span style="align-self:center;font-size:19px;font-weight:600;color:#4b4034">Breakfast<br><span style="font-size:15px;font-weight:500">each of you</span></span>
+    <sc-for list="{{seven}}" as="x" hint-placeholder-count="7"><span class="gh"></span></sc-for>
+    <span style="align-self:center;font-size:19px;font-weight:600;color:#4b4034">Lunch<br><span style="font-size:15px;font-weight:500">each of you</span></span>
+    <sc-for list="{{seven}}" as="x" hint-placeholder-count="7"><span class="gh"></span></sc-for>
+    <span style="align-self:center;font-size:19px;font-weight:600;color:#4b4034">Dinner</span>
+    <sc-for list="{{seven}}" as="x" hint-placeholder-count="7"><span class="gh"></span></sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() { return { seven: [1, 2, 3, 4, 5, 6, 7] }; }
+}
+</script>
+</body>
+</html>

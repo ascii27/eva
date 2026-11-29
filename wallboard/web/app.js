@@ -27,7 +27,9 @@ import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
 import { formBody, formFor, mealsSheet, planPerson, quickBody, quickFor, todayCard } from './mealview.js';
-import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, stepTarget, toggleWho, weekDays, dayShort, mealOf } from './meals.js';
+import { draftCard, togetherWho } from './plannerview.js';
+import { ADULTS, dinnerTonight, plannerWeek, plannerWeeks, replaceItem, reviewRows, rowCells, rowItem, stepPortion, stepSnack, toggleJoin } from './planner.js';
+import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, stepTarget, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -567,7 +569,7 @@ function rightColumn(level = 0) {
   }
   if (!evening) {
     const rows = listRows(todayEvents(), t, nextIds, level);
-    out.push(`<div class="rc-card" data-action="month" role="button" aria-label="Today. Tap for the month.">${rcHead('clock', 'Today')}${rows.html}</div>`);
+    out.push(`<div class="rc-card" data-action="month" role="button" aria-label="Today. Tap for the month.">${rcHead('clock', 'Today')}${rows.html}${dinnerRow(false)}</div>`);
     return { html: out.join(''), last: rows.last };
   }
   // After dinner: tomorrow, and what to pack for it tonight.
@@ -575,9 +577,23 @@ function rightColumn(level = 0) {
   if (!tm) return { html: out.join(''), last: true };
   const pack = unionBring(tm.map((e) => e.bring));
   const rows = listRows(tm, null, new Set(), level);
-  out.push(`<div class="rc-card">${rcHead('clock', `Tomorrow · ${WEEKDAYS[(now().getDay() + 1) % 7]}`)}${rows.html}
+  // Tonight's dinner rides at the top of Tomorrow until 20:00 (ASC-71).
+  const dinner = t < 20 * 60 ? dinnerRow(true) : '';
+  out.push(`<div class="rc-card">${dinner}${rcHead('clock', `Tomorrow · ${WEEKDAYS[(now().getDay() + 1) % 7]}`)}${rows.html}
     ${pack.length ? `<div class="rc-bring rc-pack"><span class="rc-k">Pack tonight</span>${bringPills(pack)}</div>` : ''}</div>`);
   return { html: out.join(''), last: rows.last };
+}
+
+/**
+ * "Dinner tonight" (ASC-71, design/MealPlannerCalm.dc.html): the dish and its
+ * picture, nothing else (tracking stays in the active view). Nothing planned: no row.
+ */
+function dinnerRow(top) {
+  const d = dinnerTonight(server?.meals, todayKey());
+  if (!d) return '';
+  const pic = d.imageFile ? `<img src="/meal-images/${esc(d.imageFile)}" alt="">` : icon('plate', 30, 1.6);
+  return `<div class="rc-dinner${top ? ' top' : ''}"><span class="rc-dph">${pic}</span>
+    <span class="rc-dt"><span class="eyebrow">${icon('dinner', 22, 1.9)}Dinner tonight</span><span class="rc-dn">${esc(d.name)}</span></span></div>`;
 }
 
 /**
@@ -989,8 +1005,11 @@ function renderActive() {
 
   // Today's nutrition sits under the chores, where the middle column has room.
   // Today's nutrition: only once someone has a target.
-  const track = todayCard(server?.meals, todayKey());
+  // While Eva's draft waits, the card says so instead (ASC-71); a tap opens it.
+  const draft = draftCard(server?.meals, todayKey());
+  const track = draft || todayCard(server?.meals, todayKey());
   $('act-meals').hidden = !track;
+  $('act-meals').classList.toggle('mp-ready', !!draft);
   $('act-meals').innerHTML = track;
 
   // Right column: leave-by, countdowns. Eva's bubble sits above
@@ -1211,6 +1230,16 @@ async function mealAction(action, el) {
       const shared = forWho && (before[index]?.who.length ?? 0) > 1;
       return setMealSlot(day, slot, dropEater(before, index, forWho), { title: `${gone} taken off${shared ? ` for ${person(forWho).name}` : ''}`, sub: `${SLOT_LABEL[slot]} · ${dayShort(day)}` });
     }
+    case 'ml-portion': {
+      const d = sheet.detail;
+      if (!d || d.index == null || !d.for) return;
+      const items = slotItems(mv?.days, d.day, d.slot);
+      const it = items[d.index];
+      const next = it && stepPortion(it, d.for, Number(el.dataset.dir));
+      if (!next) return;
+      await setMealSlot(d.day, d.slot, items.map((x, i) => (i === d.index ? next : x)));
+      return;
+    }
     case 'ml-dwho': {
       const { day, slot, index } = sheet.detail;
       const items = shareWith(slotItems(mv?.days, day, slot), index, el.dataset.who);
@@ -1345,6 +1374,164 @@ async function mealAction(action, el) {
         await mealsCall('DELETE', `/targets/${who}`);
         showToast({ ok: true, title: `${person(who).name}’s target cleared`, sub: '', undo: () => mealsCall('PUT', `/targets/${who}`, keep).catch(() => mealsFailed('Couldn’t undo that')) });
       } catch { mealsFailed(); }
+      return;
+    }
+    default: return;
+  }
+  renderSheet(true);
+}
+
+// ---- meal planner with Eva (ASC-71) — web/planner.js, web/plannerview.js -----------
+//
+// sheet.planner = { screen: 'plan' | 'settings', week, start, asks, sel: { row, col } | null }.
+// Which screen a week shows (Start, Eva planning, her draft) follows server.meals.
+
+function openPlanner(week = null) {
+  const mv = server?.meals;
+  const today = todayKey();
+  const weeks = plannerWeeks(today);
+  // Planning ahead: next week, unless Eva has one going or the sheet is on a later week.
+  const w = mv?.suggestion || mv?.request ? plannerWeek(mv, today) : weeks.slice(1).includes(week) ? week : plannerWeek(mv, today);
+  sheet.planner = { screen: 'plan', week: w, start: 'fresh', asks: [], sel: null };
+  sheet.pick = null; sheet.detail = null; sheet.form = null;
+}
+
+/** The draft cell the drawer is on, and every day it covers. */
+function selectedCell() {
+  const p = sheet?.planner, s = server?.meals?.suggestion;
+  if (!p?.sel || !s) return null;
+  const row = reviewRows(server.meals.settings)[p.sel.row];
+  const cell = row && rowCells(s, row).find((c) => p.sel.col >= c.col && p.sel.col < c.col + c.span);
+  return cell ? { row, cell, s } : null;
+}
+
+/** Change the selected cell on every day it covers: `next(item)` → the item to put there. */
+async function changeCell(next) {
+  const x = selectedCell();
+  if (!x) return;
+  try {
+    for (const day of x.cell.days) {
+      const items = x.s.days[day]?.[x.row.slot] ?? [];
+      const it = rowItem(x.s.days, day, x.row);
+      const out = it ? replaceItem(items, it, next(it)) : [...items, next(null)];
+      await mealsCall('PUT', `/suggestion/days/${day}/${x.row.slot}`, { items: out });
+    }
+  } catch { mealsFailed(); }
+}
+
+async function plannerAction(action, el) {
+  if (sheet?.kind !== 'meals') return;
+  const mv = server?.meals;
+  if (action === 'mp-open') { openPlanner(sheet.week); return renderSheet(true); }
+  const p = sheet.planner;
+  if (!p) return;
+  switch (action) {
+    case 'mp-back': sheet.planner = null; break;
+    case 'mp-week': p.week = el.dataset.week; p.sel = null; break;
+    case 'mp-start': p.start = el.dataset.start; break;
+    case 'mp-ask': p.asks = p.asks.includes(el.dataset.ask) ? p.asks.filter((a) => a !== el.dataset.ask) : [...p.asks, el.dataset.ask]; break;
+    case 'mp-settings': p.screen = 'settings'; break;
+    case 'mp-unsettings': p.screen = 'plan'; break;
+    case 'mp-go': case 'mp-redo': {
+      if (mealBusy.ask) return;
+      mealBusy.ask = true;
+      renderSheet(true);
+      try {
+        await mealsCall('POST', '/suggest', action === 'mp-redo' ? { week: p.week, redo: true } : { week: p.week, start: p.start, asks: p.asks });
+        p.sel = null;
+      } catch { mealsFailed('Couldn’t ask Eva'); }
+      finally { mealBusy.ask = false; renderSheet(true); }
+      return;
+    }
+    case 'mp-never': {
+      try { await mealsCall('DELETE', '/suggest'); } catch { mealsFailed(); }
+      return;
+    }
+    case 'mp-copy': {
+      const to = p.week, from = addDays(to, -7);
+      if (mealBusy.copy) return;
+      mealBusy.copy = true;
+      renderSheet(true);
+      try {
+        const { previous } = await mealsCall('POST', '/copy', { from, to });
+        sheet.planner = null;
+        sheet.week = to;
+        sheet.day = weekDays(to).includes(todayKey()) ? todayKey() : to;
+        showToast({ ok: true, title: 'Copied last week', sub: 'Tap a meal to swap it', undo: () => mealsCall('PUT', `/weeks/${to}`, { days: previous }).catch(() => mealsFailed('Couldn’t undo that')) });
+      } catch (e) { mealsFailed(e.message === 'nothing planned that week to copy' ? 'Nothing to copy' : 'Couldn’t copy last week'); }
+      finally { mealBusy.copy = false; renderSheet(true); }
+      return;
+    }
+    case 'mp-use': {
+      if (mealBusy.approve) return;
+      mealBusy.approve = true;
+      renderSheet(true);
+      const week = p.week;
+      try {
+        await mealsCall('POST', '/suggestion/approve');
+        sheet.planner = null;
+        sheet.week = week;
+        sheet.day = weekDays(week).includes(todayKey()) ? todayKey() : week;
+        const who = ADULTS.filter((w) => mv?.targets?.[w]).map((w) => person(w).name);
+        const kids = (mv?.settings?.dinnerJoin ?? []).length ? ' and the girls’ dinners' : '';
+        showToast({
+          ok: true, title: `${weekName(week, todayKey())} is planned`, sub: `On the board for ${who.join(', ') || 'everyone'}${kids}`,
+          undo: () => mealsCall('POST', '/suggestion/unapprove').then(() => { if (sheet?.kind === 'meals') { openPlanner(week); renderSheet(true); } }).catch(() => mealsFailed('Couldn’t undo that')),
+        });
+      } catch { mealsFailed(); }
+      finally { mealBusy.approve = false; renderSheet(true); }
+      return;
+    }
+    case 'mp-sel': {
+      const next = { row: Number(el.dataset.row), col: Number(el.dataset.col) };
+      p.sel = p.sel && p.sel.row === next.row && p.sel.col === next.col ? null : next;
+      break;
+    }
+    case 'mp-unsel': p.sel = null; break;
+    case 'mp-portion': {
+      const who = el.dataset.who, dir = Number(el.dataset.dir);
+      await changeCell((it) => stepPortion(it, who, dir) ?? it);
+      return;
+    }
+    case 'mp-swap': {
+      const id = el.dataset.id;
+      const x = selectedCell();
+      if (!x) return;
+      const who = x.row.who ? [x.row.who] : togetherWho(mv?.settings, x.row.slot);
+      await changeCell((it) => (it ? { ...it, mealId: id } : { mealId: id, who }));
+      return;
+    }
+    case 'mp-pin': {
+      const x = selectedCell();
+      if (!x?.cell.keys.length) return;
+      try { for (const key of x.cell.keys) await mealsCall('POST', '/suggestion/pin', { key, pinned: !x.cell.pinned }); } catch { mealsFailed(); }
+      return;
+    }
+    case 'mp-want': case 'mp-unwant': {
+      const x = selectedCell();
+      const key = x?.cell.keys[0];
+      if (!key) return;
+      try {
+        if (action === 'mp-want') await mealsCall('POST', '/suggestion/ask', { key, want: el.dataset.want });
+        else await mealsCall('DELETE', '/suggestion/ask', { key });
+      } catch { mealsFailed('Couldn’t ask Eva'); }
+      return;
+    }
+    case 'mp-together': case 'mp-join': case 'mp-snack': {
+      const st = mv?.settings;
+      if (!st) return;
+      let next = st;
+      if (action === 'mp-together') {
+        const on = el.dataset.on === '1', slot = el.dataset.slot;
+        if (st.together.includes(slot) === on) return;
+        next = { ...st, together: on ? ['breakfast', 'lunch', 'dinner'].filter((x) => x === slot || st.together.includes(x)) : st.together.filter((x) => x !== slot) };
+      } else if (action === 'mp-join') next = toggleJoin(st, el.dataset.who);
+      else {
+        const n = stepSnack(st.snack?.[el.dataset.who] ?? 0, Number(el.dataset.dir));
+        if (n == null) return;
+        next = { ...st, snack: { ...st.snack, [el.dataset.who]: n } };
+      }
+      try { await mealsCall('PUT', '/settings', next); } catch { mealsFailed(); }
       return;
     }
     default: return;
@@ -1907,7 +2094,12 @@ $('stage').addEventListener('click', (e) => {
     case 'undo': { const u = undoFn; hideToast(); if (u) u(); return; }
     case 'event': return openEvent(el.dataset.id);
     case 'month': return openMonth();
-    case 'meals': return openMeals();
+    case 'meals': {
+      openMeals();
+      // Eva's draft waiting: straight into it.
+      if (draftCard(server?.meals, todayKey())) { openPlanner(); renderSheet(true); }
+      return;
+    }
     case 'mc-mode': case 'mc-day': case 'mc-step': return monthAction(el.dataset.action, el);
     case 'events': sheet = { kind: 'browse', page: 0 }; return renderSheet();
     case 'browse-page': sheet.page += Number(el.dataset.dir); return renderSheet();
@@ -1916,7 +2108,9 @@ $('stage').addEventListener('click', (e) => {
     case 'event-day': sheet.day = el.dataset.day; return renderSheet();
     case 'plan-add': return askPlan(sheet.id, { want: 'add', day: el.dataset.day });
     case 'plan-remove': return askPlan(sheet.id, { want: 'remove' });
-    default: if (el.dataset.action.startsWith('ml-')) return mealAction(el.dataset.action, el);
+    default:
+      if (el.dataset.action.startsWith('mp-')) return plannerAction(el.dataset.action, el);
+      if (el.dataset.action.startsWith('ml-')) return mealAction(el.dataset.action, el);
   }
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());

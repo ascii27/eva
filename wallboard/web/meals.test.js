@@ -94,13 +94,13 @@ test('the sheet renders every view without throwing, and escapes names', () => {
   };
   const base = { tab: 'plan', week: '2026-11-30', day: '2026-11-30', pick: null, preview: false };
   const plan = mealsSheet(base, mv, '2026-11-30');
-  assert.match(plan, /Eva suggests a week/);
+  assert.match(plan, /Eva’s plan is ready/); // the head's one way into the planner
   assert.match(plan, /&lt;b&gt;Tofu/);
   assert.ok(!plan.includes('<b>Tofu'));
   assert.match(mealsSheet({ ...base, pick: { day: '2026-11-30', slot: 'dinner', who: ALL, page: 0 } }, mv, '2026-11-30'), /Who’s eating/);
   assert.match(mealsSheet({ ...base, tab: 'targets' }, mv, '2026-11-30'), /Set a target/);
-  assert.match(mealsSheet(base, { ...mv, suggestion: null }, '2026-11-30'), /Copy last week/);
-  assert.match(mealsSheet(base, null, '2026-11-30'), /Ask Eva/); // before the first state arrives
+  assert.match(mealsSheet(base, { ...mv, suggestion: null }, '2026-11-30'), />Meal planner</);
+  assert.match(mealsSheet(base, null, '2026-11-30'), />Meal planner</); // before the first state arrives
 });
 
 test('the add form: name required, nutrition all four or none, blank ingredient rows dropped', async () => {
@@ -173,7 +173,7 @@ test('the day view: one person at a time, their meals only, shared ones say with
   const html = mealsSheet(base, mv, '2026-11-30');
   assert.match(html, /class="ml-ptab on" data-action="ml-person" data-who="nozomi"/);
   assert.equal((html.match(/data-action="ml-person"/g) ?? []).length, 4);
-  assert.equal((html.match(/data-action="ml-pick"/g) ?? []).length, 4); // one Add per slot
+  assert.equal((html.match(/data-action="ml-pick"/g) ?? []).length, 3); // one Add per slot; snacks aren't planned
   assert.match(html, /data-slot="lunch" data-index="0" data-for="nozomi"/);
   assert.match(html, /ml-shared">.*?With Michael<\/span>/);
   assert.match(html, /ml-shared">.*?Everyone<\/span>/);

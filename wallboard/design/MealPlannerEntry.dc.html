@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meal planner · ways in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#d6c7ae}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.eb{font-size:20px;line-height:26px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4b4034;margin:0}
+.head{display:flex;align-items:center;gap:24px;padding:24px 28px;border-radius:28px;background:#fffaf1;border:1px solid #c9b89c;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 4px rgba(50,35,15,.16),0 16px 36px rgba(50,35,15,.24)}
+.tg{height:64px;padding:0 24px;border-radius:999px;background:#f1e6d3;border:2px solid #c9b89c;font-size:24px;font-weight:600}
+.tg.on{background:#0b6760;border-color:#0b6760;color:#fff}
+.pill{height:72px;padding:0 28px;border-radius:999px;border:0;font-size:22px;font-weight:600;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.rb{width:72px;height:72px;border-radius:50%;background:#f1e6d3;border:0;display:grid;place-items:center;color:#4b4034;flex:none}
+.t{margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:44px;line-height:52px;font-weight:600;white-space:nowrap}
+.t span{margin-left:18px;font-family:Inter;font-size:24px;color:#4b4034}
+</style>
+</helmet>
+<div style="width:1600px;height:780px;box-sizing:border-box;padding:40px 0;font-family:Inter,system-ui,sans-serif;color:#1d1712;display:flex;flex-direction:column;gap:14px">
+  <p class="eb">Sheet head · today</p>
+  <div class="head" style="opacity:.7">
+    <button type="button" class="tg">Day</button><button type="button" class="tg on" style="margin-left:-12px">Week</button>
+    <h2 class="t">This week<span>23 Nov – 29 Nov</span></h2>
+    <span style="flex:1"></span>
+    <button type="button" class="pill" style="background:#dccdb4">Copy last week</button>
+    <button type="button" class="pill" style="background:#dccdb4">Ask Eva</button>
+    <button type="button" class="rb" aria-label="Week before"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" class="rb" aria-label="Week after"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+
+  <p class="eb" style="margin-top:22px">Sheet head · proposed: one Meal planner button</p>
+  <div class="head">
+    <button type="button" class="tg">Day</button><button type="button" class="tg on" style="margin-left:-12px">Week</button>
+    <h2 class="t">This week<span>23 Nov – 29 Nov</span></h2>
+    <span style="flex:1"></span>
+    <button type="button" class="pill" style="background:#0b6760;color:#fff;padding:0 30px 0 22px"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg>Meal planner</button>
+    <button type="button" class="rb" aria-label="Week before"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" class="rb" aria-label="Week after"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+
+  <div style="display:flex;gap:48px;margin-top:22px">
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <p class="eb">The button, by state</p>
+      <div style="display:flex;gap:16px;align-items:center">
+        <button type="button" class="pill" style="background:#0b6760;color:#fff;padding:0 30px 0 22px"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg>Meal planner</button>
+        <button type="button" class="pill" style="background:#cfe9e1;color:#0b6760;padding:0 30px 0 22px"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg>Eva is planning…</button>
+        <button type="button" class="pill" style="background:#0b6760;color:#fff;padding:0 30px 0 22px;box-shadow:0 0 0 4px #cfe9e1"><span style="width:14px;height:14px;border-radius:50%;background:#fff"></span>Eva’s plan is ready</button>
+      </div>
+      <div style="display:flex;gap:16px;font-size:17px;color:#4b4034"><span style="width:236px">Nothing asked</span><span style="width:278px">Waiting on Eva</span><span>A draft to review</span></div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px;flex:1;min-width:0">
+      <p class="eb">Meals card (active view) · plan ready</p>
+      <div style="display:flex;align-items:center;gap:18px;height:130px;box-sizing:border-box;padding:0 22px;border-radius:28px;background:#fffaf1;border:1px solid #c9b89c;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 4px rgba(50,35,15,.16),0 16px 36px rgba(50,35,15,.24)">
+        <span style="width:64px;height:64px;flex:none;border-radius:50%;background:#cfe9e1;color:#0b6760;display:grid;place-items:center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg></span>
+        <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><b style="font-size:24px;line-height:30px">Eva planned next week</b><span style="font-size:19px;color:#4b4034">24 meals · 5 new recipes · tap to look it over</span></span>
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#4b4034" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </div>
+      <p style="margin:0;font-size:17px;line-height:24px;color:#4b4034">Replaces the Today tiles only while a draft is waiting; goes back to Today once it’s used or dismissed.</p>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -78,15 +78,17 @@ Both are generated into `/etc/wallboard.env` on the first deploy:
 
 | Method | Path | Body | Effect |
 |---|---|---|---|
-| `GET` | `/api/eva/meals` | — | The planner (also `meals` in every state): `{library, days, targets, totals, suggestion, request, weeks, recent}`. `days` covers last, this and next week (Mon–Sun, Tokyo) as `{"YYYY-MM-DD": {breakfast\|lunch\|dinner\|snack: [{mealId, who: [...]}]}}`; `totals[day][who]` is `{planned}` nutrition (the plan is the food log); `targets[who]` carries its `grams`. |
+| `GET` | `/api/eva/meals` | — | The planner (also `meals` in every state): `{library, days, targets, totals, suggestion, request, settings, asks, weeks, recent}`. `days` covers last, this and next week (Mon–Sun, Tokyo) as `{"YYYY-MM-DD": {breakfast\|lunch\|dinner\|snack: [{mealId, who: [...], portions?: {who: 0.5\|0.75\|1.25\|1.5}}]}}` (no entry = one serving); `totals[day][who]` is `{planned, snack}`: planned nutrition with portions (the plan is the food log) and what's left of their snack allowance; `targets[who]` carries its `grams`. |
 | `PUT` | `/api/eva/meals/library/<id>` | `{name, nutrition: {kcal, protein, fat, carbs}, slot?, icon?, ingredients?: [{name, grams, guessed?}], portion?, recipeUrl?, image? (https; the board caches it), standard?, note?}` | Add or edit a meal. Nutrition is **per serving**, macros in grams. Also how hermes fills in a meal the family typed without nutrition (`estimating: true`, `source: "board"`): it clears `estimating`. |
 | `DELETE` | `/api/eva/meals/library/<id>` | — | Archive it: out of the picker, past plans keep it. |
-| `PUT` | `/api/eva/meals/days/<day>/<slot>` | `{items: [{mealId, who}]}` | Set one slot (a set; `[]` empties it). Also the board's. |
+| `PUT` | `/api/eva/meals/days/<day>/<slot>` | `{items: [{mealId, who, portions?}]}` | Set one slot (a set; `[]` empties it). Also the board's. |
+| `PUT` | `/api/eva/meals/settings` | `{together: [slots eaten together], dinnerJoin: [kids at dinner], snack: {who: kcal}}` | Who eats what, and each adult's snack allowance (steps of 50, ≤1000; set aside, never planned). The board's Settings; hermes only when asked. |
 | `PUT` | `/api/eva/meals/targets/<who>` | `{kcal, protein, fat, carbs}` | A daily calorie goal and each macro as a whole **percent of calories**, summing to 100. `DELETE` clears. Also the board's. |
-| `PUT` | `/api/eva/meals/suggestion` | `{week: monday, days, meals?: [{id, name, nutrition, ingredients, portion, image?, recipeUrl?, …}], note?}` | Propose a week. A new meal must have `ingredients` (one serving, grams) and `portion`. New meals join the library only when the family taps **Use it**. Answers the board's request. `DELETE` withdraws it. |
+| `PUT` | `/api/eva/meals/suggestion` | `{week: monday, days, meals?: [{id, name, nutrition, ingredients, portion, image?, recipeUrl?, …}], note?, alts?: {"DAY/SLOT/FIRST-EATER": [≤3 meal ids]}}` | Propose a week (a draft the family reviews). A new meal must have `ingredients` (one serving, grams) and `portion`. `alts` are her other picks per meal, for one-tap swaps. On a redo, the cells in the request's `keep` are put back from the old draft whatever she sends. Only new meals the approved week uses join the library. Answers the board's request. `DELETE` withdraws it. |
+| `PUT` | `/api/eva/meals/suggestion/cell` | `{key: "DAY/SLOT/FIRST-EATER", mealId, meals?: [new meal], alts?: [ids]}` | Answer the family's ask for one meal of the draft ("something with more protein"): eaters and portions stay, the old meal becomes an alternate. |
 | `POST` | `/api/eva/meals/ate` | `{who, name, nutrition, day?, slot?, mealId?, saveAs?, id?}` | Someone ate this (a food photo). The plan is the log, so this edits it: one of their planned meals in that slot → nothing changes (`change: "as-planned"`); otherwise their items there are replaced by it (`replaced`, with the old names in `was`; others sharing them keep theirs), or it is added (`added`). Day and slot default from the time. `saveAs` also adds it to the library; without it the meal is a one-off (`ate-<id>`, a `oneOff`, so it stays out of the picker, the library and copied weeks). A repeated `id` changes nothing more. |
 
-The board's "Ask Eva for a week" posts to hermes' API server (as chore reactions do, session `eva-board-meals-<day>`), when `HERMES_AGENT_URL`/`KEY` are set.
+The board's "Ask Eva to plan it", "Redo unpinned" and "Ask Eva: More protein / Lighter / Quicker" post to hermes' API server (as chore reactions do, session `eva-board-meals-<day>`), when `HERMES_AGENT_URL`/`KEY` are set.
 
 **Absent vs empty**, as on the desk: a panel that was never pushed means "Eva
 never told us" and the board shouldn't pretend it knows. A panel pushed as `[]`
@@ -225,8 +227,12 @@ the weekend list to suggest one now and then.
   same body (edit) or just `{"standard": bool}` (the star), `DELETE /api/meals/library/<id>` (archive) and
   `POST /api/meals/library/<id>/restore` (its undo), `POST /api/meals/copy`
   `{from, to}` (Mondays; returns `previous` for Undo), `PUT /api/meals/weeks/<monday>` `{days}` (the Undo),
-  `POST /api/meals/suggest` `{week}` / `DELETE` (ask Eva for a week, or never mind; a second ask inside 30 min
-  stands), `POST /api/meals/suggestion/approve`, `DELETE /api/meals/suggestion`.
+  `POST /api/meals/suggest` `{week, start?: fresh|last|fill, asks?: [ids from meals.asks], redo?}` / `DELETE`
+  (ask Eva for a week, redo her draft keeping pinned and changed cells, or never mind; the same ask again inside
+  30 min stands), `POST /api/meals/suggestion/approve` and `POST /api/meals/suggestion/unapprove` (its Undo, for
+  10 minutes), `DELETE /api/meals/suggestion`. Her draft (ASC-71): `PUT /api/meals/suggestion/days/<day>/<slot>`
+  `{items}` (swap or size; marks the cells edited), `POST /api/meals/suggestion/pin` `{key, pinned}`,
+  `POST|DELETE /api/meals/suggestion/ask` `{key, want: protein|lighter|quicker|fish}`. `PUT /api/meals/settings`.
 
 ## Chores
 

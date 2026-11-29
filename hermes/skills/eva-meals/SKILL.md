@@ -6,7 +6,7 @@ description: Use for the family's weekly meal planner on the kitchen board — w
 # Weekly meal planner (kitchen board)
 
 The kitchen board (an Echo Show 15 on the wall) has a **meal planner**: a week
-grid (breakfast, lunch, dinner, snack), filled by touch from a **library** of
+grid (breakfast, lunch, dinner), filled by touch from a **library** of
 meals. Anyone in the family (Michael, Nozomi, Mariko 11, Sarina 8) taps a cell,
 picks who's eating, and taps a meal. They can also type a new meal on the board,
 often without knowing its nutrition. The rest comes through you:
@@ -32,6 +32,8 @@ python3 eva_meals.py meal saba-miso --json '{"name":"Saba miso-ni","slot":"dinne
 python3 eva_meals.py build --json '[{"name":"Chicken breast","grams":150,"per100":{"kcal":108,"protein":22.3,"fat":1.5,"carbs":0}}]'
 python3 eva_meals.py target michael --kcal 2200 --protein 36 --fat 28 --carbs 36
 python3 eva_meals.py suggest --file /tmp/week.json
+python3 eva_meals.py swap 2026-11-30/dinner/michael --json '{"mealId":"saba-miso"}'
+python3 eva_meals.py settings
 python3 eva_meals.py log --who michael --name 'Tonkotsu ramen' --kcal 900 --protein 35 --fat 40 --carbs 100
 ```
 
@@ -68,7 +70,13 @@ shows they were wrong. Ingredients you had to estimate the weight of get
 ## Numbers
 
 - **Nutrition is per serving**, in grams for protein, fat and carbohydrate.
-  Everyone listed on a planned item eats one serving.
+  Everyone listed on a planned item eats one serving unless the item has
+  `portions`: `{"michael": 1.25, "nozomi": 0.75}` (only 0.5, 0.75, 1, 1.25 or
+  1.5; kids always 1). Leave out anyone eating one serving.
+- **Snacks are not planned.** Each adult has a snack allowance (kcal a day, in
+  `settings`); it is set aside, so plan their meals to *target − allowance*.
+  Leave the snack slot empty. A snack logged from a photo comes out of the
+  allowance.
 - **Targets are percent of calories**, not grams: a daily `kcal` goal, and
   `protein`, `fat`, `carbs` as whole percents that **add up to 100**. One
   family member aims for 36% protein. `read` shows the grams each works out to
@@ -91,13 +99,24 @@ suggest meals for the week of …"* (or someone asks you directly).
      pork, rice, miso, seasonal vegetables. Nothing that needs a specialty shop.
    - **Simple dishes**: weeknight-easy, one pan or a teishoku. Repeat
      breakfasts are fine (people like a standard breakfast).
-   - Weekday lunch: the girls have **school lunch** (use the library's school
-     lunch meal if there is one); Michael and Nozomi may differ. Use `who`.
+   - **Who eats what comes from `settings`** (the board's message spells it
+     out too). Usually: breakfast and lunch are **each person's own** — one
+     item per adult with a target, `who: ["nozomi"]` — and dinner is **one
+     meal together**, with Mariko and Sarina joining (one serving each) and
+     each adult's share sized with `portions` so their day lands on target.
+     Don't plan breakfast or lunch for the girls unless settings say so.
+   - Repeats are welcome: the same breakfast every day, the same lunch Mon–Fri.
    - Leave a slot empty rather than invent something nobody will make.
-   - **Plan per person.** People eat differently (targets, tastes, school
-     lunch), so each item names its eaters in `who`. When several eat the same
-     dish, make it one item with all of them in `who` (the board shows it as
-     shared); when one person's meal differs, give them their own item.
+   - **The board's start choice and asks** (in its message): *fresh*, *last
+     week refreshed* (keep favourites, swap repeats) or *fill the gaps* (keep
+     what's planned, fill empty slots); and asks like "fish at least twice" or
+     "quick weeknight dinners". Do what they ask.
+   - **Give 3 alternates for every meal** in `alts`, keyed by the cell:
+     `DAY/SLOT/FIRST-EATER` (the first name in that item's `who`), e.g.
+     `"2026-11-30/dinner/michael": ["salmon", "oyakodon", "saba-miso"]`. These
+     are what the family swaps to with one tap, so make them real options for
+     that person and that slot (similar calories), from the library or new
+     meals you include in `meals`.
 3. Write the week to a file and `suggest --file`. New meals go in `meals` with
    an `id`, `name`, per-serving `nutrition`, `ingredients` and `portion` (both
    **required**: the board refuses a new meal without them), plus `image` and
@@ -114,12 +133,44 @@ suggest meals for the week of …"* (or someone asks you directly).
                "portion": "1 fillet with sauce (about 160 g)",
                "recipeUrl": "https://www.kurashiru.com/recipes/…",
                "image": "https://video.kurashiru.com/production/…/image.jpg"}],
-    "days": {"2026-11-30": {"breakfast": [{"mealId": "natto-rice", "who": ["mariko","sarina","nozomi","michael"]}],
-                            "dinner": [{"mealId": "saba-miso", "who": ["mariko","sarina","nozomi","michael"]}]}}}
+    "days": {"2026-11-30": {"breakfast": [{"mealId": "natto-rice", "who": ["nozomi"]},
+                                          {"mealId": "oyakodon", "who": ["michael"]}],
+                            "dinner": [{"mealId": "saba-miso", "who": ["michael","nozomi","mariko","sarina"],
+                                        "portions": {"michael": 1.25, "nozomi": 0.75}}]}},
+    "alts": {"2026-11-30/dinner/michael": ["salmon", "ginger-pork", "tofu-steak"],
+             "2026-11-30/breakfast/nozomi": ["yogurt-granola", "tamago-toast", "onigiri"]}}
    ```
 
-4. Reply with one short line. The family approves (**Use it**), previews, or
-   dismisses it on the board; you don't need to follow up.
+4. Reply with one short line. The family reviews it on the board as a draft
+   (swaps, portions, pins) and taps **Use this plan**; you don't need to follow up.
+   Only the new meals the week actually uses join the library.
+
+### Redo
+
+The board can ask for a **REDO** of your draft, listing cells to keep (the
+family pinned or changed them). Leave those exactly as they are and change the
+rest; the board puts the kept cells back anyway. `read` shows your draft with
+`pins`, `edited` and `alts`.
+
+### Something else for one meal
+
+*"…the family wants something with more protein for Tuesday 1 Dec dinner
+(Michael, Nozomi, Mariko, Sarina) instead of "Oyakodon"… `swap 2026-12-01/dinner/michael`"*.
+Find one dish that fits the ask and that person's day, then:
+
+```bash
+python3 eva_meals.py swap 2026-12-01/dinner/michael --json '{"mealId":"saba-miso","meals":[{...new meal, same shape as in suggest...}],"alts":["oyakodon"]}'
+```
+
+`meals` only when it's a new dish. The eaters and portions stay; the old meal
+becomes an alternate. Reply with one short line.
+
+## Settings
+
+`settings` shows them; the family changes them on the board (Meal planner →
+Settings). Set them only when someone asks you to:
+`settings --json '{"together":["dinner"],"dinnerJoin":["mariko","sarina"],"snack":{"nozomi":150,"michael":200}}'`
+(the whole object; snack in steps of 50, up to 1000).
 
 ## Adding a meal
 
@@ -198,4 +249,4 @@ meal) are the same thing: the plan is what was eaten.
 - "Set my protein to 36%." Change protein, take the difference from carbs
   unless they say otherwise, keep the total at 100, then `target`.
 - Edits to the grid itself are easiest on the board, but `slot` sets one slot
-  of one day if asked.
+  of one day if asked (`portions` work there too).

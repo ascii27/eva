@@ -28,11 +28,18 @@ Commands:
                                set someone's daily target; macros are whole percents
                                of calories adding up to 100
   target WHO --clear
-  slot DAY SLOT --json '[{"mealId","who":[...]}]'
+  slot DAY SLOT --json '[{"mealId","who":[...],"portions"?:{"michael":1.25}}]'
                                set one slot of one day (breakfast|lunch|dinner|snack)
   suggest --file week.json     push a suggested week: {"week": monday, "note"?,
                                "meals"? [new meals, each with "id"], "days":
-                               {"YYYY-MM-DD": {"dinner": [{"mealId","who"}]}}}
+                               {"YYYY-MM-DD": {"dinner": [{"mealId","who","portions"?}]}},
+                               "alts"? {"DAY/SLOT/FIRSTEATER": [up to 3 meal ids]}}
+  swap KEY --json '{"mealId","meals"?,"alts"?}'
+                               answer the family's ask for one meal of your suggested
+                               week: KEY is the cell the board named (DAY/SLOT/FIRSTEATER)
+  settings [--json '{...}']    show (or set) who eats what and the snack allowances:
+                               {"together": [slots eaten together], "dinnerJoin":
+                               [kids at dinner], "snack": {"nozomi": 150}}
   log --who W --name N --kcal K --protein P --fat F --carbs C
       [--day D] [--slot S] [--meal-id ID] [--save-as ID] [--id ID]
                                someone ate this (a food photo): the plan is the
@@ -49,6 +56,18 @@ import urllib.request
 
 URL = os.environ.get("WALLBOARD_URL", "https://eva-board.exe.xyz").rstrip("/")
 SLOTS = ["breakfast", "lunch", "dinner", "snack"]
+PORTIONS = (0.5, 0.75, 1, 1.25, 1.5)
+
+
+def cell_key(day: str, slot: str, item: dict) -> str:
+    """The board's name for one meal of a day: the alternates and swaps are keyed by it."""
+    return f"{day}/{slot}/{item['who'][0]}"
+
+
+def eaters(item: dict) -> str:
+    """"michael ×1.25, nozomi ×0.75, mariko": who eats it, and any portion that isn't one serving."""
+    p = item.get("portions") or {}
+    return ", ".join(f"{w} ×{p[w]:g}" if w in p and p[w] != 1 else w for w in item["who"])
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -123,7 +142,7 @@ def summary(v: dict) -> dict:
         names.setdefault(m["id"], m["name"])
 
     def plan(days: dict) -> dict:
-        return {d: {s: [f"{names.get(it['mealId'], it['mealId'])} ({', '.join(it['who'])})" for it in dp.get(s, [])]
+        return {d: {s: [f"{names.get(it['mealId'], it['mealId'])} ({eaters(it)})" for it in dp.get(s, [])]
                     for s in SLOTS if dp.get(s)} for d, dp in sorted(days.items())}
 
     weeks = v.get("weeks", [])
@@ -136,6 +155,7 @@ def summary(v: dict) -> dict:
             if not pl["kcal"]:
                 continue
             row[w] = {"planned_kcal": pl["kcal"], "planned_split": split(pl),
+                      **({"snack_allowance": t["snack"]} if t.get("snack") else {}),
                       **({"target_kcal": target["kcal"]} if target else {})}
         if row:
             totals[d] = row
@@ -144,7 +164,8 @@ def summary(v: dict) -> dict:
         "targets": v.get("targets", {}),
         "plan": {w: plan(by_week[w]) for w in weeks},
         "totals": totals,
-        "suggestion": v.get("suggestion") and {"week": v["suggestion"]["week"], "note": v["suggestion"].get("note"), "plan": plan(v["suggestion"]["days"])},
+        "settings": v.get("settings"),
+        "suggestion": v.get("suggestion") and suggestion(v["suggestion"], names, plan),
         "request": v.get("request"),
         "library": [f"{m['id']}: {m['name']} · {m['nutrition']['kcal']} kcal, {m['nutrition']['protein']} g protein"
                     + (" · standard" if m.get("standard") else "")
@@ -153,6 +174,19 @@ def summary(v: dict) -> dict:
         "one_offs_estimating": [f"{m['id']}: {m['name']}" + (f" (typed {m['nutrition']['kcal']} kcal)" if m['nutrition']['kcal'] else "")
                                 for m in v.get("library", []) if m.get("oneOff") and m.get("estimating")],
     }
+
+
+def suggestion(s: dict, names: dict, plan) -> dict:
+    """Your pending draft as the family has left it: what they pinned or changed, and what they asked for."""
+    out = {"week": s["week"], "note": s.get("note"), "plan": plan(s["days"])}
+    for k in ("pins", "edited"):
+        if s.get(k):
+            out[k] = s[k]
+    if s.get("asking"):
+        out["asking"] = {k: a["want"] for k, a in s["asking"].items()}
+    if s.get("alts"):
+        out["alts"] = {k: [names.get(i, i) for i in ids] for k, ids in s["alts"].items()}
+    return out
 
 
 def _add(day: str, n: int) -> str:
@@ -185,6 +219,8 @@ def main() -> None:
     t.add_argument("--clear", action="store_true")
     s = sp.add_parser("slot"); s.add_argument("day"); s.add_argument("slot", choices=SLOTS); s.add_argument("--json", required=True)
     g = sp.add_parser("suggest"); g.add_argument("--file", required=True)
+    w = sp.add_parser("swap"); w.add_argument("key"); w.add_argument("--json", required=True)
+    st = sp.add_parser("settings"); st.add_argument("--json")
     lg = sp.add_parser("log")
     lg.add_argument("--who", required=True); lg.add_argument("--name", required=True)
     for k in ("kcal", "protein", "fat", "carbs"):
@@ -221,6 +257,13 @@ def main() -> None:
     elif args.cmd == "suggest":
         with open(args.file, encoding="utf-8") as f:
             show(call("PUT", "/suggestion", load_json(f.read())))
+    elif args.cmd == "swap":
+        show(call("PUT", "/suggestion/cell", {"key": args.key, **load_json(args.json)}))
+    elif args.cmd == "settings":
+        if args.json:
+            show(call("PUT", "/settings", load_json(args.json)))
+        else:
+            show(call("GET", "").get("settings"))
     elif args.cmd == "log":
         body = {"who": args.who, "name": args.name,
                 "nutrition": {"kcal": args.kcal, "protein": args.protein, "fat": args.fat, "carbs": args.carbs}}

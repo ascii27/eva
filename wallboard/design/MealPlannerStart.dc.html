@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meal planner · start a plan</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#d6c7ae}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.eb{font-size:20px;line-height:26px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4b4034;margin:0}
+.chip{height:64px;padding:0 24px;border-radius:999px;background:#f1e6d3;border:2px solid #c9b89c;font-size:22px;font-weight:600;display:inline-flex;align-items:center;gap:10px}
+.chip.on{background:#0b6760;border-color:#0b6760;color:#fff}
+.start{flex:1;min-width:0;height:132px;box-sizing:border-box;padding:18px 22px;border-radius:20px;background:#f1e6d3;border:2px solid #c9b89c;text-align:left;display:flex;flex-direction:column;gap:6px}
+.start.on{background:#cfe9e1;border:3px solid #0b6760}
+.start b{font-size:24px;line-height:30px}
+.start span{font-size:18px;line-height:24px;color:#4b4034}
+.who{height:72px;padding:0 22px 0 10px;border-radius:999px;background:#f1e6d3;border:2px solid #c9b89c;font-size:22px;font-weight:600;display:inline-flex;align-items:center;gap:12px}
+.who.on{background:#cfe9e1;border-color:#0b6760}
+.av{border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none}
+</style>
+</helmet>
+<div style="width:1600px;height:920px;box-sizing:border-box;padding:40px 48px;background:#fffaf1;border:1px solid #c9b89c;border-radius:28px;font-family:Inter,system-ui,sans-serif;color:#1d1712;display:flex;flex-direction:column;gap:28px;overflow:hidden">
+
+  <div style="display:flex;align-items:center;gap:28px;min-height:72px">
+    <button type="button" style="height:72px;padding:0 28px 0 20px;border-radius:999px;background:#dccdb4;border:0;font-size:22px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Week</button>
+    <h2 style="margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:44px;line-height:52px;font-weight:600;letter-spacing:-0.01em">Plan a week with Eva</h2>
+    <span style="flex:1"></span>
+    <button type="button" style="height:72px;padding:0 26px 0 20px;border-radius:999px;background:#f1e6d3;border:0;font-size:22px;font-weight:600;display:flex;align-items:center;gap:10px;color:#1d1712"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+    <button type="button" aria-label="Close" style="width:72px;height:72px;border-radius:50%;background:#f1e6d3;border:0;display:grid;place-items:center;color:#4b4034"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div style="flex:1;min-height:0;display:flex;gap:40px">
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:28px">
+
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <p class="eb">Which week</p>
+        <div style="display:flex;gap:12px">
+          <sc-for list="{{weeks}}" as="w" hint-placeholder-count="3">
+            <button type="button" class="{{w.cls}}" onClick="{{w.pick}}">{{w.label}}<span style="font-weight:500;opacity:.8">{{w.sub}}</span></button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <p class="eb">Start from</p>
+        <div style="display:flex;gap:16px">
+          <sc-for list="{{starts}}" as="s" hint-placeholder-count="3">
+            <button type="button" class="{{s.cls}}" onClick="{{s.pick}}"><b>{{s.title}}</b><span>{{s.sub}}</span></button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <p class="eb">Anything to ask for? · tap any</p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <sc-for list="{{asks}}" as="a" hint-placeholder-count="8">
+            <button type="button" class="{{a.cls}}" onClick="{{a.toggle}}">{{a.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+
+    <div style="width:440px;flex:none;padding-left:32px;border-left:1px solid #c9b89c;display:flex;flex-direction:column;gap:18px">
+      <p class="eb">Eva plans to</p>
+      <div style="display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:20px;background:#f1e6d3">
+        <span class="av" style="width:48px;height:48px;background:#934606;color:#fff;font-size:17px">No</span>
+        <div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:21px">Nozomi</b><span style="font-size:18px;color:#4b4034"><span style="font-family:'Space Grotesk';color:#1d1712">1,200</span> kcal · <span style="font-family:'Space Grotesk';color:#0b6760">108 g</span> protein</span></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:20px;background:#f1e6d3">
+        <span class="av" style="width:48px;height:48px;background:#24559e;color:#fff;font-size:17px">Mi</span>
+        <div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:21px">Michael</b><span style="font-size:18px;color:#4b4034"><span style="font-family:'Space Grotesk';color:#1d1712">1,500</span> kcal · <span style="font-family:'Space Grotesk';color:#0b6760">125 g</span> protein</span></div>
+      </div>
+      <p style="margin:0;font-size:19px;line-height:27px;color:#4b4034">Each of you gets your own breakfast and lunch; dinner is together, sized to each target. Snack calories are set aside, not planned. Change any of it in Settings.</p>
+      <p style="margin:0;font-size:19px;line-height:27px;color:#4b4034">She uses your 14 meals and finds new ones on Kurashiru and Delish Kitchen: simple dishes, Ozeki and Sagaya ingredients.</p>
+      <span style="flex:1"></span>
+      <button type="button" style="height:96px;border-radius:999px;border:0;background:#0b6760;color:#fff;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:14px"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="5"/><path d="M9 11v2M15 11v2"/></svg>Ask Eva to plan it</button>
+      <p style="margin:0;font-size:18px;line-height:24px;color:#4b4034;text-align:center">Takes a few minutes. Nothing on the board changes until you tap Use this plan.</p>
+      <button type="button" style="height:64px;border-radius:999px;border:2px dashed #c9b89c;background:none;font-size:21px;font-weight:600;color:#1d1712;display:flex;align-items:center;justify-content:center;gap:10px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Just copy last week as it is</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1600,"height":920}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { week: 'next', start: 'fresh', kids: true, asks: { fish: true, quick: true, newr: true } }; }
+  renderVals() {
+    const s = this.state;
+    const weeks = [
+      { id: 'rest', label: 'This week', sub: '· rest of it' },
+      { id: 'next', label: 'Next week', sub: '· 30 Nov – 6 Dec' },
+      { id: 'after', label: 'Week after', sub: '· 7 – 13 Dec' },
+    ].map((w) => ({ ...w, cls: 'chip' + (s.week === w.id ? ' on' : ''), pick: () => this.setState({ week: w.id }) }));
+    const starts = [
+      { id: 'fresh', title: 'A fresh week', sub: 'Eva plans every meal to your targets' },
+      { id: 'last', title: 'Last week, refreshed', sub: 'Keeps the favourites, swaps the repeats' },
+      { id: 'fill', title: 'Fill the gaps', sub: 'Keeps the 4 meals you’ve planned, fills the rest' },
+    ].map((x) => ({ ...x, cls: 'start' + (s.start === x.id ? ' on' : ''), pick: () => this.setState({ start: x.id }) }));
+    const asks = [
+      ['fish', 'Fish twice'], ['quick', 'Quick weeknights'], ['newr', '2–3 new recipes'], ['batch', 'Batch-cook Sunday'],
+      ['samebf', 'Same breakfast daily'], ['kid', 'Kid-friendly dinners'], ['keeplunch', 'Keep our lunches'], ['fishfri', 'Fish Friday'],
+    ].map(([id, label]) => ({ label, cls: 'chip' + (s.asks[id] ? ' on' : ''), toggle: () => this.setState({ asks: { ...s.asks, [id]: !s.asks[id] } }) }));
+    return {
+      weeks, starts, asks,
+      kidsCls: 'who' + (s.kids ? ' on' : ''),
+      kidsSub: s.kids ? '· dinners' : '· not this week',
+      toggleKids: () => this.setState({ kids: !s.kids }),
+    };
+  }
+}
+</script>
+</body>
+</html>
