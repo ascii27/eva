@@ -12,7 +12,10 @@ The message you get is a **digest**. For each app it has:
 - a summary the script already counted and grouped ("1 session, 42 reviews, 35 got
   it; missed: …; by skill: …"). Trust the counts. You don't need to recount them.
 - `Raw items:`, one JSON object per line: `{"seq", "kind", "occurred_at", "data"}`.
-  Null fields are left out.
+  Null fields are left out. A big batch (a backfill, a long study day) keeps the
+  digest short by ending an app's raw items with "(N more raw items, seq a–b, left
+  out …)". The summary above it still counts those items. Work from the summary
+  for them, and count them as handled: mark through the app's highest seq.
 
 Each app is the only copy of its own data. Nobody else is going to interpret
 these events, so this run is where Eva learns what Michael actually did.
@@ -103,7 +106,9 @@ Do this last, once everything you decided to do is done:
 python3 ~/.hermes/eva-poll/eva_poll.py mark cadence <highest cadence seq> nihongo <highest nihongo seq>
 ```
 
-Mark only the apps in this digest, each with the highest `seq` you handled. If
+Mark only the apps in this digest, each with the highest `seq` you handled
+(for an app whose raw items were left out in part, that is the highest seq in
+its `## app (seq a–b)` heading). If
 part of the work failed, for example a routine write that didn't verify, don't
 mark that app. It will come back next tick.
 

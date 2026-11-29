@@ -68,6 +68,10 @@ from pathlib import Path
 from typing import Callable
 
 MAX_ITEMS_PER_APP = 500
+# hermes cuts a very long message off without saying so: the first backfill
+# (196 KB) lost its whole last section. Summaries always go in; raw items share
+# this budget, and what doesn't fit is named but left out.
+RAW_BUDGET_CHARS = 40_000
 PAGE_LIMIT = 200  # the feed's own cap
 ALERT_AFTER = timedelta(hours=2)  # 8 ticks
 FETCH_TIMEOUT = 30
@@ -455,13 +459,27 @@ def summarize_other(by_kind: dict) -> list[str]:
 SUMMARIZERS = {"cadence": summarize_cadence, "nihongo": summarize_nihongo, "trove": summarize_trove}
 
 
-def build_digest(new: "OrderedDict[str, list]", tick: str, tz: str) -> str:
+def raw_budgets(sizes: "OrderedDict[str, int]", total: int) -> dict:
+    """Split `total` across apps fairly: a small app gets all it needs, and what
+    it doesn't use goes to the others."""
+    budgets, remaining = {}, total
+    ordered = sorted(sizes.items(), key=lambda kv: kv[1])
+    for i, (app, size) in enumerate(ordered):
+        give = min(size, remaining // (len(ordered) - i))
+        budgets[app] = give
+        remaining -= give
+    return budgets
+
+
+def build_digest(new: "OrderedDict[str, list]", tick: str, tz: str, raw_budget: int = RAW_BUDGET_CHARS) -> str:
     counts = ", ".join(f"{app} {len(items)}" for app, items in new.items())
     out = [
         f"Eva intake, tick {tick}. Use the eva-intake skill.",
         f"New items from Eva's apps since the last tick: {counts}.",
         "The summary lines were counted by the poller; the raw items follow each app's summary.",
     ]
+    raw = OrderedDict((app, [compact(i) for i in items]) for app, items in new.items())
+    budgets = raw_budgets(OrderedDict((a, sum(len(l) + 1 for l in ls)) for a, ls in raw.items()), raw_budget)
     for app, items in new.items():
         seqs = [i.get("seq", 0) for i in items]
         out.append("")
@@ -470,7 +488,19 @@ def build_digest(new: "OrderedDict[str, list]", tick: str, tz: str) -> str:
         out.extend(f"- {line}" if not line.startswith("  ") else line for line in summarize(items, tz))
         out.append("")
         out.append("Raw items:")
-        out.extend(compact(i) for i in items)
+        used, kept = 0, 0
+        for line in raw[app]:
+            if used + len(line) + 1 > budgets[app]:
+                break
+            out.append(line)
+            used += len(line) + 1
+            kept += 1
+        if kept < len(items):
+            left = seqs[kept:]
+            out.append(
+                f"({len(left)} more raw items, seq {min(left)}–{max(left)}, left out to keep this digest short."
+                f" The summary above already counts them; treat them as handled through seq {max(seqs)}.)"
+            )
     return "\n".join(out) + "\n"
 
 

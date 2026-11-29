@@ -391,6 +391,27 @@ class Digest(unittest.TestCase):
         self.assertIn("- a: 2 items", text)
         self.assertIn("- b: 1 item", text)
 
+    def test_raw_items_share_a_budget_and_every_app_still_appears(self):
+        # The first live backfill (370 nihongo reviews, 196 KB) was cut off by
+        # hermes before the trove section; a big app must not crowd out a small one.
+        big = [item(n, "review_logged", session_id="s", skill="kanji", result="got_it", front="x" * 200)
+               for n in range(1, 301)]
+        small = [item(n, "saved", title="t") for n in range(1, 4)]
+        text = ep.build_digest(OrderedDict(nihongo=big, trove=small), "T", "UTC", raw_budget=5_000)
+        self.assertLess(len(text), 8_000)
+        trove = text[text.index("## trove"):]
+        self.assertEqual(sum(1 for l in trove.splitlines() if l.startswith("{")), 3)
+        nihongo = text[:text.index("## trove")]
+        kept = [json.loads(l)["seq"] for l in nihongo.splitlines() if l.startswith("{")]
+        self.assertTrue(kept and kept == list(range(1, len(kept) + 1)))
+        self.assertIn(f"({300 - len(kept)} more raw items, seq {len(kept) + 1}–300, left out", nihongo)
+        self.assertIn("handled through seq 300", nihongo)
+        self.assertIn("- 1 session, 300 reviews, 300 got it", nihongo)  # the summary still counts all
+
+    def test_budgets_give_leftovers_to_the_bigger_app(self):
+        self.assertEqual(ep.raw_budgets(OrderedDict(a=100, b=10_000, c=50), 1_000), {"a": 100, "b": 850, "c": 50})
+        self.assertEqual(ep.raw_budgets(OrderedDict(a=10, b=20), 1_000), {"a": 10, "b": 20})
+
 
 if __name__ == "__main__":
     unittest.main()

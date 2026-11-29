@@ -11,7 +11,7 @@ The hermes side is `hermes/skills/eva-intake/`.
 ```
 timer ─▶ eva_poll.py ─▶ GET /api/eva/changes?after=<cursor>   (each app, ≤500 items/tick)
              │ nothing new → exit 0
-             │ new → digest (counted and grouped in code)
+             │ new → digest (counted and grouped in code; raw items share a 40 KB budget)
              ▼
          POST 127.0.0.1:8642/v1/chat/completions  (X-Hermes-Session-Key: eva-intake)
              │ 200 → save cursors (atomically)
@@ -30,6 +30,10 @@ A target that has failed for 2 hours (8 ticks) gets one line in `#eva-direct`
 through `eva_slack.py post`. It gets one more line when it recovers, and nothing
 in between. The line doesn't mention the desk, so it isn't spoken. Any failure
 exits non-zero, so `systemctl --user status eva-poll` and the journal show it.
+
+The summary lines always go in. Raw items share `RAW_BUDGET_CHARS` (40 KB), and
+the digest names any it leaves out, because hermes truncates a very long message
+without saying so: the first live backfill (196 KB) lost its whole Trove section.
 
 ## Keys (`~/.hermes/.env`)
 
