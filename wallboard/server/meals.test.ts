@@ -431,6 +431,9 @@ test('the Start screen\'s choices reach Eva, with who eats what', () => {
   assert.match(msg, /Dinner: one meal together \(dinner also for Mariko and Sarina/);
   assert.match(msg, /Nozomi 150 kcal/);
   assert.match(msg, /3 alternates/);
+  // Lunch is an obento that changes day to day, not one lunch all week (ASC-72).
+  assert.match(msg, /Lunch is always an obento/);
+  assert.match(msg, /a different one each day/);
   // The same ask again soon just stands; a different one goes through.
   assert.equal(requestSuggestion(m, MON, 2, { start: 'last', asks: ['fish'] }), null);
   assert.ok(requestSuggestion(m, MON, 2, { start: 'fresh', asks: [] }));
@@ -510,6 +513,7 @@ test('asking Eva about one meal, and her answer', () => {
   const msg = cellMessage(m, key, 'fish');
   assert.match(msg, /something with fish for Monday 30 Nov dinner \(Michael, Nozomi, Mariko, Sarina\) instead of "Oyakodon"/);
   assert.match(msg, /swap 2026-11-30\/dinner\/michael/);
+  assert.match(msg, /Lunch is always an obento/);
   assert.equal(ok(unaskCell(m, key)).suggestion!.asking[key], undefined);
   // hermes answers with a new dish: eaters and portions stay, the old meal becomes an alternate.
   assert.match(String(swapCell(m, key, { mealId: 'cod' }, 5)), /no such meal/);

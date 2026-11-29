@@ -105,7 +105,14 @@ suggest meals for the week of …"* (or someone asks you directly).
      meal together**, with Mariko and Sarina joining (one serving each) and
      each adult's share sized with `portions` so their day lands on target.
      Don't plan breakfast or lunch for the girls unless settings say so.
-   - Repeats are welcome: the same breakfast every day, the same lunch Mon–Fri.
+   - **Lunch is always an obento** (a packed bento box: rice with a few
+     okazu — tamagoyaki, karaage, shogayaki, salmon, simmered or blanched
+     vegetables — that keeps until noon). **A different obento each day**: one
+     may come back once or twice in the week, but never the same lunch every
+     day. Lunch alternates are obento too. Find them on bento recipe pages
+     (Kurashiru's お弁当, Delish Kitchen, Just One Cookbook's bento) and save
+     them with `"slot": "lunch"`; the portion is the box ("1 bento box, about 400 g").
+   - Repeats are welcome at breakfast: the same breakfast every day is fine.
    - Leave a slot empty rather than invent something nobody will make.
    - **The board's start choice and asks** (in its message): *fresh*, *last
      week refreshed* (keep favourites, swap repeats) or *fill the gaps* (keep
