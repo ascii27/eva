@@ -1,6 +1,6 @@
 ---
 name: eva-intake
-description: Use when a message starts "Eva intake, tick …" or "Eva intake, weekly review …", or when asked what Eva learned from Michael's apps, how his workouts / weight / sleep / BP / Japanese study / reading have been trending, or what happened in them in the last 7 or 30 days. The tick is a digest of what changed in Michael's apps (Cadence workouts and vitals, nihongo-practice Japanese reviews, Trove reading), sent by the eva-poll timer; every item is already in a local store Eva can query. Covers what each kind means, what to do with it, which wiki pages to keep current, how to skip items already handled, and when to end without doing anything.
+description: Use when a message starts "Eva intake, tick …" or "Eva intake, weekly review …", or when asked what Eva learned from Michael's apps, how his workouts / weight / sleep / BP / Japanese study / reading have been trending, or what happened in them in the last 7 or 30 days. The tick is a digest of what changed in Michael's apps (Cadence workouts, vitals and food log, nihongo-practice Japanese reviews, Trove reading), sent by the eva-poll timer; every item is already in a local store Eva can query. Also covers Michael's food log and calorie trends. Covers what each kind means, what to do with it, which wiki pages to keep current, how to skip items already handled, and when to end without doing anything.
 ---
 
 # Eva intake: what Michael's apps report
@@ -64,7 +64,7 @@ goes up.
 
 ## 2. Read each kind
 
-### cadence: workouts and vitals (https://cadence-fitness.exe.xyz)
+### cadence: workouts, vitals and food (https://cadence-fitness.exe.xyz)
 
 Cadence has no coaching logic of its own. Eva owns all the tuning, and these
 events are how she senses what Michael did. All dates in `data` are local
@@ -73,12 +73,14 @@ calendar dates. `user_id` is the Cadence account: only Eva-coached accounts
 
 | kind | what it means | what Eva does |
 |---|---|---|
-| `workout_logged` | A session saved: `status` completed / partial / missed / swapped, `session_type`, `duration_minutes`, `rounds_completed`, `rating` 1–5, `readiness` great / tired / joint_pain, `swap_reason`, `variant` primary / fallback / swapped, `day_context`, `routine_version`. | Upsert by `log_id`: a re-save of the same day replaces the earlier one, and the latest `occurred_at` wins (the summary already folds re-saves in). A `fallback` on an office day is recorded as `partial`, which is constrained adherence, not a miss. |
+| `workout_logged` | A session saved or corrected: `status` completed / partial / missed / swapped, `session_type`, `duration_minutes`, `rounds_completed`, `rating` 1–5, `readiness` great / tired / joint_pain, `swap_reason`, `variant` primary / fallback / swapped, `day_context`, `routine_version`. | Upsert by `log_id`: a re-save of the same day replaces the earlier one, and the latest `occurred_at` wins (the summary already folds re-saves in). A `fallback` on an office day is recorded as `partial`, which is constrained adherence, not a miss. |
 | `milestone` | A 7, 14 or 30-day streak of planned days done. | A positive consistency signal, and a reason to consider progression, within the joint constraint. |
 | `routine_reverted` | Michael pressed Revert on a routine Eva pushed: `from_version` was rejected, and `to_version` is active again. | **Important.** Don't re-apply that change. Remember what it was and that he didn't want it. Ask why before tuning in that direction again. |
 | `session_delayed` | A session pushed back a day (`from_date` → `to_date`; `negated_*` is what the target day lost). | A timing adjustment, not a skip. One delay means nothing. A pattern (the same weekday, the same session type) is a reason to move that session. |
 | `session_delay_reverted` | The matching delay (`delay_id`) was undone. | Cancel whatever you drew from that delay. |
 | `health_logged` | Vitals for `entry_date`: weight, BP, pulse, sleep minutes and quality. Any field may be missing. | Recovery and readiness context, not adherence. Trends matter, single readings don't. Short or poor sleep together with `readiness: tired` supports easing load. |
+| `food_logged` | A food log entry added or changed (typed, searched, photo or label estimate, a saved meal, or you logging it from conversation). The entry as it now stands: `entry_id`, `local_date`, `meal`, `name`, `quantity`, `calories`, `protein_g` / `carbs_g` / `fat_g` (null means unknown, not zero), `source`, `confidence` for estimates, `dismissed`. | Upsert by `entry_id`. `dismissed: true` means he marked it as not eaten: the store keeps it but leaves it out of totals. Food is **context for the weight goal**, not a score: reason over daily totals and weekly averages (`recent cadence` shows each day's `food`), never comment on single meals. |
+| `food_deleted` | An entry was removed (`entry_id`, `local_date`). | Drop it. The store already takes it out of that day's totals. |
 
 **Joint longevity is the binding constraint.** `joint_pain` in `readiness` or
 `swap_reason` (often a `mobility` session) is the strongest signal in the feed.
@@ -91,6 +93,10 @@ Change one thing at a time, write the `reason` for Michael (he sees it in the
 app), and never re-apply a change he reverted. When the evidence is thin, leave
 the routine alone and just remember what you saw. Full contract:
 `docs/cadence-event-contract.md` in the cadence-fitness repo.
+
+Food is private. A patchy logging week (food on only a few days) makes the
+averages unreliable: say so rather than drawing conclusions. Calorie and weight
+numbers are never spoken aloud in a shared room unless Michael asks for them.
 
 ### nihongo: Japanese study (https://spruce-cedar.exe.xyz)
 

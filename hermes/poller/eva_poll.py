@@ -391,7 +391,41 @@ def summarize_cadence(items: list, tz: str) -> list[str]:
                 parts.append(f"sleep {m // 60}h{m % 60:02d}{q}")
             lines.append(f"  - {day}: {', '.join(parts) or 'no values'}")
 
+    lines.extend(summarize_food(by_kind.pop("food_logged", []), by_kind.pop("food_deleted", [])))
+
     lines.extend(summarize_other(by_kind))
+    return lines
+
+
+def summarize_food(logged: list, deleted: list) -> list[str]:
+    """Cadence food log (ASC-63): the entries this tick changed, latest state per entry_id.
+    These are changes, not day totals: `eva_store.py recent cadence` has the totals."""
+    if not logged and not deleted:
+        return []
+    latest: dict[str, dict | None] = {}
+    for it in sorted(logged + deleted, key=lambda i: i.get("seq", 0)):
+        d = it.get("data") or {}
+        key = d.get("entry_id") or f"seq{it.get('seq')}"
+        latest[key] = None if it.get("kind") == "food_deleted" else d
+    kept = [d for d in latest.values() if d is not None]
+    removed = len(latest) - len(kept)
+    counts = []
+    if kept:
+        counts.append(f"{len(kept)} {'entry' if len(kept) == 1 else 'entries'} logged or changed")
+    if removed:
+        counts.append(f"{removed} removed")
+    lines = ["food: " + ", ".join(counts)]
+    for d in sorted(kept, key=lambda d: (d.get("local_date") or "", d.get("meal") or "")):
+        parts = []
+        if d.get("calories") is not None:
+            parts.append(f"{d['calories']:g} kcal")
+        if d.get("protein_g") is not None:
+            parts.append(f"{d['protein_g']:g} g protein")
+        if d.get("source"):
+            parts.append(str(d["source"]))
+        if d.get("dismissed"):
+            parts.append("dismissed (not eaten)")
+        lines.append(f"  - {d.get('local_date', '?')} {d.get('meal', '?')}: {d.get('name', '?')} ({', '.join(parts)})")
     return lines
 
 

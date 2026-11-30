@@ -495,6 +495,23 @@ class Digest(unittest.TestCase):
         self.assertIn("2026-11-28: weight 80.9 kg, sleep 7h25 (quality 4/5)", text)
         self.assertIn("routine reverted: Michael rejected v4, back on v3", text)
 
+    def test_cadence_food_upserts_by_entry_id_and_counts_removals(self):
+        items = [
+            item(10, "food_logged", entry_id="f1", local_date="2026-11-29", meal="lunch", name="Onigiri",
+                 calories=210, protein_g=7, source="photo_estimate"),
+            item(11, "food_logged", entry_id="f1", local_date="2026-11-29", meal="lunch", name="Onigiri",
+                 calories=420, protein_g=14, source="photo_estimate"),
+            item(12, "food_logged", entry_id="f2", local_date="2026-11-29", meal="snack", name="Chips",
+                 calories=150, dismissed=True),
+            item(13, "food_deleted", entry_id="f3", local_date="2026-11-28"),
+        ]
+        text = ep.build_digest(OrderedDict(cadence=items), "T", "Asia/Tokyo")
+        self.assertIn("food: 2 entries logged or changed, 1 removed", text)
+        self.assertIn("2026-11-29 lunch: Onigiri (420 kcal, 14 g protein, photo_estimate)", text)
+        self.assertNotIn("210 kcal", text.split("Raw items")[0])
+        self.assertIn("2026-11-29 snack: Chips (150 kcal, dismissed (not eaten))", text)
+        self.assertNotIn("food_logged: ", text)  # not left to the unknown-kind counter
+
     def test_trove_lists_saves_and_totals_reading(self):
         items = [
             item(1, "saved", "2026-11-20T02:00:00Z", title="NFRs as guardrails", source="Thoughtworks",

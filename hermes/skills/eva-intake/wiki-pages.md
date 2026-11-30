@@ -51,7 +51,7 @@ evening recap. Goal-related notes go first.
 | page | tags | links | Now covers |
 |---|---|---|---|
 | `habits` | routine, coaching | [[weekly-schedule]], [[health-trends]], [[japanese-progress]] | workout adherence by week, office days vs WFH days, when he trains and studies (morning / evening), delays that keep landing on the same weekday |
-| `health-trends` | health, goals | [[health-tracking]], [[goals-and-focus]] | weight toward 68 kg, BP, pulse, sleep, readiness and joint-pain runs, rejected routine changes |
+| `health-trends` | health, goals | [[health-tracking]], [[goals-and-focus]] | weight toward 68 kg, BP, pulse, sleep, readiness and joint-pain runs, rejected routine changes, daily calories and protein against the weight trend (averages only, never single meals) |
 | `japanese-progress` | goals, coaching | [[goals-and-focus]], [[habits]] | streak, reviews and study days per week, accuracy by skill, cards missed repeatedly, suspended cards and what was tried for them |
 | `reading-interests` | goals, work | [[michael]], [[goals-and-focus]] | topics he saves and reads about, with a few titles; nothing to act on |
 | `eva-intake-log` | agent, system | [[memory-system]], [[eva-architecture]] | not a trend page: one line per day per app, newest first, e.g. `- 2026-11-29 nihongo: 42 reviews, 83%; 食べる missed again` |
