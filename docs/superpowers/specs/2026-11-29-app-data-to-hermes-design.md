@@ -1,6 +1,6 @@
 # How app data reaches hermes: retire Jester, poll the apps
 
-Linear: ASC-68. Status: **direction decided 2026-11-29 (Michael): deprecate hermes-jester. A 15-minute poll fetches from each app, and each app protects its feed with its own API key.** Nothing here is built. This doc is the contract the build tickets work from.
+Linear: ASC-68. Status: **direction decided 2026-11-29 (Michael): deprecate hermes-jester. A 15-minute poll fetches from each app, and each app protects its feed with its own API key.** Built and rolled out; Jester was retired on 2026-11-30 (see Migration). This doc was the contract the build tickets worked from.
 
 ## Why
 
@@ -115,6 +115,13 @@ Authorization: Bearer <app's Eva key>
 4. Run both paths for a few days. Then disable the old intake job and remove the senders (Cadence's drain and `jester.py`, nihongo's `hermes.ts`).
 5. Trove, once the reachability question is answered.
 6. Retire Jester: stop `jester.service`, archive the repo, delete the lectern-queenside VM. **Ask Michael before deleting the VM.** Its database is the only copy of anything it never delivered.
+
+### Jester retired (ASC-80, 2026-11-30)
+
+- **Senders at shutdown.** nihongo's sender was gone (ASC-79); its last attempts were 422s on Nov 29. The bookmark writer (`michael-iphone`) had been silent since Jul 10. The intake reader stopped on Nov 29 when its cron job was paused. **Cadence was still sending** (ASC-78 not yet done), so its outbox drain fails against a dead host until that ticket removes it. That loses nothing, because the poller reads Cadence directly.
+- **Undelivered items.** At shutdown Jester held 559 items: 2 bookmarks, 56 `cadence_event` and 501 `nihongo_event`. Two were unread, both Cadence `health_logged` entries from Nov 29 and Nov 30. The poller's store already held both (Cadence seq 53 and 54), so nothing was handed to hermes. The 40 nihongo posts Jester rejected with 422 never reached its database, but nihongo keeps them and its feed covers them.
+- **Export.** On Michael's Mac at `~/Archive/hermes-jester-2026-11-30/`: `jester.db` (a `.backup` taken after the service stopped, integrity checked), `jester.sql.gz` (a text dump of it), `jester.db.bak-predoc` (the July pre-migration backup), `jester-journal.log` (the service's whole journal), `jester.service` and `vm-code.tgz` (the deployed code, without `.venv` or `.env`). The deployed code matched GitHub.
+- **Done.** `jester.service` was stopped and disabled, the `hermes-jester` GitHub repo archived, and the lectern-queenside VM deleted with Michael's OK. The hermes-side leftovers (the paused intake job, `hermes_jester.py` and its token, and stale skill references) are ASC-81.
 
 ## Build tickets
 

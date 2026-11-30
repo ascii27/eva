@@ -54,7 +54,7 @@ it with a different `baseUrl` and two headers.
 `poller/eva_poll.py` runs from a systemd user timer every 15 minutes. It pages
 each app's `GET /api/eva/changes`, and only when something is new does it POST a
 digest to the API server with `X-Hermes-Session-Key: eva-intake`, which wakes the
-`eva-intake` skill. It replaces the Jester intake cron job (ASC-68). Before
+`eva-intake` skill. It replaces the Jester intake cron job (ASC-68). Jester itself was retired on 2026-11-30 (ASC-80). Before
 waking hermes it writes every item to a local SQLite store (`poller/eva_store.py`,
 ASC-83), which the trends, the weekly review and "what did you learn last run?"
 read. Install, state files and keys are in `poller/README.md`.

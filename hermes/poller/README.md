@@ -3,7 +3,8 @@
 `eva_poll.py` runs every 15 minutes on the hermes host (orbit-python) from a
 systemd user timer. It asks each of Eva's apps what changed since it last looked,
 and starts a hermes run only when something is new. A quiet tick is one GET per
-app and no LLM. It replaces the Jester intake cron job (ASC-68, ASC-77).
+app and no LLM. It replaces the Jester intake cron job (ASC-68, ASC-77). Jester was retired on
+2026-11-30 (ASC-80).
 
 Design: `docs/superpowers/specs/2026-11-29-app-data-to-hermes-design.md`, "The poller".
 The hermes side is `hermes/skills/eva-intake/`.
