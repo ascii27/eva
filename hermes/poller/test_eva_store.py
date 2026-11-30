@@ -40,6 +40,11 @@ def health(seq, n_back, **vals):
     return ev(seq, "health_logged", at(n_back), entry_date=day(n_back), **vals)
 
 
+def food(seq, n_back, entry_id, calories, meal="lunch", **extra):
+    return ev(seq, "food_logged", at(n_back), entry_id=entry_id, local_date=day(n_back), meal=meal,
+              name=f"food {entry_id}", calories=calories, protein_g=calories / 20, **extra)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -120,6 +125,30 @@ class Rollups(Base):
         self.store.ingest("cadence", [workout(2, 0, "completed", log_id="a", hour=2)], NOW)
         d = self.store.recent("cadence", 1, NOW)["days"][day(0)]
         self.assertEqual(d["status"], {"completed": 1})
+
+    def test_food_totals_upsert_by_entry_and_skip_dismissed_and_deleted(self):
+        self.store.ingest("cadence", [
+            food(1, 0, "a", 300), food(2, 0, "a", 500),          # edit: latest wins
+            food(3, 0, "b", 200, meal="snack", dismissed=True),  # not eaten
+            food(4, 0, "c", 400, meal="dinner"),
+            ev(5, "food_deleted", at(0), entry_id="c", local_date=day(0)),
+        ], NOW)
+        f = self.store.recent("cadence", 1, NOW)["days"][day(0)]["food"]
+        self.assertEqual((f["calories"], f["entries"], f["dismissed"]), (500, 1, 1))
+        self.assertEqual(f["by_meal"], {"lunch": 500})
+
+    def test_food_dates_come_from_the_entrys_local_date(self):
+        # Logged today for yesterday: counts toward yesterday.
+        self.store.ingest("cadence", [ev(1, "food_logged", at(0), entry_id="a", local_date=day(1), calories=300)], NOW)
+        self.assertIn("food", self.store.recent("cadence", 2, NOW)["days"][day(1)])
+
+    def test_a_food_entry_moved_to_another_day_counts_once(self):
+        self.store.ingest("cadence", [food(1, 1, "a", 300)], NOW)
+        self.store.ingest("cadence", [food(2, 0, "a", 300)], NOW)  # edited: local_date moved to today
+        days = self.store.recent("cadence", 2, NOW)["days"]
+        self.assertIsNone(days[day(1)]["food"])
+        self.assertEqual(days[day(0)]["food"]["calories"], 300)
+        self.assertEqual(self.store.recent("cadence", 7, NOW)["total"]["food_days"], 1)
 
     def test_recent_answers_seven_and_thirty_days(self):
         self.store.ingest("nihongo", [review(n, n) for n in range(0, 40)], NOW)
@@ -234,6 +263,18 @@ class Trends(Base):
         self.assertIn("## How Eva can help", text)
         self.assertIn("食べる", text)
         self.assertIn("+4.0 kg from the 68 kg goal", text)
+
+    def test_food_trend_and_patchy_logging_note(self):
+        self.store.ingest("cadence", [food(1, 0, "a", 2000), food(2, 2, "b", 1800), food(3, 9, "c", 2400)], NOW)
+        t = es.trends(self.store, NOW)
+        f = t["food"]
+        self.assertEqual(f["calories"]["last_7d"], 1900)
+        self.assertEqual(f["calories"]["prior_7d"], 2400)
+        self.assertEqual((f["days_logged_7d"], f["last_logged"]), (2, day(0)))
+        notes = es.help_notes(t)
+        self.assertIn(("habit", "food"), [(n["priority"], n["area"]) for n in notes])
+        text = es.render_review(t, notes)
+        self.assertIn("calories (kcal/day): last 7d 1900, prior 7d 2400", text)
 
     def test_an_empty_store_still_renders(self):
         t = es.trends(self.store, NOW)

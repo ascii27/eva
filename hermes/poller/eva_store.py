@@ -63,6 +63,8 @@ BACKUPS_KEPT = 7
 # Michael's goals, in priority order (wiki: concepts/goals-and-focus,
 # concepts/health-tracking). Notes are ordered goal → well-being → habit.
 WEIGHT_GOAL_KG = 68.0
+FOOD_KINDS = ("food_logged", "food_deleted")  # Cadence food log (ASC-63)
+FOOD_NUTRIENTS = ("calories", "protein_g", "carbs_g", "fat_g")
 PRIORITY = {"goal": 0, "wellbeing": 1, "habit": 2, "context": 3}
 
 SCHEMA = """
@@ -178,6 +180,8 @@ def event_local(item: dict, tz: str) -> tuple[str, int | None]:
         except ValueError:
             pass
     day = d.get("session_date") or d.get("entry_date")
+    if not day and str(item.get("kind") or "").startswith("food_"):
+        day = d.get("local_date")  # Cadence food log: the day the food counts toward
     if not day:
         day = local_dt.date().isoformat() if local_dt else str(item.get("occurred_at") or "")[:10] or "unknown"
     return str(day)[:10], (local_dt.hour if local_dt else None)
@@ -249,6 +253,8 @@ class Store:
                 if cur.rowcount:
                     new_rows.append(it)
                     touched.add(day)
+                    if kind in FOOD_KINDS:
+                        touched.update(self._food_days(app, (it.get("data") or {}).get("entry_id")))
             if new_rows and archive:
                 self._archive(app, new_rows, now)
             self._rebuild_rollups(app, touched, at)
@@ -303,6 +309,8 @@ class Store:
                 " WHERE app=? AND local_date=? ORDER BY occurred_at, seq",
                 (app, day),
             )
+            if app == "cadence":
+                rows = self._without_moved_food(app, day, list(rows))
             summary = DAILY.get(app, daily_generic)(rows)
             self.conn.execute(
                 "INSERT OR REPLACE INTO daily_summary (app, local_date, data, updated_at) VALUES (?,?,?,?)",
@@ -325,6 +333,36 @@ class Store:
                 "INSERT OR REPLACE INTO weekly_summary (app, week_start, data, updated_at) VALUES (?,?,?,?)",
                 (app, ws, json.dumps(WEEKLY.get(app, weekly_generic)(dailies), ensure_ascii=False, sort_keys=True), at),
             )
+
+    def _food_days(self, app: str, entry_id) -> set:
+        """Every day a food entry has had an event on (an edit can move it)."""
+        if not entry_id:
+            return set()
+        return {
+            r["local_date"]
+            for r in self.conn.execute(
+                "SELECT DISTINCT local_date FROM events WHERE app=? AND kind IN ('food_logged','food_deleted')"
+                " AND json_extract(data, '$.entry_id')=?",
+                (app, str(entry_id)),
+            )
+        }
+
+    def _without_moved_food(self, app: str, day: str, rows: list) -> list:
+        """Drop a day's events for food entries whose latest event is on another
+        day, so an entry moved to a different date counts only once."""
+        ids = {_data(r).get("entry_id") for r in rows if r["kind"] in FOOD_KINDS} - {None}
+        moved = set()
+        for entry_id in ids:
+            last = self.conn.execute(
+                "SELECT local_date FROM effective_events WHERE app=? AND kind IN ('food_logged','food_deleted')"
+                " AND json_extract(data, '$.entry_id')=? ORDER BY seq DESC LIMIT 1",
+                (app, str(entry_id)),
+            ).fetchone()
+            if last is not None and last["local_date"] != day:
+                moved.add(entry_id)
+        if not moved:
+            return rows
+        return [r for r in rows if not (r["kind"] in FOOD_KINDS and _data(r).get("entry_id") in moved)]
 
     def rebuild_rollups(self, now: datetime) -> int:
         """Recompute every rollup, one date at a time (never a whole-table load)."""
@@ -509,11 +547,17 @@ def _data(row) -> dict:
 
 def daily_cadence(rows) -> dict:
     workouts: dict[str, dict] = {}
+    foods: dict[str, dict | None] = {}
     health = None
     out: dict = {"delays": 0, "delays_undone": 0, "milestones": [], "reverted": []}
     for r in rows:
         d, kind = _data(r), r["kind"]
-        if kind == "workout_logged":
+        if kind == "food_logged":
+            # Upsert by entry_id; the event carries the entry as it now stands.
+            foods[str(d.get("entry_id") or f"seq{r['seq']}")] = d
+        elif kind == "food_deleted":
+            foods[str(d.get("entry_id") or f"seq{r['seq']}")] = None
+        elif kind == "workout_logged":
             # Upsert by log_id: rows arrive in occurred_at order, so the last wins.
             workouts[str(d.get("log_id") or f"seq{r['seq']}")] = {
                 "status": d.get("status"),
@@ -544,7 +588,21 @@ def daily_cadence(rows) -> dict:
     out["tired"] = sum(1 for w in ws if w["readiness"] == "tired")
     out["office_day"] = any(w["day_context"] == "office_day" for w in ws)
     out["health"] = health
+    out["food"] = food_day([f for f in foods.values() if f is not None])
     return out
+
+
+def food_day(entries: list) -> dict | None:
+    """A day's food totals. Dismissed entries (marked not eaten) are left out."""
+    eaten = [e for e in entries if not e.get("dismissed")]
+    if not entries:
+        return None
+    totals = {k: round(sum(float(e.get(k) or 0) for e in eaten), 1) for k in FOOD_NUTRIENTS}
+    by_meal: Counter = Counter()
+    for e in eaten:
+        by_meal[e.get("meal") or "?"] += float(e.get("calories") or 0)
+    return {**totals, "entries": len(eaten), "dismissed": len(entries) - len(eaten),
+            "by_meal": {m: round(v) for m, v in by_meal.items()}}
 
 
 def daily_nihongo(rows) -> dict:
@@ -603,6 +661,7 @@ def weekly_cadence(dailies: list) -> dict:
     hours: Counter = Counter()
     jp = tired = delays = 0
     health = [d.get("health") or {} for _, d in dailies]
+    food = [d["food"] for _, d in dailies if d.get("food") and d["food"].get("entries")]
     for _, d in dailies:
         status.update(d.get("status") or {})
         jp += d.get("joint_pain", 0)
@@ -628,6 +687,10 @@ def weekly_cadence(dailies: list) -> dict:
         "sleep_quality": _avg([h.get("sleep_quality") for h in health]),
         "health_days": sum(1 for h in health if h),
         "time_of_day": dict(hours),
+        # Food: averages over the days with food logged, not over 7.
+        "food_days": len(food),
+        "calories": _avg([f.get("calories") for f in food]),
+        "protein_g": _avg([f.get("protein_g") for f in food]),
     }
 
 
@@ -703,6 +766,7 @@ def trends(store: Store, now: datetime) -> dict:
         "as_of": today.isoformat(),
         "workouts": workout_trends(store, now),
         "health": health_trends(store, now),
+        "food": food_trends(store, now),
         "japanese": japanese_trends(store, now, today),
         "reading": reading_trends(store, now),
     }
@@ -762,6 +826,21 @@ def health_trends(store: Store, now: datetime) -> dict:
     out["short_sleep_nights_7d"] = sum(
         1 for day, h in days if (today - date.fromisoformat(day)).days < 7 and (h.get("sleep_minutes") or 999) < 360
     )
+    return out
+
+
+def food_trends(store: Store, now: datetime) -> dict:
+    """Food log: daily averages over logged days, and how complete the logging is."""
+    today = today_in(now, store.tz)
+    days = [(day, d["food"]) for day, d in store.daily("cadence", 35, now) if d.get("food") and d["food"].get("entries")]
+
+    def window(lo: int, hi: int, key: str):
+        return _avg([f.get(key) for day, f in days if lo <= (today - date.fromisoformat(day)).days < hi])
+
+    out = {k: {"last_7d": window(0, 7, k), "prior_7d": window(7, 14, k), "4wk_ago": window(28, 35, k)}
+           for k in FOOD_NUTRIENTS}
+    out["days_logged_7d"] = sum(1 for day, _ in days if (today - date.fromisoformat(day)).days < 7)
+    out["last_logged"] = days[-1][0] if days else None
     return out
 
 
@@ -893,6 +972,12 @@ def help_notes(t: dict) -> list[dict]:
     if j["streak_days"] in (7, 14, 30, 60, 100) or (j["streak_days"] and j["streak_days"] % 50 == 0):
         add("goal", "japanese", f"{j['streak_days']}-day study streak", "Acknowledge it once, briefly.", "morning brief")
 
+    f = t.get("food") or {}
+    if f.get("last_logged") and 0 < f["days_logged_7d"] <= 3:
+        add("habit", "food", f"food logged on {f['days_logged_7d']} of the last 7 days",
+            "Calorie averages are unreliable on patchy logging; offer to log by voice at the evening recap rather than nag.",
+            "evening recap")
+
     # --- well-being: sleep, BP, readiness
     sl = h["sleep_minutes"]["last_7d"]
     if sl is not None and sl < 390:
@@ -977,6 +1062,16 @@ def render_review(t: dict, notes: list[dict]) -> str:
     row("diastolic", "diastolic")
     row("sleep", "sleep_minutes", hm)
     row("sleep quality (1–5)", "sleep_quality")
+    out += ["", "## Food (Cadence food log; private, never read aloud)"]
+    f = t.get("food") or {}
+    if f.get("last_logged"):
+        out.append(f"- days logged in the last 7: {f['days_logged_7d']}; last logged {f['last_logged']}")
+        for label, key in (("calories (kcal/day)", "calories"), ("protein (g/day)", "protein_g")):
+            v = f[key]
+            g = lambda x: "–" if x is None else f"{x:g}"
+            out.append(f"- {label}: last 7d {g(v['last_7d'])}, prior 7d {g(v['prior_7d'])}, 4 weeks ago {g(v['4wk_ago'])}")
+    else:
+        out.append("- nothing logged in 5 weeks")
     out += ["", "## Japanese (nihongo-practice)"]
     out.append(f"- streak: {j['streak_days']} days; last studied {j['last_study_day'] or 'never'}")
     m = j["last_30d"]
