@@ -99,6 +99,32 @@ export function pushText(state: SentenceState, text: string): { state: SentenceS
   return { state: { pending }, sentences };
 }
 
+/**
+ * How long a sentence that is complete in all but the whitespace after it may
+ * wait for that whitespace before it is spoken anyway (ASC-91).
+ *
+ * splitIndex holds a terminator at the very end of the buffer, because more
+ * input could extend it. At the end of a reply nothing ever does, and the
+ * sentence waits for the ask to resolve and flush it. Usually that is at
+ * once. But a brain can deliver its last words and then stay busy — hermes
+ * doing a memory write after answering — and a reply's last words often sit
+ * alone in a fresh stream after a `[[pause]]` or `[[face]]`. A stream with
+ * no text is, to audioOut's watchdog, a dead one: it "drains" and the round
+ * settles with the question never asked. Long enough that a stream merely
+ * jittering mid-reply ("3." … "50") is not split; far shorter than any
+ * watchdog.
+ */
+export const SENTENCE_SETTLE_MS = 1000;
+
+/**
+ * True when what is pending is a whole sentence waiting only for what follows
+ * it — so if nothing follows soon, it can be released as it is.
+ */
+export function settled(state: SentenceState): boolean {
+  const t = state.pending.trimEnd();
+  return t.length > 0 && SENTENCE_END.includes(t[t.length - 1]) && !spanOpen(t) && !!speakableFromMrkdwn(t).trim();
+}
+
 /** Whatever is left when the stream ends, flattened. May be empty. */
 export function flushPending(state: SentenceState): string {
   return speakableFromMrkdwn(state.pending);

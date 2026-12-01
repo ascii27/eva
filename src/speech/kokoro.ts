@@ -232,6 +232,8 @@ async function runStream(
 ): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const audioOut = require('./audioOut') as typeof import('./audioOut');
+  /** The native loop has returned. Until then it owns the shared input buffer. */
+  let nativeDone = false;
   try {
     s.sink = audioOut.beginUtterance({
       onFirstAudio: () => {
@@ -243,6 +245,20 @@ async function runStream(
         if (s.stopped) return;
         s.stopped = true;
         if (current === s) current = null;
+        // A real drain comes after finishInput, so the loop is already gone.
+        // A forced one (audioOut's watchdog) can land while it is still
+        // running — and, for a stream never end()ed, waiting for input that
+        // will never come (ASC-91). Left alone, that loop outlives the stream:
+        // the next one waits out streamTail's 2s fallback, then inserts its
+        // text into a buffer the orphan is still polling, which synthesizes
+        // it into a generator nobody reads and clears it on exit.
+        if (!nativeDone) {
+          try {
+            e.streamStop(true);
+          } catch {
+            // stopping an idle stream is harmless
+          }
+        }
         handlers.onDone();
       },
       onFlowing: (on) => {
@@ -269,6 +285,7 @@ async function runStream(
       if (s.stopped) return;
       s.sink.enqueue(chunk);
     }
+    nativeDone = true;
     if (!s.stopped) s.sink.finishInput();
   } catch (error) {
     if (s.stopped) return;
