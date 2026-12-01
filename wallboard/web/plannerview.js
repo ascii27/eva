@@ -8,7 +8,7 @@
 
 import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
-import { SLOT_LABEL, dayHead, kcal, mealOf, weekDays, weekLabel, weekName } from './meals.js';
+import { SLOT_LABEL, cadenceGoal, dayHead, kcal, mealOf, weekDays, weekLabel, weekName } from './meals.js';
 import {
   ADULTS, ASK_LABEL, KIDS, PORTIONS, STARTS, WANTS, altDelta, draftAverage, fracLabel, isNew, ourPicks, planScreen,
   plannedCount, plannerWeeks, portionOf, reviewRows, rowCells, spanWords,
@@ -245,7 +245,7 @@ function settingsView(mv) {
     const t = mv?.targets?.[w];
     const snack = st.snack?.[w] ?? 0;
     return `<div class="mp-pc"><div class="mp-pch">${avatar(w, 56, 20)}<b>${esc(person(w).name)}</b><span class="mp-grow"></span>
-        <span class="mp-sn">${t ? `<span class="mp-num big">${kcal(t.kcal)}</span> kcal a day · goals from Cadence` : 'No target · set goals in Cadence'}</span></div>
+        <span class="mp-sn">${t ? `<span class="mp-num big">${kcal(t.kcal)}</span> kcal a day${cadenceGoal(mv, w) ? ' · goals from Cadence' : ''}` : cadenceGoal(mv, w) ? 'No target · set goals in Cadence' : 'No target · set one under Targets'}</span></div>
       <div class="mp-line"><span class="mp-ll">Snack allowance<span>Set aside each day, not planned</span></span>
         <button type="button" class="mp-stp big" data-action="mp-snack" data-who="${w}" data-dir="-1" aria-label="Less" ${snack <= 0 ? 'disabled' : ''}>−</button>
         <span class="mp-num mp-sv">${snack}</span>

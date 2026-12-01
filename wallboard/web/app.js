@@ -29,7 +29,7 @@ import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel,
 import { formBody, formFor, mealsSheet, planPerson, todayCard } from './mealview.js';
 import { draftCard, togetherWho } from './plannerview.js';
 import { ADULTS, dinnerTonight, plannerWeek, plannerWeeks, replaceItem, reviewRows, rowCells, rowItem, stepPortion, stepSnack, toggleJoin } from './planner.js';
-import { SLOT_ICON, SLOT_LABEL, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
+import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, cadenceGoal, stepTarget, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1346,6 +1346,28 @@ async function mealAction(action, el) {
         sheet.preview = false;
       } catch { mealsFailed(); }
       finally { mealBusy.approve = false; renderSheet(); }
+      return;
+    }
+    case 'ml-target': case 'ml-target-set': {
+      // Only a goal set on the board: Cadence's are read-only here (ASC-90).
+      const who = el.dataset.who;
+      if (cadenceGoal(mv, who)) return;
+      const t = mv?.targets?.[who];
+      const next = action === 'ml-target-set' ? (t ? null : { ...DEFAULT_TARGET })
+        : t ? stepTarget({ kcal: t.kcal, protein: t.protein, fat: t.fat, carbs: t.carbs }, el.dataset.field, Number(el.dataset.dir)) : null;
+      if (!next) return;
+      try { await mealsCall('PUT', `/targets/${who}`, next); } catch { mealsFailed(); }
+      return;
+    }
+    case 'ml-target-clear': {
+      const who = el.dataset.who;
+      const t = mv?.targets?.[who];
+      if (!t || cadenceGoal(mv, who)) return;
+      const keep = { kcal: t.kcal, protein: t.protein, fat: t.fat, carbs: t.carbs };
+      try {
+        await mealsCall('DELETE', `/targets/${who}`);
+        showToast({ ok: true, title: `${person(who).name}’s target cleared`, sub: '', undo: () => mealsCall('PUT', `/targets/${who}`, keep).catch(() => mealsFailed('Couldn’t undo that')) });
+      } catch { mealsFailed(); }
       return;
     }
     default: return;

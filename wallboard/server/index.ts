@@ -36,6 +36,8 @@ const HERMES_TOKEN = process.env.HERMES_TOKEN || undefined;
 const CADENCE_TOKEN = process.env.CADENCE_TOKEN || undefined;
 /** Each board person's Cadence user id: "michael=<id>,nozomi=<id>". Cadence keeps no mapping of its own. */
 const CADENCE_PEOPLE = parseCadencePeople(process.env.CADENCE_PEOPLE);
+/** Their goals are Cadence's (the poller copies them); everyone else's are set on the board. */
+const CADENCE_GOALS = CADENCE_PEOPLE.map((p) => p.who);
 /** The board's public address, for the meal pictures Cadence loads. */
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://eva-board.exe.xyz').replace(/\/+$/, '');
 /** Changes on every restart; a board that sees a new one reloads itself, so a deploy reaches the wall. */
@@ -94,7 +96,7 @@ let broadcastDay = tokyoDay(Date.now());
 function broadcast(): void {
   const at = Date.now();
   broadcastDay = tokyoDay(at);
-  const v = view(state, at);
+  const v = view(state, at, CADENCE_GOALS);
   for (const c of clients) send(c, 'state', v);
 }
 
@@ -118,7 +120,7 @@ const reactor = HERMES_API_URL && HERMES_API_KEY && process.env.CHORE_REACT !== 
     now: Date.now,
     setTimer: (fn, ms) => setTimeout(fn, ms).unref(),
     clearTimer: (t) => clearTimeout(t as NodeJS.Timeout),
-    today: () => view(state, Date.now()).chores,
+    today: () => view(state, Date.now(), CADENCE_GOALS).chores,
     send: (message) => sendToHermes({ url: HERMES_API_URL, key: HERMES_API_KEY, model: process.env.HERMES_AGENT_MODEL?.trim() || 'hermes-agent' }, message, Date.now()),
     log: (line) => console.log(line),
   })
@@ -252,9 +254,9 @@ async function cacheMealImages(): Promise<void> {
 
 /**
  * The meal planner's routes, shared by hermes (/api/eva/meals…) and the board
- * (/api/meals…). `rest` is the path after the prefix. Suggestions, hermes'
- * library edits and the targets (copied from Cadence by the poller, ASC-90)
- * are hermes' alone. Nothing here records what was eaten: Cadence is the food
+ * (/api/meals…). `rest` is the path after the prefix. Suggestions and hermes'
+ * library edits are hermes' alone, and so are the targets of anyone in Cadence
+ * (copied by the poller, ASC-90); the board sets everyone else's. Nothing here records what was eaten: Cadence is the food
  * log. Returns false for a path that isn't a meals route.
  */
 async function mealsRoute(rest: string, method: string, req: IncomingMessage, res: ServerResponse, from: 'eva' | 'board'): Promise<boolean> {
@@ -264,7 +266,7 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
   let p: RegExpMatchArray | null;
 
   // hermes' copy also says who is who in Cadence, so the poller can sync each person's goals (ASC-90).
-  if (rest === '' && method === 'GET') { json(res, 200, { ...mealsView(m, tokyoDay(at)), ...(eva ? { cadence: Object.fromEntries(CADENCE_PEOPLE.map((p) => [p.who, p.userId])) } : {}) }); return true; }
+  if (rest === '' && method === 'GET') { json(res, 200, { ...mealsView(m, tokyoDay(at), CADENCE_GOALS), ...(eva ? { cadence: Object.fromEntries(CADENCE_PEOPLE.map((p) => [p.who, p.userId])) } : {}) }); return true; }
 
   if ((p = rest.match(/^\/days\/([^/]+)\/([^/]+)$/)) && method === 'PUT') {
     const b = (await body(req)) as { items?: unknown } | null;
@@ -286,8 +288,9 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     mealsResult(res, copyWeek(m, b.from, b.to), { previous: weekPlan(m, b.to) });
     return true;
   }
-  // Goals come from Cadence (ASC-90): only hermes' poller writes the board's copy.
-  if ((p = rest.match(/^\/targets\/([^/]+)$/)) && eva) {
+  // Goals: for someone in Cadence (CADENCE_PEOPLE) only hermes' poller writes the
+  // board's copy (ASC-90); for anyone else the family sets them on the board.
+  if ((p = rest.match(/^\/targets\/([^/]+)$/)) && (eva || !CADENCE_GOALS.includes(p[1]))) {
     if (method === 'PUT') {
       const t = parseTarget(await body(req));
       if (typeof t === 'string') { json(res, 400, { error: t }); return true; }
@@ -467,7 +470,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!isHermes(req, HERMES_TOKEN)) return json(res, 401, { error: 'unauthorized' });
     const at = Date.now();
 
-    if (pathname === '/api/eva/state' && method === 'GET') return json(res, 200, view(state, at));
+    if (pathname === '/api/eva/state' && method === 'GET') return json(res, 200, view(state, at, CADENCE_GOALS));
 
     if (pathname === '/api/eva/chores' && method === 'PUT') {
       const b = await body(req);
@@ -547,7 +550,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     });
     res.write('retry: 3000\n\n');
     send(res, 'hello', { build: BUILD });
-    send(res, 'state', view(state, Date.now()));
+    send(res, 'state', view(state, Date.now(), CADENCE_GOALS));
     clients.add(res);
     // Logged both ways so a board that drops off can be traced (ASC-38).
     const ua = req.headers['user-agent'] ?? '-';
@@ -560,7 +563,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return;
   }
 
-  if (pathname === '/api/state' && method === 'GET') return json(res, 200, view(state, Date.now()));
+  if (pathname === '/api/state' && method === 'GET') return json(res, 200, view(state, Date.now(), CADENCE_GOALS));
 
   if (pathname === '/api/photos' && method === 'GET') return json(res, 200, { photos: photos.list() });
 

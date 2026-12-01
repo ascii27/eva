@@ -322,6 +322,7 @@ export interface ViewChore {
 export function view(
   s: BoardState,
   at: number,
+  cadenceGoals: string[] = [],
 ): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview; meals: MealsView } {
   const today = tokyoDay(at);
   const chores = s.chores.flatMap((c): ViewChore[] => {
@@ -331,7 +332,7 @@ export function view(
   });
   // Days that have passed are pruned at midnight; this hides them in the minute before that runs.
   const plans = planList(s.plans).filter((p) => p.day >= today);
-  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today) };
+  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today, cadenceGoals) };
 }
 
 /** Events with seq > after, oldest first, plus what hermes needs to spot a reset board. */

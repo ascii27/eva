@@ -237,6 +237,8 @@ test('the view: three weeks, totals for everyone with a target or a meal, recent
   m = ok(setSlot(m, '2026-11-01', 'lunch', [{ mealId: 'natto-rice', who: ['michael'] }])); // too old for the view
   const v = mealsView(m, '2026-12-02');
   assert.deepEqual(v.weeks, [LAST, MON, '2026-12-07']);
+  assert.deepEqual(v.cadenceGoals, []); // nobody in Cadence: every goal is the board's
+  assert.deepEqual(mealsView(m, '2026-12-02', ['michael']).cadenceGoals, ['michael']);
   assert.deepEqual(Object.keys(v.days).sort(), [LAST, MON]);
   assert.deepEqual(Object.keys(v.totals[MON]).sort(), ['mariko', 'michael']);
   assert.equal(v.totals[MON].mariko.planned.kcal, 620);

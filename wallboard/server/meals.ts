@@ -1036,9 +1036,11 @@ export interface MealsView {
   weeks: string[];
   /** Meals used most in the last few weeks, most first: the picker's "recent" order. */
   recent: string[];
+  /** Who has goals in Cadence (CADENCE_PEOPLE): read-only on the board. Everyone else's are set on the board. */
+  cadenceGoals: string[];
 }
 
-export function mealsView(m: MealsState, today: string): MealsView {
+export function mealsView(m: MealsState, today: string, cadenceGoals: string[] = []): MealsView {
   const thisWeek = mondayOf(today);
   const weeks = [addDays(thisWeek, -7), thisWeek, addDays(thisWeek, 7)];
   const from = weeks[0], to = addDays(weeks[2], 6);
@@ -1063,7 +1065,7 @@ export function mealsView(m: MealsState, today: string): MealsView {
   const named = new Set(Object.values(days).flatMap((dp) => Object.values(dp).flatMap((items) => (items ?? []).map((it) => it.mealId))));
   for (const id of named) if (m.library[id]?.archived) library.push(m.library[id]);
   const targets = Object.fromEntries(Object.entries(m.targets).map(([w, t]) => [w, { ...t, grams: targetGrams(t) }]));
-  return { library, days, targets, totals, suggestion: m.suggestion, request: m.request, settings: m.settings, asks: { ...ASKS }, weeks, recent };
+  return { library, days, targets, totals, suggestion: m.suggestion, request: m.request, settings: m.settings, asks: { ...ASKS }, weeks, recent, cadenceGoals: [...cadenceGoals] };
 }
 
 // ---- persistence ---------------------------------------------------------------
