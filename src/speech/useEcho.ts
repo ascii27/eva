@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { FaceMode } from '../face/types';
 import { type AskOptions, type AskResult, formatLatency } from '../round/ask';
-import { emptySentences, flushPending, pushText, type SentenceState } from '../round/sentences';
+import { emptySentences, flushPending, pushText, SENTENCE_SETTLE_MS, settled, type SentenceState } from '../round/sentences';
 import { emptyCues, flushCues, hasCues, pushCues, type CueItem } from '../round/cues';
 import type { FaceToken } from '../face/expression';
 import { beginAside, decideAside, noteTool, type AsideState } from './asides';
@@ -605,20 +605,45 @@ export function useEcho({
         speech.current = self;
       };
 
+      /**
+       * A tool started and no text has arrived since (ASC-91). onToolStart
+       * holds the stream that is open at that moment, but the cue player may
+       * be between streams then, draining one for a cue — and the stream it
+       * opens next plays text that arrived *before* the tool, so the silence
+       * after it is the tool's, and must be held just the same.
+       */
+      let toolGap = false;
+      let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
       /** Text of the reply, into the open stream (opening one if need be). */
       const sayText = (text: string) => {
         // Whitespace between two cues is not a reason to open a stream, and
         // nor is a bare token — a reply that is only [[done]] says nothing.
         if (!speech.current && !speakableFromMrkdwn(text).trim()) return;
         openSpeech();
-        // The answer is arriving: whatever gap a tool opened is over.
-        speech.current?.hold(false);
+        // Text that arrived after the tool started is the answer: the gap is
+        // over. Text queued from before it is not.
+        speech.current?.hold(toolGap);
         const r = pushText(sentences.current, text);
         sentences.current = r.state;
         for (const sentence of r.sentences) {
           spoken.current = spoken.current ? `${spoken.current} ${sentence}` : sentence;
           speech.current?.push(sentence);
         }
+        // A last sentence with nothing after it would otherwise wait for the
+        // ask to resolve — see SENTENCE_SETTLE_MS for why that can be never.
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = settled(sentences.current) ? setTimeout(releaseSettled, SENTENCE_SETTLE_MS) : null;
+      };
+
+      /** Nothing followed the pending sentence: speak it as it stands. */
+      const releaseSettled = () => {
+        settleTimer = null;
+        if (round !== epoch.current || !speech.current || !settled(sentences.current)) return;
+        const tail = flushPending(sentences.current);
+        sentences.current = emptySentences();
+        spoken.current = spoken.current ? `${spoken.current} ${tail}` : tail;
+        speech.current.push(tail);
       };
 
       // -- The cue player (ASC-59). ------------------------------------------
@@ -708,6 +733,7 @@ export function useEcho({
       const onDelta = (delta: string) => {
         if (round !== epoch.current) return;
         engaged = true;
+        toolGap = false;
         const r = pushCues(cues, delta);
         cues = r.state;
         queue.push(...r.items);
@@ -734,6 +760,7 @@ export function useEcho({
        */
       const onToolStart = (names: string[]) => {
         if (round !== epoch.current) return;
+        toolGap = true;
         if (__DEV__) {
           // Whether a stream is open here is exactly whether the model obeyed
           // the preamble rule — the one thing about this that cannot be

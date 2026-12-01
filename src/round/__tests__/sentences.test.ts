@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { emptySentences, flushPending, MAX_PENDING_CHARS, pushText, SENTENCE_END } from '../sentences';
+import { emptySentences, flushPending, MAX_PENDING_CHARS, pushText, SENTENCE_END, settled } from '../sentences';
+import { emptyCues, flushCues, pushCues, type CueItem } from '../cues';
 
 /** Feed deltas in order, collecting every sentence emitted along the way. */
 function feed(...deltas: string[]): { sentences: string[]; tail: string } {
@@ -142,5 +143,62 @@ describe('flushPending', () => {
 
   it('is empty when nothing is pending', () => {
     expect(flushPending(emptySentences())).toBe('');
+  });
+});
+
+describe('settled (ASC-91)', () => {
+  const pending = (text: string) => pushText(emptySentences(), text).state;
+
+  it('is a whole sentence waiting only for what follows it', () => {
+    expect(settled(pending('Who has been saying nice things?'))).toBe(true);
+    expect(settled(pending('Done. '))).toBe(false); // already emitted, nothing pending
+    expect(settled(pending('Done.'))).toBe(true);
+    expect(settled(pending('Fine!  '))).toBe(false); // whitespace follows: the splitter emits it
+  });
+
+  it('is not a sentence still being written', () => {
+    expect(settled(pending('Who has been saying'))).toBe(false);
+    expect(settled(emptySentences())).toBe(false);
+  });
+
+  it('is not a terminator inside an open span', () => {
+    expect(settled(pending('This is **really.'))).toBe(false);
+    expect(settled(pending('See [the doc.'))).toBe(false);
+  });
+
+  it('is not text with nothing to say', () => {
+    expect(settled(pending('**.**'))).toBe(false);
+  });
+
+  // The Dec 1 reply. Whatever follows the last cue is spoken in a stream of its
+  // own, and none of it is released by the splitter: the question waits for the
+  // ask to resolve and flush it. settled() is what lets it go sooner.
+  it('releases the words after the last cue, which the splitter alone holds back', () => {
+    const reply =
+      "I'll try not to let it go to my circuits. [[pause 1s]] [[face happy]] Who's been saying nice things, and what did they see me do?";
+    let cues = emptyCues();
+    const items: CueItem[] = [];
+    for (const chunk of reply.match(/.{1,7}/gs) ?? []) {
+      const r = pushCues(cues, chunk);
+      cues = r.state;
+      items.push(...r.items);
+    }
+    items.push(...flushCues(cues));
+    const kinds = items.map((i) => i.kind).filter((k, n, all) => k !== 'text' || all[n - 1] !== 'text');
+    expect(kinds).toEqual(['text', 'pause', 'text', 'face', 'text']);
+
+    // The segment after the face, as sayText feeds it.
+    let state = emptySentences();
+    const out: string[] = [];
+    const face = items.findIndex((i) => i.kind === 'face');
+    for (const item of items.slice(face + 1)) {
+      if (item.kind !== 'text') continue;
+      const r = pushText(state, item.text);
+      state = r.state;
+      out.push(...r.sentences);
+    }
+    expect(out).toEqual([]);
+    expect(settled(state)).toBe(true);
+    expect(flushPending(state)).toBe("Who's been saying nice things, and what did they see me do?");
   });
 });
