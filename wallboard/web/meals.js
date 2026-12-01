@@ -5,7 +5,7 @@
 // plan for last / this / next week, per-person targets with their grams, the
 // server's per-day totals, and Eva's suggested week.
 
-import { ORDER } from './household.js';
+import { ORDER, PEOPLE } from './household.js';
 
 export const SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
 export const SLOT_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack' };
@@ -157,20 +157,46 @@ export function panelPeople(mv, day, days = null) {
   return [...ORDER.filter((p) => ids.has(p)), ...[...ids].filter((p) => !ORDER.includes(p)).sort()];
 }
 
+/** Whose goals are Cadence's (read-only here); everyone else's are set on the board. */
+export const cadenceGoal = (mv, who) => !!mv?.cadenceGoals?.includes(who);
+
+/** What "Set a target" starts from; then −/+ to taste. Only for someone not in Cadence. */
+export const DEFAULT_TARGET = { kcal: 2000, protein: 30, fat: 30, carbs: 40 };
+export const KCAL_STEP = 50, KCAL_MIN = 800, KCAL_MAX = 6000;
+
 /**
- * Today's tracking for the active view, one row per person with a target (none: the
- * card hides): what today's plan gives them (never what was eaten: Cadence logs that), against the
- * target's calories and protein grams. Bars are fractions of the target, capped at 1.
+ * One −/+ step on a target. Calories move by 50; a macro moves by 1 point and
+ * carbohydrate gives or takes the difference (fat does, when carbohydrate is
+ * the one tapped), so the three always add up to 100. Null at a limit.
+ */
+export function stepTarget(t, field, dir) {
+  if (field === 'kcal') {
+    const kcal = Math.min(KCAL_MAX, Math.max(KCAL_MIN, t.kcal + dir * KCAL_STEP));
+    return kcal === t.kcal ? null : { ...t, kcal };
+  }
+  const other = field === 'carbs' ? 'fat' : 'carbs';
+  const v = t[field] + dir, o = t[other] - dir;
+  if (v < 0 || v > 100 || o < 0 || o > 100) return null;
+  return { ...t, [field]: v, [other]: o };
+}
+
+/**
+ * Today's tracking for the active view: one row per adult, plus anyone else with a
+ * target, in household order. What today's plan gives them (never what was eaten:
+ * Cadence logs that), against the target's calories and protein grams. Bars are
+ * fractions of the target, capped at 1. No target (no goal in Cadence yet) is
+ * `target: null`: the row still shows, because this card is the way into the planner.
  */
 export function trackRows(mv, today) {
   const ZERO = { kcal: 0, protein: 0, fat: 0, carbs: 0 };
   const ids = Object.keys(mv?.targets ?? {});
-  const who = [...ORDER.filter((p) => ids.includes(p)), ...ids.filter((p) => !ORDER.includes(p)).sort()];
+  const who = [...ORDER.filter((p) => !PEOPLE[p].kid || ids.includes(p)), ...ids.filter((p) => !ORDER.includes(p)).sort()];
   const frac = (n, of) => (of > 0 ? Math.min(1, n / of) : 0);
   return who.map((w) => {
-    const target = mv.targets[w];
-    const grams = target.grams ?? targetGrams(target);
+    const target = mv?.targets?.[w] ?? null;
     const planned = withSnack(mv?.totals?.[today]?.[w]) ?? ZERO;
+    if (!target) return { who: w, target, grams: null, planned, kcal: 0, protein: 0, verdict: null };
+    const grams = target.grams ?? targetGrams(target);
     return { who: w, target, grams, planned, kcal: frac(planned.kcal, target.kcal), protein: frac(planned.protein, grams.protein), verdict: dayVerdict(planned, target) };
   });
 }

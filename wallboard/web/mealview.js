@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
 import {
   SLOTS, SLOT_ICON, SLOT_LABEL, dayHead, dayShort, dayVerdict, kcal, macroSplit, mealMeta, mealOf,
-  pickerPage, shownDays, slotItems, withSnack, targetGrams, trackRows, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
+  pickerPage, shownDays, slotItems, withSnack, targetGrams, trackRows, cadenceGoal, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
 } from './meals.js';
 import { PORTIONS, fracLabel, portionOf } from './planner.js';
 import { plannerButton, plannerSheet } from './plannerview.js';
@@ -259,9 +259,12 @@ function picker(v, mv) {
 // Goals belong to Cadence (ASC-90): hermes' poller copies them here, so the tab
 // only shows them. No goal in Cadence is "No target".
 
-function shown(field, value, unit, sub) {
+/** One goal figure; with `who`, the −/+ steppers of a goal set on the board. */
+function shown(field, value, unit, sub, who = null) {
+  const step = (dir, sign, label) => `<button type="button" class="round-btn ml-sb" data-action="ml-target" data-who="${who}" data-field="${field}" data-dir="${dir}" aria-label="${label} ${field}">${sign}</button>`;
+  const v = `<span class="ml-sv"><span class="n">${esc(value)}</span><span class="u">${unit}</span></span>`;
   return `<div class="ml-step"><span class="ml-sk">${field === 'kcal' ? 'Calories' : field === 'carbs' ? 'Carbs' : field[0].toUpperCase() + field.slice(1)}</span>
-    <span class="ml-sv"><span class="n">${esc(value)}</span><span class="u">${unit}</span></span>
+    ${who ? `<div class="ml-sc">${step(-1, '−', 'Less')}${v}${step(1, '+', 'More')}</div>` : v}
     <span class="ml-ss">${esc(sub)}</span></div>`;
 }
 
@@ -269,11 +272,18 @@ function targetsBody(mv) {
   const rows = ORDER.map((w) => {
     const t = mv?.targets?.[w];
     const name = `${avatar(w, 56, 20)}<span class="ml-tname">${esc(person(w).name)}</span>`;
-    if (!t) return `<div class="ml-trow none">${name}<span class="ml-ss">No target</span></div>`;
-    const g = targetGrams(t);
-    return `<div class="ml-trow">${name}${shown('kcal', kcal(t.kcal), 'kcal', 'a day')}${shown('protein', t.protein, '%', `${g.protein} g`)}${shown('fat', t.fat, '%', `${g.fat} g`)}${shown('carbs', t.carbs, '%', `${g.carbs} g`)}</div>`;
+    const board = !cadenceGoal(mv, w);
+    const from = board ? '' : '<span class="ml-ss">From Cadence</span>';
+    if (!t) {
+      return board
+        ? `<div class="ml-trow none">${name}<button type="button" class="pill-btn pill-neutral" data-action="ml-target-set" data-who="${w}">${icon('plus', 26, 2)}Set a target</button></div>`
+        : `<div class="ml-trow none">${name}<span class="ml-ss">No target · set it in Cadence</span></div>`;
+    }
+    const g = targetGrams(t), by = board ? w : null;
+    return `<div class="ml-trow">${name}${shown('kcal', kcal(t.kcal), 'kcal', 'a day', by)}${shown('protein', t.protein, '%', `${g.protein} g`, by)}${shown('fat', t.fat, '%', `${g.fat} g`, by)}${shown('carbs', t.carbs, '%', `${g.carbs} g`, by)}
+      ${board ? `<button type="button" class="ml-x ml-tclear" data-action="ml-target-clear" data-who="${w}" aria-label="Clear ${esc(person(w).name)}’s target">${icon('close', 24, 2.4)}</button>` : from}</div>`;
   }).join('');
-  return `<div class="ml-targets">${rows}<p class="ml-tnote">Goals are set in Cadence, and show here within 15 minutes. Percent of calories; Eva plans each week to them.</p></div>`;
+  return `<div class="ml-targets">${rows}<p class="ml-tnote">Percent of calories; Eva plans each week to them. Someone using Cadence sets goals there, and they show here within 15 minutes. Everyone else sets them here: protein and fat take from carbs, carbs take from fat, so it always adds up to 100.</p></div>`;
 }
 
 // ---- details --------------------------------------------------------------------
@@ -445,7 +455,8 @@ export function todayCard(mv, today) {
   const bar = (f, tone, label) => `<span class="ml-ttrack" aria-label="${esc(label)}"><span class="ml-tfill ${tone}" style="width:${Math.round(f * 100)}%"></span></span>`;
   const tiles = rows.map((r) => `<div class="ml-tcol">
       <span class="ml-tp">${avatar(r.who, 30, 12)}<span class="ml-tnm">${esc(person(r.who).name)}</span>${r.verdict && r.planned.kcal ? `<b class="ml-tv ${r.verdict.tone}">${esc(r.verdict.word)}</b>` : ''}</span>
-      <span class="ml-tline"><span class="ml-tnum">${kcal(r.planned.kcal)}</span><span class="muted">/ ${kcal(r.target.kcal)} kcal</span>${bar(r.kcal, '', 'Calories against the target')}</span>
-      <span class="ml-tline"><span class="ml-tnum p">${Math.round(r.planned.protein)}</span><span class="muted">/ ${r.grams.protein} g protein</span>${bar(r.protein, 'p', 'Protein against the target')}</span></div>`).join('');
+      ${r.target ? `<span class="ml-tline"><span class="ml-tnum">${kcal(r.planned.kcal)}</span><span class="muted">/ ${kcal(r.target.kcal)} kcal</span>${bar(r.kcal, '', 'Calories against the target')}</span>
+      <span class="ml-tline"><span class="ml-tnum p">${Math.round(r.planned.protein)}</span><span class="muted">/ ${r.grams.protein} g protein</span>${bar(r.protein, 'p', 'Protein against the target')}</span>`
+      : `<span class="ml-tline"><span class="ml-tnum">${kcal(r.planned.kcal)}</span><span class="muted">kcal · No target</span></span>`}</div>`).join('');
   return `<span class="ml-ticon">${icon('dinner', 28)}</span><div class="ml-tcols" style="grid-template-columns: repeat(${rows.length}, minmax(0, 1fr))">${tiles}</div><span class="ml-tgo">${icon('next', 24, 2)}</span>`;
 }

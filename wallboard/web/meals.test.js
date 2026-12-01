@@ -88,12 +88,18 @@ test('the sheet renders every view without throwing, and escapes names', () => {
   assert.match(plan, /&lt;b&gt;Tofu/);
   assert.ok(!plan.includes('<b>Tofu'));
   assert.match(mealsSheet({ ...base, pick: { day: '2026-11-30', slot: 'dinner', who: ALL, page: 0 } }, mv, '2026-11-30'), /Who’s eating/);
-  // Targets are Cadence's: read-only, no steppers, "No target" for anyone without one (ASC-90).
-  const targets = mealsSheet({ ...base, tab: 'targets' }, mv, '2026-11-30');
-  assert.match(targets, /Goals are set in Cadence/);
+  // Someone in Cadence: their goal is read-only here (ASC-90). Everyone else's is set on the board.
+  const targets = mealsSheet({ ...base, tab: 'targets' }, { ...mv, cadenceGoals: ['michael', 'nozomi'] }, '2026-11-30');
   assert.match(targets, /2,200<\/span><span class="u">kcal/);
-  assert.match(targets, /No target/);
-  assert.doesNotMatch(targets, /Set a target|data-action="ml-target/);
+  assert.match(targets, /From Cadence/);
+  assert.match(targets, /No target · set it in Cadence/); // Nozomi: in Cadence, no goal yet
+  assert.doesNotMatch(targets, /data-who="(michael|nozomi)"/);
+  assert.match(targets, /data-action="ml-target-set" data-who="mariko"/); // not in Cadence
+  const onBoard = mealsSheet({ ...base, tab: 'targets' }, { ...mv, cadenceGoals: [] }, '2026-11-30');
+  assert.match(onBoard, /data-action="ml-target" data-who="michael" data-field="kcal" data-dir="1"/);
+  assert.match(onBoard, /data-action="ml-target-clear" data-who="michael"/);
+  assert.match(onBoard, /data-action="ml-target-set" data-who="nozomi"/);
+  assert.doesNotMatch(onBoard, /From Cadence/);
   assert.match(mealsSheet(base, { ...mv, suggestion: null }, '2026-11-30'), />Meal planner</);
   assert.match(mealsSheet(base, null, '2026-11-30'), />Meal planner</); // before the first state arrives
 });
@@ -133,7 +139,14 @@ test('details, form and today card render; grid meals open details', async () =>
   const pickDetail = mealsSheet({ ...base, pick: { day: '2026-11-30', slot: 'lunch', who: ['michael'], page: 0 }, detail: { id: 'salmon' } }, mv, '2026-11-30');
   assert.match(pickDetail, /Add it/);
   assert.match(mealsSheet({ ...base, form: { name: '<x>', slot: null, kcal: '', protein: '', fat: '', carbs: '', ingredients: [{ name: 'a', grams: '1' }] } }, mv, '2026-11-30'), /value="&lt;x&gt;"/);
-  assert.equal(todayCard(mv, '2026-11-30'), ''); // no targets: no card
+  // No targets (none from Cadence yet): the card still shows, since it is the way into the planner.
+  const bare = todayCard(mv, '2026-11-30');
+  assert.match(bare, /Nozomi[\s\S]*Michael/);
+  assert.doesNotMatch(bare, /Mariko|Sarina/);
+  assert.equal(bare.match(/No target/g)?.length, 2);
+  assert.doesNotMatch(bare, /ml-ttrack/);
+  const plannedBare = { ...mv, totals: { '2026-11-30': { michael: { planned: { kcal: 1500, protein: 120, fat: 40, carbs: 150 } } } } };
+  assert.match(todayCard(plannedBare, '2026-11-30'), /1,500<\/span><span class="muted">kcal · No target/);
   const withT = { ...mv, targets: { michael: { kcal: 2000, protein: 36, fat: 28, carbs: 36, grams: { protein: 180, fat: 62, carbs: 180 } } },
     totals: { '2026-11-30': { michael: { planned: { kcal: 1500, protein: 120, fat: 40, carbs: 150 } } } } };
   const card = todayCard(withT, '2026-11-30');
@@ -201,3 +214,14 @@ test('the week view: one person, a column per day, a day opens the day view; tar
   assert.doesNotMatch(day + html, /Quick add|ml-quick/);
 });
 
+test('a goal set on the board steps by 50 kcal and keeps the split at 100', async () => {
+  const { stepTarget, cadenceGoal } = await import('./meals.js');
+  const t = { kcal: 2000, protein: 30, fat: 30, carbs: 40 };
+  assert.deepEqual(stepTarget(t, 'kcal', 1), { ...t, kcal: 2050 });
+  assert.deepEqual(stepTarget(t, 'protein', 1), { ...t, protein: 31, carbs: 39 });
+  assert.deepEqual(stepTarget(t, 'carbs', -1), { ...t, carbs: 39, fat: 31 });
+  assert.equal(stepTarget({ ...t, kcal: 800 }, 'kcal', -1), null);
+  assert.equal(cadenceGoal({ cadenceGoals: ['michael'] }, 'michael'), true);
+  assert.equal(cadenceGoal({ cadenceGoals: ['michael'] }, 'nozomi'), false);
+  assert.equal(cadenceGoal(null, 'nozomi'), false);
+});
