@@ -1,0 +1,43 @@
+{
+  "_comment": "What hermes/install.py manages on the hermes host. Every hermes/skills/eva-* folder is a skill without being listed; an entry here only adds its env keys or verify commands. Paths on the host are relative to $HOME. See .claude/skills/hermes-install/SKILL.md.",
+  "host": "orbit-python.exe.xyz",
+  "skills": {
+    "eva-board-bubble": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
+    "eva-chores": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
+    "eva-events": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
+    "eva-meals": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
+    "eva-desk-slack": { "env": ["SLACK_BOT_TOKEN"] }
+  },
+  "components": {
+    "poller": {
+      "files": {
+        "hermes/poller/eva_poll.py": ".hermes/eva-poll/eva_poll.py",
+        "hermes/poller/eva_store.py": ".hermes/eva-poll/eva_store.py",
+        "hermes/poller/eva-poll.service": ".config/systemd/user/eva-poll.service",
+        "hermes/poller/eva-poll.timer": ".config/systemd/user/eva-poll.timer",
+        "hermes/poller/eva-review.service": ".config/systemd/user/eva-review.service",
+        "hermes/poller/eva-review.timer": ".config/systemd/user/eva-review.timer"
+      },
+      "env": ["API_SERVER_KEY"],
+      "env_optional": [
+        "API_SERVER_PORT",
+        "EVA_APP_KEY", "CADENCE_BASE_URL",
+        "NIHONGO_EVA_API_KEY", "NIHONGO_EVA_URL",
+        "TROVE_EVA_API_KEY", "TROVE_EVA_URL",
+        "WALLBOARD_TOKEN", "WALLBOARD_URL"
+      ],
+      "verify": [
+        "python3 ~/.hermes/eva-poll/eva_poll.py --help",
+        "python3 ~/.hermes/eva-poll/eva_store.py --help",
+        "python3 ~/.hermes/eva-poll/eva_poll.py status"
+      ],
+      "active_units": ["eva-poll.timer", "eva-review.timer"],
+      "first_install": {
+        "run": ["systemctl --user enable --now eva-poll.timer eva-review.timer"],
+        "manual": [
+          "Set each app's starting cursor before the first tick, a few weeks back: python3 ~/.hermes/eva-poll/eva_poll.py --init cadence --from YYYY-MM-DD (and nihongo, trove). See hermes/poller/README.md."
+        ]
+      }
+    }
+  }
+}

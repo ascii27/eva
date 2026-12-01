@@ -36,6 +36,22 @@ it with a different `baseUrl` and two headers.
 - `config/api-server.example.env` — the settings, and the one that bites (the
   default bind is loopback, which a phone cannot reach).
 
+## Installing on the hermes host
+
+Everything here runs on `orbit-python.exe.xyz`. Install and update it with
+`hermes/install.py` (the `hermes-install` Claude Code skill drives it), never by
+hand-copying: it compares by checksum, copies only what differs, leaves tests out,
+restarts the gateway once if a skill changed (hermes caches its skill list), and
+verifies. `hermes/manifest.json` maps the non-skill parts (the poller and its
+units) to their host paths and lists each component's env keys, which are
+reported by name only. `~/.hermes/.env` stays managed by hand.
+
+```bash
+python3 hermes/install.py check                 # read-only
+python3 hermes/install.py install eva-meals     # prints the plan; --yes applies it
+python3 hermes/install.py verify
+```
+
 ## Skills
 
 - `skills/eva-board-bubble/` — Eva's speech bubble on the kitchen board. Also used when the board itself tells hermes the girls ticked chores (ASC-29; `wallboard/server/react.ts`).
@@ -99,7 +115,7 @@ board would cut an over-long message mid-sentence.
 
 Setup on the hermes host:
 
-1. Copy `skills/eva-board-bubble/` to `~/.hermes/skills/eva-board-bubble/`.
+1. `python3 hermes/install.py install eva-board-bubble --yes`.
 2. Add to `~/.hermes/.env`:
    ```
    WALLBOARD_URL=https://eva-board.exe.xyz

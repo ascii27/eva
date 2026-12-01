@@ -97,7 +97,7 @@ The hermes bridge (`src/hermes/`) — **two embodiments, one Eva.** The device o
 - `forgetAll` and `cycleModel` say what they can't do rather than quietly doing nothing — memory is server-side with `memory_write_api: false`, and the server ignores a bare `model` unless `direct_model_requests` is enabled.
 - `brainSessionId`'s stamp duplicates `history.ts`'s `sessionId` on purpose: a runtime import there is extensionless, which node's ESM resolver won't follow, and every probe in `scripts/` reaches `envHermesConfig()` through `config.ts`.
 
-- `hermes/` at the repo root is the Eva-back half (desk skills, API server config), not device code.
+- `hermes/` at the repo root is the Eva-back half (desk skills, API server config), not device code. It is installed on orbit-python only through `hermes/install.py` (the `hermes-install` skill): `check` is read-only, `install` needs the user's yes because a skill change restarts the gateway.
 
 Speech (`src/speech/`):
 - `stt.ts` lazy-requires `expo-speech-recognition` so Expo Go (no native module) still runs the face. **Privacy invariant: `requiresOnDeviceRecognition: true`, and refuse to listen rather than fall back to network recognition.** Note: the PRD's preferred `expo-speech-transcriber` was rejected — its realtime path never sets the on-device flag.
