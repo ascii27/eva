@@ -112,27 +112,30 @@ hermes: `API_SERVER_KEY` and `API_SERVER_PORT`, which are already there for the 
 
 ## Install on orbit-python
 
-```bash
-# from this repo
-ssh orbit-python.exe.xyz mkdir -p .hermes/eva-poll .config/systemd/user
-scp hermes/poller/eva_{poll,store}.py orbit-python.exe.xyz:.hermes/eva-poll/
-scp hermes/poller/eva-{poll,review}.{service,timer} orbit-python.exe.xyz:.config/systemd/user/
-scp -r hermes/skills/eva-intake orbit-python.exe.xyz:.hermes/skills/
+Install and update with the repo's install script, not scp (the
+`hermes-install` Claude Code skill, `.claude/skills/hermes-install/SKILL.md`):
 
+```bash
+python3 hermes/install.py check poller eva-intake          # read-only: what differs, which keys are missing
+python3 hermes/install.py install poller eva-intake --yes  # copy, daemon-reload, restart, verify
+```
+
+On a host that has never had the poller, install also enables `eva-poll.timer`
+and `eva-review.timer`. Before the first tick, set the cursors by hand (the
+script prints this step, because the dates are a choice):
+
+```bash
 ssh orbit-python.exe.xyz
-hermes gateway restart                       # the skill list is cached in-process
 python3 ~/.hermes/eva-poll/eva_poll.py status            # which apps have keys
 python3 ~/.hermes/eva-poll/eva_poll.py --init cadence --from 2026-11-08
 python3 ~/.hermes/eva-poll/eva_poll.py --init nihongo --from 2026-11-08
 python3 ~/.hermes/eva-poll/eva_poll.py --dry-run         # the digest the first tick will send
-export XDG_RUNTIME_DIR=/run/user/$(id -u)                # non-interactive ssh has no user bus otherwise
-systemctl --user daemon-reload && systemctl --user enable --now eva-poll.timer eva-review.timer
-journalctl --user -u eva-poll -n 50
+journalctl --user -u eva-poll -n 50                      # needs XDG_RUNTIME_DIR=/run/user/$(id -u) over non-interactive ssh
 ```
 
-Adding the store to a poller that is already running (ASC-83): copy
-`eva_store.py` next to `eva_poll.py` and the new skill, enable `eva-review.timer`,
-then fill the store with history. A backfill touches no cursor and wakes no one:
+Adding the store to a poller that is already running (ASC-83) was an install
+of `poller` and `eva-intake`, then `systemctl --user enable --now eva-review.timer`,
+then filling the store with history. A backfill touches no cursor and wakes no one:
 
 ```bash
 python3 ~/.hermes/eva-poll/eva_poll.py backfill cadence

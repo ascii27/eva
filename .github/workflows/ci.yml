@@ -55,7 +55,7 @@ jobs:
       - name: unittest in every hermes script directory
         run: |
           set -e
-          for d in hermes/poller hermes/skills/*/scripts; do
+          for d in hermes hermes/poller hermes/skills/*/scripts; do
             ls "$d"/test_*.py >/dev/null 2>&1 || continue
             echo "== $d"
             (cd "$d" && python -m unittest -v)
