@@ -177,13 +177,13 @@ export function altDelta(alt, cur) {
 export function ourPicks(mv, slot, skip) {
   const rank = new Map((mv?.recent ?? []).map((id, i) => [id, i]));
   const score = (m) => (m.standard ? 0 : m.slot === slot ? 1 : rank.has(m.id) ? 2 : 3);
-  return (mv?.library ?? []).filter((m) => !m.archived && !m.oneOff && !skip.includes(m.id) && (!m.slot || m.slot === slot || m.standard))
+  return (mv?.library ?? []).filter((m) => !m.archived && !skip.includes(m.id) && (!m.slot || m.slot === slot || m.standard))
     .sort((a, b) => score(a) - score(b) || (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name))
     .slice(0, 4);
 }
 
 /** A meal is new when it's one of the draft's own, not yet in our library. */
-export const isNew = (mv, id) => !(mv?.library ?? []).some((m) => m.id === id && !m.oneOff) && (mv?.suggestion?.meals ?? []).some((m) => m.id === id);
+export const isNew = (mv, id) => !(mv?.library ?? []).some((m) => m.id === id) && (mv?.suggestion?.meals ?? []).some((m) => m.id === id);
 
 /** One −/+ on a snack allowance. Null at a limit. */
 export function stepSnack(kcal, dir) {

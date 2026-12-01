@@ -12,14 +12,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { activityAfter, apply, balances, boardPayConflict, emptyState, isYen, parseChores, planCheck, reviveState, view, MAX_YEN, PANEL_NAME, type Action, type BoardState } from './state.ts';
 import { parseReport, planList, type EventSnapshot } from './plans.ts';
 import { tokyoDay } from './schedule.ts';
-import { enrollCookie, isBoard, isHermes, keyMatches } from './auth.ts';
+import { enrollCookie, isBoard, isCadence, isHermes, keyMatches } from './auth.ts';
 import { PhotoLibrary } from './photos.ts';
 import { IKEJIRI, startWeather } from './weather.ts';
 import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
 import { ChoreReactor, sendToHermes } from './react.ts';
 import {
-  approveSuggestion, archiveMeal, askCell, cellMessage, unapproveSuggestion, parseRequest, parseSettings, setDraftSlot, setPin, setSettings, swapCell, unaskCell, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, parseQuick, quickAdd, restoreMeal, copyWeek, dismissSuggestion, ate, mealsView, parseAte, parseItems, parseMeal,
+  approveSuggestion, archiveMeal, askCell, cellMessage, unapproveSuggestion, parseRequest, parseSettings, setDraftSlot, setPin, setSettings, swapCell, unaskCell, boardMeal, boardMealId, cancelRequest, estimateMessage, parseBoardMeal, restoreMeal, copyWeek, dismissSuggestion, mealsView, parseItems, parseMeal,
+  cadencePlan, isPlanDay, parseCadencePeople,
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
   upsertMeal, weekPlan, imagesWanted, setImageFile, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
@@ -31,6 +32,12 @@ const PORT = Number(process.env.PORT ?? 8080);
 const DATA = process.env.DATA_FILE ?? join(ROOT, 'data', 'state.json');
 const BOARD_TOKEN = process.env.BOARD_TOKEN || undefined;
 const HERMES_TOKEN = process.env.HERMES_TOKEN || undefined;
+/** Cadence reading the meal plan (ASC-90): read-only, GET /api/cadence/plan and nothing else. */
+const CADENCE_TOKEN = process.env.CADENCE_TOKEN || undefined;
+/** Each board person's Cadence user id: "michael=<id>,nozomi=<id>". Cadence keeps no mapping of its own. */
+const CADENCE_PEOPLE = parseCadencePeople(process.env.CADENCE_PEOPLE);
+/** The board's public address, for the meal pictures Cadence loads. */
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://eva-board.exe.xyz').replace(/\/+$/, '');
 /** Changes on every restart; a board that sees a new one reloads itself, so a deploy reaches the wall. */
 const BUILD = process.env.BUILD_ID ?? String(Date.now());
 
@@ -245,9 +252,10 @@ async function cacheMealImages(): Promise<void> {
 
 /**
  * The meal planner's routes, shared by hermes (/api/eva/meals…) and the board
- * (/api/meals…). `rest` is the path after the prefix. Library edits, photo logs and
- * suggestions are hermes' alone; the board can only star a meal, since nobody
- * types on the wall. Returns false for a path that isn't a meals route.
+ * (/api/meals…). `rest` is the path after the prefix. Suggestions, hermes'
+ * library edits and the targets (copied from Cadence by the poller, ASC-90)
+ * are hermes' alone. Nothing here records what was eaten: Cadence is the food
+ * log. Returns false for a path that isn't a meals route.
  */
 async function mealsRoute(rest: string, method: string, req: IncomingMessage, res: ServerResponse, from: 'eva' | 'board'): Promise<boolean> {
   const at = Date.now();
@@ -255,7 +263,8 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
   const eva = from === 'eva';
   let p: RegExpMatchArray | null;
 
-  if (rest === '' && method === 'GET') { json(res, 200, mealsView(m, tokyoDay(at))); return true; }
+  // hermes' copy also says who is who in Cadence, so the poller can sync each person's goals (ASC-90).
+  if (rest === '' && method === 'GET') { json(res, 200, { ...mealsView(m, tokyoDay(at)), ...(eva ? { cadence: Object.fromEntries(CADENCE_PEOPLE.map((p) => [p.who, p.userId])) } : {}) }); return true; }
 
   if ((p = rest.match(/^\/days\/([^/]+)\/([^/]+)$/)) && method === 'PUT') {
     const b = (await body(req)) as { items?: unknown } | null;
@@ -277,7 +286,8 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     mealsResult(res, copyWeek(m, b.from, b.to), { previous: weekPlan(m, b.to) });
     return true;
   }
-  if ((p = rest.match(/^\/targets\/([^/]+)$/))) {
+  // Goals come from Cadence (ASC-90): only hermes' poller writes the board's copy.
+  if ((p = rest.match(/^\/targets\/([^/]+)$/)) && eva) {
     if (method === 'PUT') {
       const t = parseTarget(await body(req));
       if (typeof t === 'string') { json(res, 400, { error: t }); return true; }
@@ -292,14 +302,6 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
     if (typeof input === 'string') { json(res, 400, { error: input }); return true; }
     const id = boardMealId(input.name, randomBytes(3).toString('hex'));
     mealsResult(res, boardMeal(m, id, input, at), { id });
-    askHermesToEstimate(id);
-    return true;
-  }
-  if (rest === '/quick' && method === 'POST' && !eva) {
-    const q = parseQuick(await body(req));
-    if (typeof q === 'string') { json(res, 400, { error: q }); return true; }
-    const id = boardMealId('quick-' + q.name, randomBytes(3).toString('hex'));
-    mealsResult(res, quickAdd(m, id, q, at), { id });
     askHermesToEstimate(id);
     return true;
   }
@@ -381,15 +383,6 @@ async function mealsRoute(rest: string, method: string, req: IncomingMessage, re
   }
   if (rest === '/suggestion/approve' && method === 'POST') { mealsResult(res, approveSuggestion(m, at)); return true; }
   if (rest === '/suggestion/unapprove' && method === 'POST' && !eva) { mealsResult(res, unapproveSuggestion(m, at)); return true; }
-  if (rest === '/ate' && method === 'POST' && eva) {
-    const a = parseAte(await body(req), at);
-    if (typeof a === 'string') { json(res, 400, { error: a }); return true; }
-    const r = ate(m, a, at);
-    if (typeof r === 'string') { json(res, 400, { error: r }); return true; }
-    if (r.meals) dispatch({ type: 'meals.set', meals: r.meals });
-    json(res, 200, { ok: true, ...r.result });
-    return true;
-  }
   return false;
 }
 
@@ -444,6 +437,29 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!keyMatches(key, BOARD_TOKEN)) return json(res, 403, { error: 'bad key' });
     res.writeHead(302, { 'set-cookie': enrollCookie(key), location: '/' });
     return void res.end();
+  }
+
+  // ---- Cadence reads the meal plan (its own read-only bearer token, ASC-90) ----
+  if (pathname.startsWith('/api/cadence/')) {
+    if (!isCadence(req, CADENCE_TOKEN)) return json(res, 401, { error: 'unauthorized' });
+    if (pathname !== '/api/cadence/plan') return json(res, 404, { error: 'not found' });
+    if (method !== 'GET') return json(res, 405, { error: 'method not allowed' });
+    const day = url.searchParams.get('day') || tokyoDay(Date.now());
+    if (!isPlanDay(day)) return json(res, 400, { error: 'day must be YYYY-MM-DD' });
+    const userId = url.searchParams.get('user_id') || null;
+    return json(res, 200, cadencePlan(state.meals, day, CADENCE_PEOPLE, userId,
+      (meal) => (meal.imageFile ? `${PUBLIC_URL}/meal-images/${meal.imageFile}` : meal.image)));
+  }
+
+  // Meal pictures: the board's cached copies of recipe photos, named by a hash.
+  // Public, so Cadence can show them beside the plan (ASC-90).
+  const pic = pathname.match(/^\/meal-images\/([a-f0-9]{16}\.jpg)$/);
+  if (pic && method === 'GET') {
+    try {
+      const buf = await readFile(join(MEAL_IMAGES, pic[1]));
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' });
+      return void res.end(buf);
+    } catch { return json(res, 404, { error: 'not found' }); }
   }
 
   // ---- hermes writes (bearer token) ----
@@ -638,14 +654,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' });
   if (method !== 'GET') return json(res, 405, { error: 'method not allowed' });
-  const pic = pathname.match(/^\/meal-images\/([a-f0-9]{16}\.jpg)$/);
-  if (pic) {
-    try {
-      const buf = await readFile(join(MEAL_IMAGES, pic[1]));
-      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000, immutable' });
-      return void res.end(buf);
-    } catch { return json(res, 404, { error: 'not found' }); }
-  }
   return serveStatic(res, pathname);
 }
 
@@ -661,6 +669,8 @@ server.listen(PORT, () => {
   console.log(`[wallboard] listening on :${PORT} (build ${BUILD})`);
   if (!BOARD_TOKEN) console.warn('[wallboard] BOARD_TOKEN unset — board is open (dev only)');
   if (!HERMES_TOKEN) console.warn('[wallboard] HERMES_TOKEN unset — push API is open (dev only)');
+  if (!CADENCE_TOKEN) console.warn('[wallboard] CADENCE_TOKEN unset — the Cadence plan endpoint is open (dev only)');
+  console.log(`[wallboard] Cadence people: ${CADENCE_PEOPLE.map((p) => p.who).join(', ') || 'none (CADENCE_PEOPLE unset)'}`);
   console.log(`[wallboard] chore reactions ${reactor ? 'on' : 'off'}`);
   void cacheMealImages();
 });

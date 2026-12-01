@@ -731,13 +731,10 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .ml-tname { width: 140px; font-size: 26px; font-weight: 600; }
 .ml-step { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ml-sk { font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: var(--label); text-transform: uppercase; color: var(--ink-muted); }
-.ml-sc { display: flex; align-items: center; gap: 10px; }
-.ml-sb { width: 64px; height: 64px; font-size: 34px; font-weight: 600; background: var(--surface-100); color: var(--ink); }
 .ml-sv { min-width: 116px; display: flex; align-items: baseline; justify-content: center; gap: 4px; }
 .ml-sv .n { font-family: var(--font-display); font-size: 40px; line-height: 48px; font-variant-numeric: tabular-nums; }
 .ml-sv .u { font-size: 18px; color: var(--ink-muted); }
 .ml-ss { font-size: 18px; line-height: 22px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.ml-tclear { margin-left: auto; }
 .ml-tnote { margin: 4px 0 0; font-size: 20px; line-height: 28px; color: var(--ink-muted); }
 
 /* Grid chips are buttons of their own (details); the cell around them opens the picker. */
@@ -870,12 +867,6 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 /* The foot of the rail: targets, set rarely, so small (2026-11-29). */
 .ml-tlink { margin-top: auto; align-self: flex-start; height: 52px; padding: 0 18px 0 14px; border-radius: 999px; background: none; display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; color: var(--ink-muted); }
 .ml-tlink:active { background: var(--surface-200); }
-/* Quick add beside "+": a one-off, not a meal to keep. */
-.ml-qadd { width: auto; padding: 0 18px; font-size: 18px; }
-.ml-add.wide + .ml-qadd { flex: none; }
-.ml-one { display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--ink-muted); }
-.ml-nfs.two { grid-template-columns: repeat(2, minmax(0, 220px)); }
-.ml-quick .ml-fside { width: 520px; }
 
 /* Week view, one person: a column per day, a row per slot, the day's calories at the foot. */
 .ml-week { flex: 1; min-height: 0; display: grid; grid-template-rows: 56px repeat(4, minmax(0, 1fr)) 36px; gap: 8px; }

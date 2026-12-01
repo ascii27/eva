@@ -1,4 +1,4 @@
-// Two credentials, because the two writers are different kinds of client.
+// Three credentials, because the clients are different kinds of thing.
 //
 // BOARD_TOKEN — the Echo Show. A kitchen screen can't do a login flow, so it is
 // enrolled once by opening /?key=<token>, which sets a long-lived cookie and
@@ -7,8 +7,12 @@
 // HERMES_TOKEN — Eva's back half pushing panels and chore lists. A bearer token,
 // and the only thing allowed to write anything other than marking a chore done.
 //
+// CADENCE_TOKEN — the Cadence app reading the meal plan (ASC-90). A bearer
+// token, read-only, and valid for GET /api/cadence/plan alone: it opens nothing
+// else, and the other two tokens don't open that route.
+//
 // An unset token means that check is off. That is for local dev only; the
-// deploy script generates both.
+// deploy script generates all three.
 
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
@@ -39,6 +43,12 @@ export function isHermes(req: IncomingMessage, hermesToken: string | undefined):
   if (!hermesToken) return true;
   const h = req.headers.authorization ?? '';
   return h.startsWith('Bearer ') && same(h.slice(7), hermesToken);
+}
+
+export function isCadence(req: IncomingMessage, cadenceToken: string | undefined): boolean {
+  if (!cadenceToken) return true;
+  const h = req.headers.authorization ?? '';
+  return h.startsWith('Bearer ') && same(h.slice(7), cadenceToken);
 }
 
 export function enrollCookie(token: string): string {

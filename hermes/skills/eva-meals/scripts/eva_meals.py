@@ -2,8 +2,9 @@
 """The family's weekly meal planner on the kitchen board (eva-board.exe.xyz).
 
 The board holds the plan; the family edits it by touch. This script is how you
-read it and change what only you can: the meal library, a suggested week,
-targets, and what someone actually ate. Standard library only. Configuration
+read it and change what only you can: the meal library and a suggested week.
+It records nothing eaten (Cadence is the food log) and sets no targets (they
+are Cadence's goals, copied to the board by the eva-poll poller) (ASC-90). Standard library only. Configuration
 comes from the environment:
 
   WALLBOARD_TOKEN   the board's HERMES_TOKEN (required)
@@ -11,7 +12,7 @@ comes from the environment:
 
 Commands:
 
-  read                         the planner, summarised: targets (with grams), last /
+  read                         the planner, summarised: targets from Cadence (with grams), last /
                                this / next week by meal name, Eva's pending suggestion
                                or the family's request, and the library
   library                      every meal in the library with its nutrition, as JSON
@@ -24,10 +25,6 @@ Commands:
   build --json '[...]'         nutrition for a meal built from ingredients:
                                [{"name","grams","per100":{"kcal","protein","fat","carbs"}}]
                                prints {"nutrition", "ingredients"} for `meal`
-  target WHO --kcal N --protein P --fat F --carbs C
-                               set someone's daily target; macros are whole percents
-                               of calories adding up to 100
-  target WHO --clear
   slot DAY SLOT --json '[{"mealId","who":[...],"portions"?:{"michael":1.25}}]'
                                set one slot of one day (breakfast|lunch|dinner|snack)
   suggest --file week.json     push a suggested week: {"week": monday, "note"?,
@@ -40,10 +37,6 @@ Commands:
   settings [--json '{...}']    show (or set) who eats what and the snack allowances:
                                {"together": [slots eaten together], "dinnerJoin":
                                [kids at dinner], "snack": {"nozomi": 150}}
-  log --who W --name N --kcal K --protein P --fat F --carbs C
-      [--day D] [--slot S] [--meal-id ID] [--save-as ID] [--id ID]
-                               someone ate this (a food photo): the plan is the
-                               log, so this changes the plan if it differs
 """
 
 import argparse
@@ -124,8 +117,6 @@ def split(n: dict):
 
 def missing(m: dict) -> list:
     """What a library meal still lacks for the family to cook and eat from it (fill these in)."""
-    if m.get("oneOff"):  # eaten once (quick add, unsaved photo): only its numbers matter
-        return ["nutrition"] if m.get("estimating") else []
     ings = m.get("ingredients") or []
     return [k for k, gone in (
         ("nutrition", m.get("estimating")),
@@ -169,10 +160,7 @@ def summary(v: dict) -> dict:
         "request": v.get("request"),
         "library": [f"{m['id']}: {m['name']} · {m['nutrition']['kcal']} kcal, {m['nutrition']['protein']} g protein"
                     + (" · standard" if m.get("standard") else "")
-                    + (f" · MISSING: {', '.join(missing(m))}" if missing(m) else "") for m in v.get("library", []) if not m.get("archived") and not m.get("oneOff")],
-        # Quick adds (one-offs) still waiting for their numbers: estimate and `meal <id>` them.
-        "one_offs_estimating": [f"{m['id']}: {m['name']}" + (f" (typed {m['nutrition']['kcal']} kcal)" if m['nutrition']['kcal'] else "")
-                                for m in v.get("library", []) if m.get("oneOff") and m.get("estimating")],
+                    + (f" · MISSING: {', '.join(missing(m))}" if missing(m) else "") for m in v.get("library", []) if not m.get("archived")],
     }
 
 
@@ -213,20 +201,10 @@ def main() -> None:
     m = sp.add_parser("meal"); m.add_argument("id"); m.add_argument("--json", required=True)
     a = sp.add_parser("archive"); a.add_argument("id")
     b = sp.add_parser("build"); b.add_argument("--json", required=True)
-    t = sp.add_parser("target"); t.add_argument("who")
-    for k in ("kcal", "protein", "fat", "carbs"):
-        t.add_argument(f"--{k}", type=int)
-    t.add_argument("--clear", action="store_true")
     s = sp.add_parser("slot"); s.add_argument("day"); s.add_argument("slot", choices=SLOTS); s.add_argument("--json", required=True)
     g = sp.add_parser("suggest"); g.add_argument("--file", required=True)
     w = sp.add_parser("swap"); w.add_argument("key"); w.add_argument("--json", required=True)
     st = sp.add_parser("settings"); st.add_argument("--json")
-    lg = sp.add_parser("log")
-    lg.add_argument("--who", required=True); lg.add_argument("--name", required=True)
-    for k in ("kcal", "protein", "fat", "carbs"):
-        lg.add_argument(f"--{k}", type=float, required=True)
-    for k in ("day", "slot", "meal-id", "save-as", "id"):
-        lg.add_argument(f"--{k}")
     args = ap.parse_args()
 
     if args.cmd == "read":
@@ -242,16 +220,6 @@ def main() -> None:
             show(build(load_json(args.json)))
         except ValueError as e:
             die(str(e), 2)
-    elif args.cmd == "target":
-        if args.clear:
-            show(call("DELETE", f"/targets/{args.who}"))
-        else:
-            body = {k: getattr(args, k) for k in ("kcal", "protein", "fat", "carbs")}
-            if None in body.values():
-                die("give --kcal, --protein, --fat and --carbs (or --clear)", 2)
-            if body["protein"] + body["fat"] + body["carbs"] != 100:
-                die("protein + fat + carbs must add up to 100 (percent of calories); nothing was sent", 2)
-            show(call("PUT", f"/targets/{args.who}", body))
     elif args.cmd == "slot":
         show(call("PUT", f"/days/{args.day}/{args.slot}", {"items": load_json(args.json)}))
     elif args.cmd == "suggest":
@@ -264,13 +232,6 @@ def main() -> None:
             show(call("PUT", "/settings", load_json(args.json)))
         else:
             show(call("GET", "").get("settings"))
-    elif args.cmd == "log":
-        body = {"who": args.who, "name": args.name,
-                "nutrition": {"kcal": args.kcal, "protein": args.protein, "fat": args.fat, "carbs": args.carbs}}
-        for k, attr in (("day", "day"), ("slot", "slot"), ("mealId", "meal_id"), ("saveAs", "save_as"), ("id", "id")):
-            if getattr(args, attr):
-                body[k] = getattr(args, attr)
-        show(call("POST", "/ate", body))
 
 
 if __name__ == "__main__":

@@ -56,9 +56,14 @@ The exe.dev proxy for this VM is **public**, so the app gates itself:
 |---|---|---|
 | The Echo Show | `BOARD_TOKEN` | Open `https://eva-board.exe.xyz/?key=<BOARD_TOKEN>` once. It sets a 10-year cookie and redirects to `/`. |
 | hermes | `HERMES_TOKEN` | `Authorization: Bearer <HERMES_TOKEN>` on `/api/eva/*`. |
+| Cadence | `CADENCE_TOKEN` | `Authorization: Bearer <CADENCE_TOKEN>` on `GET /api/cadence/plan`, and nothing else. Read-only; no other token opens that route (ASC-90). |
 
-Both are generated into `/etc/wallboard.env` on the first deploy:
-`ssh eva-board.exe.xyz sudo cat /etc/wallboard.env`.
+All three are generated into `/etc/wallboard.env` by the deploy (`CADENCE_TOKEN`
+on the first deploy that finds it missing):
+`ssh eva-board.exe.xyz sudo cat /etc/wallboard.env`. Give `CADENCE_TOKEN` to
+Cadence by hand. The same file holds `CADENCE_PEOPLE`, each board person's
+Cadence user id: `CADENCE_PEOPLE=michael=<cadence user id>,nozomi=<cadence user id>`
+(set by hand; restart after: `sudo systemctl restart wallboard`).
 
 ## Push API (hermes)
 
@@ -78,15 +83,76 @@ Both are generated into `/etc/wallboard.env` on the first deploy:
 
 | Method | Path | Body | Effect |
 |---|---|---|---|
-| `GET` | `/api/eva/meals` | — | The planner (also `meals` in every state): `{library, days, targets, totals, suggestion, request, settings, asks, weeks, recent}`. `days` covers last, this and next week (Mon–Sun, Tokyo) as `{"YYYY-MM-DD": {breakfast\|lunch\|dinner\|snack: [{mealId, who: [...], portions?: {who: 0.5\|0.75\|1.25\|1.5}}]}}` (no entry = one serving); `totals[day][who]` is `{planned, snack}`: planned nutrition with portions (the plan is the food log) and what's left of their snack allowance; `targets[who]` carries its `grams`. |
+| `GET` | `/api/eva/meals` | — | The planner (also `meals` in every state): `{library, days, targets, totals, suggestion, request, settings, asks, weeks, recent}`. `days` covers last, this and next week (Mon–Sun, Tokyo) as `{"YYYY-MM-DD": {breakfast\|lunch\|dinner\|snack: [{mealId, who: [...], portions?: {who: 0.5\|0.75\|1.25\|1.5}}]}}` (no entry = one serving); `totals[day][who]` is `{planned, snack}`: planned nutrition with portions and their daily snack allowance (never what was eaten: Cadence is the food log); `targets[who]` carries its `grams`. hermes' copy also has `cadence: {who: cadence user id}` (from `CADENCE_PEOPLE`), which the eva-poll poller reads to sync goals. |
 | `PUT` | `/api/eva/meals/library/<id>` | `{name, nutrition: {kcal, protein, fat, carbs}, slot?, icon?, ingredients?: [{name, grams, guessed?}], portion?, recipeUrl?, image? (https; the board caches it), standard?, note?}` | Add or edit a meal. Nutrition is **per serving**, macros in grams. Also how hermes fills in a meal the family typed without nutrition (`estimating: true`, `source: "board"`): it clears `estimating`. |
 | `DELETE` | `/api/eva/meals/library/<id>` | — | Archive it: out of the picker, past plans keep it. |
 | `PUT` | `/api/eva/meals/days/<day>/<slot>` | `{items: [{mealId, who, portions?}]}` | Set one slot (a set; `[]` empties it). Also the board's. |
 | `PUT` | `/api/eva/meals/settings` | `{together: [slots eaten together], dinnerJoin: [kids at dinner], snack: {who: kcal}}` | Who eats what, and each adult's snack allowance (steps of 50, ≤1000; set aside, never planned). The board's Settings; hermes only when asked. |
-| `PUT` | `/api/eva/meals/targets/<who>` | `{kcal, protein, fat, carbs}` | A daily calorie goal and each macro as a whole **percent of calories**, summing to 100. `DELETE` clears. Also the board's. |
+| `PUT` | `/api/eva/meals/targets/<who>` | `{kcal, protein, fat, carbs}` | The board's copy of someone's **Cadence goal**: a daily calorie goal and each macro as a whole **percent of calories**, summing to 100. `DELETE` clears it (no goal in Cadence: "No target"). Written only by the eva-poll poller (ASC-90); the board can't set targets. |
 | `PUT` | `/api/eva/meals/suggestion` | `{week: monday, days, meals?: [{id, name, nutrition, ingredients, portion, image?, recipeUrl?, …}], note?, alts?: {"DAY/SLOT/FIRST-EATER": [≤3 meal ids]}}` | Propose a week (a draft the family reviews). A new meal must have `ingredients` (one serving, grams) and `portion`. `alts` are her other picks per meal, for one-tap swaps. On a redo, the cells in the request's `keep` are put back from the old draft whatever she sends. Only new meals the approved week uses join the library. Answers the board's request. `DELETE` withdraws it. |
 | `PUT` | `/api/eva/meals/suggestion/cell` | `{key: "DAY/SLOT/FIRST-EATER", mealId, meals?: [new meal], alts?: [ids]}` | Answer the family's ask for one meal of the draft ("something with more protein"): eaters and portions stay, the old meal becomes an alternate. |
-| `POST` | `/api/eva/meals/ate` | `{who, name, nutrition, day?, slot?, mealId?, saveAs?, id?}` | Someone ate this (a food photo). The plan is the log, so this edits it: one of their planned meals in that slot → nothing changes (`change: "as-planned"`); otherwise their items there are replaced by it (`replaced`, with the old names in `was`; others sharing them keep theirs), or it is added (`added`). Day and slot default from the time. `saveAs` also adds it to the library; without it the meal is a one-off (`ate-<id>`, a `oneOff`, so it stays out of the picker, the library and copied weeks). A repeated `id` changes nothing more. |
+
+### Cadence reads the plan (ASC-90)
+
+Cadence is the family's food log and owns the nutrition goals; the board keeps
+the meal plan and nothing else about food. Cadence shows the planned meals in
+its log by reading:
+
+`GET https://eva-board.exe.xyz/api/cadence/plan?day=YYYY-MM-DD&user_id=<cadence user id>`
+with `Authorization: Bearer <CADENCE_TOKEN>` (any other token, or none: `401`).
+
+- `day` defaults to today in Tokyo (a bad one is `400`). `user_id` is optional
+  and filters to that person; an unknown id gives `people: []`.
+- People are those in `CADENCE_PEOPLE`, in its order. Cadence needs no mapping
+  of its own.
+
+```json
+{
+  "day": "2026-12-02",
+  "people": [
+    {
+      "user_id": "<cadence user id>",
+      "name": "Michael",
+      "slots": {
+        "breakfast": [
+          {
+            "meal_id": "oyakodon",
+            "name": "Oyakodon",
+            "servings": 1.25,
+            "nutrition": { "calories": 650, "protein_g": 32, "fat_g": 18, "carbs_g": 85 },
+            "image_url": "https://…"
+          }
+        ],
+        "lunch": [],
+        "dinner": []
+      },
+      "snack_allowance_kcal": 200
+    }
+  ]
+}
+```
+
+- `nutrition` is for the planned portion (per serving × `servings`), so Cadence
+  can log it as is; `null` while hermes is still estimating the meal.
+- `image_url` is the board's cached copy (`/meal-images/<file>`, public) when
+  there is one, else the recipe's own picture, else `null`.
+- `meal_id` is stable, so Cadence can record which planned meal an entry came from.
+- A slot with nothing planned is `[]`. Snacks are an allowance, never planned.
+  An unplanned day is never a `404`: the same shape with empty slots.
+- Logging something else in Cadence never changes the plan here.
+
+**Goals go the other way.** Each 15-minute tick, hermes' eva-poll poller
+(`hermes/poller/eva_poll.py`) reads `cadence` from `GET /api/eva/meals`, calls
+Cadence's `GET /api/food/goals?user_id=<id>` for each person, and when `current`
+(`{effective_from, calories, protein_pct, fat_pct, carbs_pct}`) differs from the
+board's target it `PUT`s it to `/api/eva/meals/targets/<who>` (or `DELETE`s it
+when Cadence has no complete goal). The Targets tab only shows them, and Eva's
+suggested weeks are planned to them.
+
+**The ASC-90 wipe.** Saved meals carry `schema: 2`. A state file from before it
+is wiped once on start: week plans, targets, Eva's draft, the family's request
+and every one-off (quick adds, unsaved food photos) go; the meal list and the
+settings stay.
 
 The board's "Ask Eva to plan it", "Redo unpinned" and "Ask Eva: More protein / Lighter / Quicker" post to hermes' API server (as chore reactions do, session `eva-board-meals-<day>`), when `HERMES_AGENT_URL`/`KEY` are set.
 
@@ -221,7 +287,7 @@ the weekend list to suggest one now and then.
   event is on, not past), or take it off. Last tap wins; a different day for an
   added event is a move. `400` with the reason for a bad day, `404` for an unknown event.
 - `GET /event-photos/<id>.jpg`: an event's photo (the panel's `image`).
-- Meals (ASC-69), touch only: `PUT /api/meals/days/<day>/<slot>` `{items}`, `PUT|DELETE /api/meals/targets/<who>`,
+- Meals (ASC-69), touch only: `PUT /api/meals/days/<day>/<slot>` `{items}`,
   `POST /api/meals/library` `{name, slot?, nutrition?, ingredients?, note?}` (a meal typed on the board; returns its `id`.
   No `nutrition` = `estimating: true` and the board asks hermes to fill it in), `PUT /api/meals/library/<id>` with the
   same body (edit) or just `{"standard": bool}` (the star), `DELETE /api/meals/library/<id>` (archive) and

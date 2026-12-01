@@ -27,6 +27,15 @@ seq the store doesn't hold, so nothing is marked handled before it is stored.
 Each wake is a `run` in the store, with the digest's summary and hermes' reply,
 so "what did Eva learn last run?" has an answer (`eva_store.py last-run`).
 
+Goals (ASC-90): each tick also copies each person's nutrition goal from
+Cadence to the kitchen board, which only reads it. The board says who is who
+(`cadence` in GET /api/eva/meals, from its CADENCE_PEOPLE); for each person the
+poller reads Cadence's GET /api/food/goals?user_id=<id> (`current`) and, when it
+differs from the board's target, PUTs it (or DELETEs it: no complete goal in
+Cadence is no target). A plain sync: hermes is not woken. Needs WALLBOARD_TOKEN
+(the board's HERMES_TOKEN, as the eva-meals skill uses) and the Cadence key;
+without either it is skipped.
+
 Failure visibility: per target (each app, and hermes) status.json keeps the
 last success and the last error. A target failing for ALERT_AFTER is posted
 once to #eva-direct through eva_slack.py, and once more when it recovers. Any
@@ -40,6 +49,7 @@ simply not polled (Trove also needs its URL).
   nihongo   NIHONGO_EVA_API_KEY,  NIHONGO_EVA_URL   (https://spruce-cedar.exe.xyz)
   trove     TROVE_EVA_API_KEY,    TROVE_EVA_URL     (no default: both must be set)
   hermes    API_SERVER_KEY, API_SERVER_PORT (8642), API_SERVER_MODEL_NAME (hermes-agent)
+  board     WALLBOARD_TOKEN, WALLBOARD_URL (https://eva-board.exe.xyz), for the goals sync
   EVA_POLL_DIR   state directory, default $HERMES_HOME/eva-poll
   EVA_SLACK      path to eva_slack.py, default $HERMES_HOME/skills/eva-desk-slack/scripts/eva_slack.py
   EVA_STORE_DIR  the store, default $EVA_POLL_DIR/store
@@ -146,6 +156,8 @@ class Config:
     slack_script: Path
     tz: str
     store_dir: Path | None = None  # None: <state_dir>/store
+    board_url: str = "https://eva-board.exe.xyz"
+    board_token: str = ""  # unset: no goals sync
 
     @property
     def store_path(self) -> Path:
@@ -178,6 +190,8 @@ def load_config(environ=os.environ) -> Config:
         slack_script=Path(get("EVA_SLACK", str(home / "skills/eva-desk-slack/scripts/eva_slack.py"))).expanduser(),
         tz=get("EVA_TZ", "Asia/Tokyo"),
         store_dir=Path(get("EVA_STORE_DIR", str(state_dir / "store"))).expanduser(),
+        board_url=get("WALLBOARD_URL", "https://eva-board.exe.xyz").rstrip("/"),
+        board_token=get("WALLBOARD_TOKEN"),
     )
 
 
@@ -585,6 +599,80 @@ def group_kinds(items: list) -> dict:
     return by
 
 
+# ----------------------------------------------------------- goals (ASC-90)
+
+GOAL_KEYS = ("kcal", "protein", "fat", "carbs")
+
+
+def goal_from_cadence(current) -> dict | None:
+    """Cadence's `current` goal as the board's target. None when there is no
+    goal: `current` is null, or lacks any of the four values (a goal in grams,
+    as Cadence served before ASC-89, is no goal: grams are never converted).
+    A goal that has all four but isn't whole numbers with the split adding up
+    to 100 is an error, so the board keeps what it has."""
+    if not isinstance(current, dict):
+        return None
+    raw = [current.get(k) for k in ("calories", "protein_pct", "fat_pct", "carbs_pct")]
+    if any(v is None for v in raw):
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < 0 for v in raw):
+        raise PollError(f"goal is not whole numbers: {current}")
+    kcal, p, f, c = (int(v) for v in raw)
+    if p + f + c != 100:
+        raise PollError(f"goal split adds up to {p + f + c}, not 100: {current}")
+    return {"kcal": kcal, "protein": p, "fat": f, "carbs": c}
+
+
+def _json(http: Http, method: str, url: str, headers: dict, body=None, what: str = "") -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    hdrs = {"Accept": "application/json", **headers, **({"Content-Type": "application/json"} if data else {})}
+    status, raw = http(method, url, hdrs, data, FETCH_TIMEOUT)
+    if status != 200:
+        raise PollError(f"{what or method} answered {status}: {raw[:200].decode(errors='replace')}")
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError as e:
+        raise PollError(f"{what or method}: not JSON: {e}") from e
+
+
+def sync_goals(cfg: Config, http: Http, dry_run: bool = False, log=print) -> str | None:
+    """Copy each mapped person's Cadence goal to the board when it differs.
+    Returns an error to record, or None. One person failing leaves the others
+    synced, and leaves that person's board target as it was."""
+    cadence = next((a for a in cfg.apps if a.name == "cadence"), None)
+    if cadence is None or not cfg.board_token:
+        return None
+    board = {"Authorization": f"Bearer {cfg.board_token}"}
+    meals = _json(http, "GET", f"{cfg.board_url}/api/eva/meals", board, what="board GET /api/eva/meals")
+    people = meals.get("cadence") or {}
+    targets = meals.get("targets") or {}
+    errors = []
+    for who, user_id in people.items():
+        try:
+            url = f"{cadence.base_url}/api/food/goals?" + urllib.parse.urlencode({"user_id": user_id})
+            r = _json(http, "GET", url, {"Authorization": f"Bearer {cadence.key}"}, what="Cadence GET /api/food/goals")
+            goal = goal_from_cadence(r.get("current"))
+        except PollError as e:
+            errors.append(f"{who}: {e}")
+            continue
+        have = targets.get(who)
+        have = {k: have.get(k) for k in GOAL_KEYS} if isinstance(have, dict) else None
+        if goal == have:
+            continue
+        log(f"goals: {who} {have or 'no target'} -> {goal or 'no target'}" + (" (dry run)" if dry_run else ""))
+        if dry_run:
+            continue
+        try:
+            path = f"{cfg.board_url}/api/eva/meals/targets/{urllib.parse.quote(who, safe='')}"
+            if goal is None:
+                _json(http, "DELETE", path, board, what="board DELETE target")
+            else:
+                _json(http, "PUT", path, board, goal, what="board PUT target")
+        except PollError as e:
+            errors.append(f"{who}: {e}")
+    return "; ".join(errors) or None
+
+
 # --------------------------------------------------------------------- alerting
 
 
@@ -689,6 +777,17 @@ def tick(cfg: Config, http: Http, slack: Slack, now: datetime, dry_run: bool = F
         if cursor != start:
             advanced[app.name] = cursor
 
+    # Cadence goals → the board (ASC-90): a plain copy, never a reason to wake hermes.
+    try:
+        goals_error = sync_goals(cfg, http, dry_run, log)
+    except PollError as e:
+        goals_error = str(e)
+    if goals_error:
+        ok = False
+        log(f"goals: {goals_error}")
+    if cfg.board_token and any(a.name == "cadence" for a in cfg.apps):
+        record(status, "goals", now, goals_error)
+
     if dry_run:
         if new:
             log(build_digest(new, iso(now), cfg.tz))
@@ -734,7 +833,7 @@ def tick(cfg: Config, http: Http, slack: Slack, now: datetime, dry_run: bool = F
     return ok
 
 
-LABELS = {"hermes": "the hermes intake run", "store": "the intake store"}
+LABELS = {"hermes": "the hermes intake run", "store": "the intake store", "goals": "the Cadence goals sync to the board"}
 
 
 # ---------------------------------------------------------------------- --init

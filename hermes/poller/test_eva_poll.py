@@ -438,6 +438,114 @@ class Review(unittest.TestCase):
             st.close()
 
 
+class FakeGoals:
+    """The board's meals API and Cadence's goals, in memory (ASC-90). Any other
+    URL goes to `rest` (the feeds and hermes)."""
+
+    def __init__(self, goals, targets=None, people=None, rest=None):
+        self.goals = goals  # user id -> Cadence's /api/food/goals body, or an int status
+        self.targets = dict(targets or {})
+        self.people = people if people is not None else {"michael": "u-mi", "nozomi": "u-no"}
+        self.rest = rest
+        self.writes = []
+
+    def __call__(self, method, url, headers, body, timeout):
+        p = urllib.parse.urlparse(url)
+        if p.hostname == "board.test":
+            assert headers["Authorization"] == "Bearer bt"
+            if p.path == "/api/eva/meals" and method == "GET":
+                return 200, json.dumps({"cadence": self.people, "targets": self.targets}).encode()
+            who = p.path.rsplit("/", 1)[1]
+            self.writes.append((method, who, json.loads(body) if body else None))
+            if method == "PUT":
+                self.targets[who] = json.loads(body)
+            else:
+                self.targets.pop(who, None)
+            return 200, b'{"ok": true}'
+        if p.path == "/api/food/goals":
+            assert headers["Authorization"] == "Bearer key-cadence"
+            g = self.goals[urllib.parse.parse_qs(p.query)["user_id"][0]]
+            return (g, b"nope") if isinstance(g, int) else (200, json.dumps(g).encode())
+        return self.rest(method, url, headers, body, timeout)
+
+
+def goals_config(state_dir):
+    cfg = config(state_dir, ["cadence"])
+    cfg.board_url, cfg.board_token = "https://board.test", "bt"
+    return cfg
+
+
+GOAL = {"effective_from": "2026-12-01", "calories": 2200, "protein_pct": 36, "fat_pct": 28, "carbs_pct": 36}
+
+
+class Goals(unittest.TestCase):
+    def test_cadence_goal_shapes(self):
+        self.assertEqual(ep.goal_from_cadence(GOAL), {"kcal": 2200, "protein": 36, "fat": 28, "carbs": 36})
+        self.assertEqual(ep.goal_from_cadence({**GOAL, "calories": 2200.0}), {"kcal": 2200, "protein": 36, "fat": 28, "carbs": 36})
+        self.assertIsNone(ep.goal_from_cadence(None))
+        self.assertIsNone(ep.goal_from_cadence({**GOAL, "fat_pct": None}))
+        # Today's Cadence (grams, before ASC-89): no goal, and never converted.
+        self.assertIsNone(ep.goal_from_cadence({"calories": 2200, "protein_g": 180, "fat_g": 70, "carbs_g": 200}))
+        with self.assertRaises(ep.PollError):
+            ep.goal_from_cadence({**GOAL, "fat_pct": 30})
+        with self.assertRaises(ep.PollError):
+            ep.goal_from_cadence({**GOAL, "protein_pct": 35.5, "carbs_pct": 36.5})
+
+    def test_copies_changed_goals_and_clears_missing_ones(self):
+        http = FakeGoals(
+            {"u-mi": {"current": GOAL}, "u-no": {"current": None}},
+            targets={"nozomi": {"kcal": 1800, "protein": 30, "fat": 30, "carbs": 40, "grams": {}}},
+        )
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(ep.sync_goals(goals_config(d), http, log=quiet))
+        self.assertEqual(http.writes, [
+            ("PUT", "michael", {"kcal": 2200, "protein": 36, "fat": 28, "carbs": 36}),
+            ("DELETE", "nozomi", None),
+        ])
+        # The same goals next tick: nothing to write.
+        http.targets["michael"]["grams"] = {"protein": 198}
+        http.writes.clear()
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(ep.sync_goals(goals_config(d), http, log=quiet))
+        self.assertEqual(http.writes, [])
+
+    def test_one_failure_leaves_that_target_alone_and_the_rest_synced(self):
+        http = FakeGoals({"u-mi": 500, "u-no": {"current": {**GOAL, "calories": 1700}}},
+                         targets={"michael": {"kcal": 2000, "protein": 30, "fat": 30, "carbs": 40}})
+        with tempfile.TemporaryDirectory() as d:
+            err = ep.sync_goals(goals_config(d), http, log=quiet)
+        self.assertIn("michael", err)
+        self.assertEqual(http.writes, [("PUT", "nozomi", {"kcal": 1700, "protein": 36, "fat": 28, "carbs": 36})])
+        self.assertEqual(http.targets["michael"]["kcal"], 2000)
+
+    def test_skipped_without_a_board_token_or_cadence(self):
+        http = FakeGoals({})
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(ep.sync_goals(config(d, ["cadence"]), http, log=quiet))
+            no_cadence = goals_config(d)
+            no_cadence.apps = []
+            self.assertIsNone(ep.sync_goals(no_cadence, http, log=quiet))
+        self.assertEqual(http.writes, [])
+
+    def test_a_tick_syncs_goals_without_waking_hermes(self):
+        feeds = FakeApps({"cadence": []})
+        http = FakeGoals({"u-mi": {"current": GOAL}, "u-no": {"current": GOAL}}, rest=feeds)
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(ep.tick(goals_config(d), http, Slack(), T0, log=quiet))
+            self.assertIsNotNone(status(d)["goals"]["last_success"])
+            # A dry run reports but writes nothing.
+            http.targets.clear(); http.writes.clear()
+            self.assertTrue(ep.tick(goals_config(d), http, Slack(), T0, dry_run=True, log=quiet))
+            self.assertEqual(http.writes, [])
+        self.assertEqual(feeds.posts, [])
+
+    def test_reads_the_board_settings(self):
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, ".env").write_text("WALLBOARD_TOKEN=wt\n")
+            cfg = ep.load_config({"HERMES_HOME": home})
+            self.assertEqual((cfg.board_url, cfg.board_token), ("https://eva-board.exe.xyz", "wt"))
+
+
 class Config(unittest.TestCase):
     def test_reads_hermes_env_file_and_skips_apps_without_a_key(self):
         with tempfile.TemporaryDirectory() as home:

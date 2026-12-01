@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boardMeal, boardMealId, estimateMessage, needsEstimate, imagesWanted, missingDetails, setImageFile, parseBoardMeal, restoreMeal,
-  approveSuggestion, archiveMeal, cancelRequest, ate, copyWeek, parseQuick, quickAdd, missingDetails as missing2, emptyMeals, macroSplit, mealsView,
-  mondayOf, parseAte, parseItems, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
-  reviveMeals, setSlot, setStandard, setTarget, slotAt, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
-  REASK_MS, type MealInput, type MealsState,
+  approveSuggestion, archiveMeal, cancelRequest, copyWeek, emptyMeals, macroSplit, mealsView,
+  mondayOf, parseItems, parseMeal, parseSuggestion, parseTarget, plannedFor, pruneMeals, replaceWeek, requestSuggestion,
+  reviveMeals, setSlot, setStandard, setTarget, suggest, suggestMessage, targetGrams, upsertMeal, weekPlan,
+  REASK_MS, MEALS_SCHEMA, type MealInput, type MealsState, cadencePlan, parseCadencePeople,
   askCell, cellKey, cellMessage, parseRequest, parseSettings, setDraftSlot, setPin, setSettings, snackFor, swapCell, unaskCell, unapproveSuggestion, UNDO_MS, DEFAULT_SETTINGS,
 } from './meals.ts';
 import { apply, emptyState, reviveState, view } from './state.ts';
@@ -35,14 +35,6 @@ test('weeks run Monday to Sunday', () => {
   assert.equal(mondayOf('2026-12-06'), '2026-11-30');
   assert.equal(mondayOf('2026-11-29'), '2026-11-23');
   assert.equal(mondayOf('2027-01-01'), '2026-12-28');
-});
-
-test('a photo with no slot gets one from the Tokyo time', () => {
-  const at = (h: number, m = 0) => Date.UTC(2026, 10, 30, h - 9, m);
-  assert.equal(slotAt(at(7, 30)), 'breakfast');
-  assert.equal(slotAt(at(12, 15)), 'lunch');
-  assert.equal(slotAt(at(15, 30)), 'snack');
-  assert.equal(slotAt(at(19)), 'dinner');
 });
 
 test('targets are percent of calories; grams follow 4/9/4 kcal per gram', () => {
@@ -175,77 +167,60 @@ test('dismiss and never mind', () => {
   assert.match(suggestMessage(m, m.request!), /week of Monday 30 Nov \(2026-11-30\).*eva-meals/);
 });
 
-test('a food photo is the plan: as planned changes nothing, else it replaces their items', () => {
+test('Cadence reads the plan: per mapped person, the planned portion, empty slots when nothing is planned', () => {
   let m = lib();
-  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
-  m = ok(setSlot(m, MON, 'lunch', [{ mealId: 'oyakodon', who: ['nozomi'] }]));
-  const at = Date.UTC(2026, 10, 30, 10); // 19:00 Tokyo
-  const input = parseAte({ who: 'michael', name: 'grilled salmon SET', nutrition: { kcal: 600, protein: 36, fat: 20, carbs: 60 } }, at);
-  assert.equal(typeof input, 'object');
-  const a = input as Exclude<typeof input, string>;
-  assert.equal(a.day, MON);
-  assert.equal(a.slot, 'dinner');
-  // Same meal (by name): nothing changes.
-  const same = ate(m, { ...a, id: 'slack-1' }, at);
-  assert.ok(typeof same === 'object');
-  assert.equal(same.meals, null);
-  assert.deepEqual(same.result, { change: 'as-planned', mealId: 'salmon', was: ['Grilled salmon set'] });
-
-  // Something else: Michael comes off the family salmon, the rest keep it; a one-off meal.
-  const ramen = ate(m, { ...a, name: 'Tonkotsu ramen', nutrition: { kcal: 900, protein: 35, fat: 40, carbs: 100 }, id: 'slack-2' }, at);
-  assert.ok(typeof ramen === 'object' && ramen.meals);
-  assert.equal(ramen.result.change, 'replaced');
-  assert.deepEqual(ramen.result.was, ['Grilled salmon set']);
-  const id = ramen.result.mealId;
-  assert.equal(id, 'ate-slack-2');
-  assert.deepEqual(ramen.meals.days[MON].dinner, [{ mealId: 'salmon', who: ['nozomi', 'mariko', 'sarina'] }, { mealId: id, who: ['michael'] }]);
-  assert.equal(ramen.meals.library[id].oneOff, true); // kept out of the picker
-  assert.ok(!mealsView(ramen.meals, MON).library.some((x) => x.id === id && !x.oneOff));
-  assert.equal(ramen.meals.library[id].source, 'photo');
-  assert.equal(plannedFor(ramen.meals, MON, 'michael').kcal, 900);
-  // A retry of the same photo changes nothing more.
-  const again = ate(ramen.meals, { ...a, name: 'Tonkotsu ramen', nutrition: { kcal: 900, protein: 35, fat: 40, carbs: 100 }, id: 'slack-2' }, at + 1);
-  assert.ok(typeof again === 'object');
-  assert.equal(again.meals, null);
-  assert.equal(again.result.change, 'as-planned');
-
-  // Nothing planned for him at lunch (that's Nozomi's): added, saved to the library.
-  const lunch = ate(m, { ...a, slot: 'lunch', name: 'Katsu curry', saveAs: 'katsu-curry', id: 'slack-3' }, at);
-  assert.ok(typeof lunch === 'object' && lunch.meals);
-  assert.equal(lunch.result.change, 'added');
-  assert.equal(lunch.meals.library['katsu-curry'].oneOff, false);
-  assert.deepEqual(lunch.meals.days[MON].lunch, [{ mealId: 'oyakodon', who: ['nozomi'] }, { mealId: 'katsu-curry', who: ['michael'] }]);
-
-  // Eating what someone else has in that slot joins their item.
-  const shared = ate(m, { ...a, slot: 'lunch', name: 'x', mealId: 'oyakodon', id: 'slack-4' }, at);
-  assert.ok(typeof shared === 'object' && shared.meals);
-  assert.deepEqual(shared.meals.days[MON].lunch, [{ mealId: 'oyakodon', who: ['nozomi', 'michael'] }]);
-  assert.match(String(parseAte({ who: 'Michael!', name: 'x', nutrition: { kcal: 1, protein: 0, fat: 0, carbs: 0 } }, at)), /who/);
+  m = ok(upsertMeal(m, 'salmon', meal('Grilled salmon set', 620, 38, 22, 60, { slot: 'dinner', image: 'https://example.jp/salmon.jpg' }), 2));
+  m = ok(setSlot(m, MON, 'breakfast', [{ mealId: 'natto-rice', who: ['michael'] }, { mealId: 'oyakodon', who: ['nozomi'] }]));
+  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL, portions: { michael: 1.25, nozomi: 0.75 } }]));
+  const st = parseSettings({ together: ['dinner'], dinnerJoin: ['mariko', 'sarina'], snack: { michael: 200 } });
+  m = ok(setSettings(m, st as Exclude<typeof st, string>));
+  const people = parseCadencePeople(' michael=u-1, nozomi=u-2,bad, Mariko=u-3,michael=u-9');
+  assert.deepEqual(people, [{ who: 'michael', userId: 'u-1' }, { who: 'nozomi', userId: 'u-2' }, { who: 'mariko', userId: 'u-3' }]);
+  const pic = (x: { image: string | null }) => x.image;
+  const p = cadencePlan(m, MON, people.slice(0, 2), null, pic);
+  assert.equal(p.day, MON);
+  assert.deepEqual(p.people.map((x) => [x.user_id, x.name, x.snack_allowance_kcal]), [['u-1', 'Michael', 200], ['u-2', 'Nozomi', 0]]);
+  const mi = p.people[0];
+  assert.deepEqual(mi.slots.breakfast, [{ meal_id: 'natto-rice', name: 'Natto rice + miso', servings: 1, nutrition: { calories: 450, protein_g: 22, fat_g: 10, carbs_g: 65 }, image_url: null }]);
+  assert.deepEqual(mi.slots.lunch, []);
+  // The planned portion, so Cadence can log it as is.
+  assert.deepEqual(mi.slots.dinner, [{ meal_id: 'salmon', name: 'Grilled salmon set', servings: 1.25, nutrition: { calories: 775, protein_g: 47.5, fat_g: 27.5, carbs_g: 75 }, image_url: 'https://example.jp/salmon.jpg' }]);
+  assert.equal(p.people[1].slots.dinner[0].servings, 0.75);
+  assert.deepEqual(p.people[1].slots.breakfast.map((x) => x.meal_id), ['oyakodon']);
+  assert.ok(!('snack' in mi.slots));
+  // One person by Cadence id; an unknown id is an empty list, not an error.
+  assert.deepEqual(cadencePlan(m, MON, people, 'u-2', pic).people.map((x) => x.name), ['Nozomi']);
+  assert.deepEqual(cadencePlan(m, MON, people, 'nobody', pic).people, []);
+  // An unplanned day: the same shape, empty slots.
+  assert.deepEqual(cadencePlan(m, '2026-12-25', people.slice(0, 1), null, pic).people[0].slots, { breakfast: [], lunch: [], dinner: [] });
+  // A meal hermes is still estimating has no nutrition yet.
+  const est = ok(boardMeal(m, 'curry-x', { name: 'Curry', nutrition: null, slot: 'dinner', ingredients: [], note: null, portion: null }, 3));
+  const withCurry = ok(setSlot(est, MON, 'lunch', [{ mealId: 'curry-x', who: ['michael'] }]));
+  assert.equal(cadencePlan(withCurry, MON, people.slice(0, 1), null, pic).people[0].slots.lunch[0].nutrition, null);
 });
 
-test('quick add: a one-off on the plan, out of the library and copied weeks, estimating', () => {
-  let m = ok(setSlot(lib(), LAST, 'snack', [{ mealId: 'natto-rice', who: ['michael'] }]));
-  const q = parseQuick({ day: LAST, slot: 'snack', who: ['michael'], name: 'Slice of cake', kcal: 350 });
-  assert.equal(typeof q, 'object');
-  m = ok(quickAdd(m, 'quick-cake-1', q as Exclude<typeof q, string>, 5));
-  const cake = m.library['quick-cake-1'];
-  assert.deepEqual([cake.oneOff, cake.estimating, cake.nutrition.kcal, cake.source], [true, true, 350, 'board']);
-  assert.deepEqual(m.days[LAST].snack, [{ mealId: 'natto-rice', who: ['michael'] }, { mealId: 'quick-cake-1', who: ['michael'] }]);
-  assert.equal(plannedFor(m, LAST, 'michael').kcal, 450 + 350);
-  // Named on a shown day: the view carries it (for its name), the picker doesn't offer it.
-  const v = mealsView(m, MON);
-  assert.ok(v.library.some((x) => x.id === 'quick-cake-1'));
-  assert.ok(!v.recent.includes('quick-cake-1'));
-  // Copying last week leaves the one-off behind.
-  const copied = ok(copyWeek(m, LAST, MON));
-  assert.deepEqual(copied.days[MON].snack, [{ mealId: 'natto-rice', who: ['michael'] }]);
-  // hermes fills it in; it stays a one-off and owes nothing else.
-  const filled = ok(upsertMeal(m, 'quick-cake-1', meal('Slice of cake', 350, 5, 18, 42), 6));
-  assert.deepEqual([filled.library['quick-cake-1'].oneOff, filled.library['quick-cake-1'].estimating], [true, false]);
-  assert.deepEqual(missing2(filled.library['quick-cake-1']), []);
-  assert.match(estimateMessage(cake), /quick-added "Slice of cake" \(id quick-cake-1\).*They typed 350 kcal; keep that/);
-  assert.match(String(parseQuick({ day: LAST, slot: 'snack', who: [], name: 'x' })), /who/);
-  assert.match(String(parseQuick({ day: LAST, slot: 'snack', who: ['michael'], name: '' })), /name/);
+test('the ASC-90 wipe: a file from before it keeps the meal list and settings, and nothing else', () => {
+  let m = lib();
+  m = ok(setTarget(m, 'michael', { kcal: 2200, protein: 36, fat: 28, carbs: 36 }));
+  m = ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }]));
+  m = ok(requestSuggestion(m, MON, 1));
+  const st = parseSettings({ together: ['dinner'], dinnerJoin: ['mariko'], snack: { nozomi: 150 } });
+  m = ok(setSettings(m, st as Exclude<typeof st, string>));
+  const old = JSON.parse(JSON.stringify(m));
+  delete old.schema;
+  // A food photo nobody saved, and a quick add: one-offs, gone. A photo saved to the list stays.
+  old.library['ate-slack-1'] = { ...old.library.salmon, id: 'ate-slack-1', name: 'Ramen', oneOff: true, source: 'photo' };
+  old.library['quick-cake-1'] = { ...old.library.salmon, id: 'quick-cake-1', name: 'Cake', oneOff: true, source: 'board' };
+  old.library['katsu-curry'] = { ...old.library.salmon, id: 'katsu-curry', name: 'Katsu curry', oneOff: false, source: 'photo' };
+  const w = reviveMeals(old);
+  assert.equal(w.schema, MEALS_SCHEMA);
+  assert.deepEqual(Object.keys(w.library).sort(), ['katsu-curry', 'natto-rice', 'oyakodon', 'salmon']);
+  assert.ok(!('oneOff' in w.library['katsu-curry']));
+  assert.deepEqual([w.days, w.targets, w.suggestion, w.request], [{}, {}, null, null]);
+  assert.deepEqual(w.settings, m.settings);
+  // Once saved at schema 2, a reload keeps everything.
+  const again = reviveMeals(JSON.parse(JSON.stringify(m)));
+  assert.deepEqual([again.days, again.targets, again.request], [m.days, m.targets, m.request]);
 });
 
 test('old saved actuals are dropped on revive', () => {
@@ -405,11 +380,10 @@ test('settings: defaults, validation, and the snack allowance on top of the plan
   m = ok(setSettings(m, st as Exclude<typeof st, string>));
   assert.deepEqual(m.settings.snack, { nozomi: 150 });
   assert.equal(setSettings(m, m.settings), null);
-  assert.equal(snackFor(m, MON, 'nozomi'), 150);
-  // A snack logged from a photo comes out of the allowance, never below nothing.
-  m = ok(setSlot(m, MON, 'snack', [{ mealId: 'natto-rice', who: ['nozomi'], portions: { nozomi: 0.25 } as never }].map((x) => ({ ...x, portions: undefined }))));
-  assert.equal(snackFor(m, MON, 'nozomi'), 0);
-  assert.equal(mealsView(m, MON).totals[MON].nozomi.snack, 0);
+  // The allowance is set aside every day; nothing eaten is ever taken from it here.
+  assert.equal(snackFor(m, 'nozomi'), 150);
+  assert.equal(snackFor(m, 'michael'), 0);
+  assert.equal(mealsView(ok(setSlot(m, MON, 'dinner', [{ mealId: 'salmon', who: ALL }])), MON).totals[MON].nozomi.snack, 150);
   assert.equal(mealsView(m, MON).settings.dinnerJoin[0], 'mariko');
   // It survives a save and a reload; junk falls back to the defaults.
   assert.deepEqual(reviveMeals(JSON.parse(JSON.stringify(m))).settings, m.settings);
@@ -528,7 +502,8 @@ test('asking Eva about one meal, and her answer', () => {
 });
 
 test('an old saved state (before ASC-71) still loads', () => {
-  const old = { library: {}, days: {}, targets: {}, request: { week: MON, at: 5 }, suggestion: { week: MON, days: {}, meals: [], note: null, at: 1 } };
+  // Fields ASC-71 added default in; schema 2 so the ASC-90 wipe doesn't empty it first.
+  const old = { schema: MEALS_SCHEMA, library: {}, days: {}, targets: {}, request: { week: MON, at: 5 }, suggestion: { week: MON, days: {}, meals: [], note: null, at: 1 } };
   const m = reviveMeals(old);
   assert.deepEqual(m.request, { week: MON, at: 5, start: 'fresh', asks: [], keep: [] });
   assert.deepEqual([m.suggestion!.alts, m.suggestion!.pins, m.suggestion!.edited, m.suggestion!.asking, m.suggestion!.asked], [{}, [], [], {}, { start: 'fresh', asks: [] }]);

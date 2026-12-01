@@ -58,10 +58,10 @@ function startView(p, mv, today, busy) {
   const targets = adults.map((w) => {
     const t = mv.targets[w];
     return `<div class="mp-tgt">${avatar(w, 48, 17)}<span><b>${esc(person(w).name)}</b><span class="mp-tgs"><span class="mp-num">${kcal(t.kcal)}</span> kcal · <span class="mp-num p">${t.grams.protein} g</span> protein</span></span></div>`;
-  }).join('') || '<p class="mp-say">Nobody has a target yet: Eva plans to a sensible day. Set them under Targets.</p>';
+  }).join('') || '<p class="mp-say">Nobody has a target yet: Eva plans to a sensible day. Goals are set in Cadence.</p>';
   const each = ['breakfast', 'lunch'].filter((s) => !st.together.includes(s));
   const how = `${each.length ? `Each of you gets your own ${each.join(' and ')}; ` : ''}${st.together.includes('dinner') ? 'dinner is together, sized to each target.' : 'dinner is planned for each of you.'} Snack calories are set aside, not planned. Change any of it in Settings.`;
-  const lib = (mv?.library ?? []).filter((m) => !m.archived && !m.oneOff).length;
+  const lib = (mv?.library ?? []).filter((m) => !m.archived).length;
   const canCopy = weekDays(p.week).some((d) => Object.keys(mv?.days?.[addWeek(d, -1)] ?? {}).length);
 
   const head = `<div class="mc-head">${back()}<h2 class="mc-title">Plan a week with Eva</h2>
@@ -245,7 +245,7 @@ function settingsView(mv) {
     const t = mv?.targets?.[w];
     const snack = st.snack?.[w] ?? 0;
     return `<div class="mp-pc"><div class="mp-pch">${avatar(w, 56, 20)}<b>${esc(person(w).name)}</b><span class="mp-grow"></span>
-        <span class="mp-sn">${t ? `<span class="mp-num big">${kcal(t.kcal)}</span> kcal a day · targets in Targets` : 'No target yet · set one in Targets'}</span></div>
+        <span class="mp-sn">${t ? `<span class="mp-num big">${kcal(t.kcal)}</span> kcal a day · goals from Cadence` : 'No target · set goals in Cadence'}</span></div>
       <div class="mp-line"><span class="mp-ll">Snack allowance<span>Set aside each day, not planned</span></span>
         <button type="button" class="mp-stp big" data-action="mp-snack" data-who="${w}" data-dir="-1" aria-label="Less" ${snack <= 0 ? 'disabled' : ''}>−</button>
         <span class="mp-num mp-sv">${snack}</span>

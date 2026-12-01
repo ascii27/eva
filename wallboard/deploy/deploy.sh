@@ -4,7 +4,9 @@
 #   ./deploy/deploy.sh            (or: npm run deploy)
 #
 # First run installs Node 24 and generates the board + hermes tokens into
-# /etc/wallboard.env on the VM. Later runs copy files and restart; open boards
+# /etc/wallboard.env on the VM; CADENCE_TOKEN (ASC-90) is added on the first run
+# that finds it missing. Give it to Cadence by hand (sudo cat /etc/wallboard.env),
+# and set CADENCE_PEOPLE="michael=<cadence user id>,nozomi=<cadence user id>" there. Later runs copy files and restart; open boards
 # notice the new build id over SSE and reload themselves.
 set -euo pipefail
 
@@ -32,6 +34,12 @@ if [ ! -f /etc/wallboard.env ]; then
   } | sudo tee /etc/wallboard.env >/dev/null
   sudo chmod 600 /etc/wallboard.env
 fi
+# Cadence's read-only token for GET /api/cadence/plan (ASC-90).
+if ! sudo grep -q '^CADENCE_TOKEN=' /etc/wallboard.env; then
+  echo "CADENCE_TOKEN=$(openssl rand -hex 24)" | sudo tee -a /etc/wallboard.env >/dev/null
+  echo "Generated CADENCE_TOKEN in /etc/wallboard.env: give it to Cadence."
+fi
+sudo grep -q '^CADENCE_PEOPLE=' /etc/wallboard.env || echo "Note: CADENCE_PEOPLE is not set in /etc/wallboard.env (michael=<id>,nozomi=<id>); the plan endpoint lists nobody until it is."
 sudo cp ~/wallboard/deploy/wallboard.service /etc/systemd/system/wallboard.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now wallboard >/dev/null 2>&1
