@@ -13,9 +13,6 @@ export const SLOT_ICON = { breakfast: 'sunrise', lunch: 'sun', dinner: 'dinner',
 export const MAX_ITEMS = 6;
 /** Picker tiles per page: 4 across, 3 down. */
 export const PER_PAGE = 12;
-/** What "Set a target" starts from; then −/+ to taste. */
-export const DEFAULT_TARGET = { kcal: 2000, protein: 30, fat: 30, carbs: 40 };
-export const KCAL_STEP = 50, KCAL_MIN = 800, KCAL_MAX = 6000;
 /** Everyone eats it, unless the picker says otherwise. */
 export const EVERYONE = ORDER;
 
@@ -115,22 +112,6 @@ export function pickerPage(mv, slot, page) {
   return { items: list.slice(p * PER_PAGE, (p + 1) * PER_PAGE), page: p, pages, total: list.length };
 }
 
-/**
- * One −/+ step on a target. Calories move by 50; a macro moves by 1 point and
- * carbohydrate gives or takes the difference (fat does, when carbohydrate is
- * the one tapped), so the three always add up to 100. Null at a limit.
- */
-export function stepTarget(t, field, dir) {
-  if (field === 'kcal') {
-    const kcal = Math.min(KCAL_MAX, Math.max(KCAL_MIN, t.kcal + dir * KCAL_STEP));
-    return kcal === t.kcal ? null : { ...t, kcal };
-  }
-  const other = field === 'carbs' ? 'fat' : 'carbs';
-  const v = t[field] + dir, o = t[other] - dir;
-  if (v < 0 || v > 100 || o < 0 || o > 100) return null;
-  return { ...t, [field]: v, [other]: o };
-}
-
 /** Grams for a target's macros (4 / 9 / 4 kcal per gram), as the server computes them. */
 export const targetGrams = (t) => ({
   protein: Math.round((t.kcal * t.protein) / 400), fat: Math.round((t.kcal * t.fat) / 900), carbs: Math.round((t.kcal * t.carbs) / 400),
@@ -178,7 +159,7 @@ export function panelPeople(mv, day, days = null) {
 
 /**
  * Today's tracking for the active view, one row per person with a target (none: the
- * card hides): what today's plan gives them (the plan is the log), against the
+ * card hides): what today's plan gives them (never what was eaten: Cadence logs that), against the
  * target's calories and protein grams. Bars are fractions of the target, capped at 1.
  */
 export function trackRows(mv, today) {

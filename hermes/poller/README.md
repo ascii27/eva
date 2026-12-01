@@ -21,6 +21,28 @@ timer ─▶ eva_poll.py ─▶ GET /api/eva/changes?after=<cursor>   (each app,
              │ anything else → keep cursors, so the same rows come back next tick
 ```
 
+## Goals: Cadence → the kitchen board (ASC-90)
+
+Cadence owns each person's nutrition goal (a daily calorie goal and a PFC split
+in whole percents adding up to 100); the board's meal planner keeps a read-only
+copy and plans to it. Every tick, after the feeds:
+
+1. `GET <board>/api/eva/meals` (bearer `WALLBOARD_TOKEN`): `cadence` maps each
+   board person to their Cadence user id (the board's `CADENCE_PEOPLE`), and
+   `targets` is the board's copy.
+2. For each person, Cadence's `GET /api/food/goals?user_id=<id>` (the Eva key)
+   and read `current`.
+3. When it differs from the board's copy, `PUT <board>/api/eva/meals/targets/<who>`
+   `{kcal, protein, fat, carbs}`; when `current` is null or lacks any of
+   `calories`, `protein_pct`, `fat_pct`, `carbs_pct`, `DELETE` it (the board
+   shows "No target"). Grams are never converted into a goal.
+
+A plain sync: hermes is not woken for it. A person whose goal can't be read
+keeps their board target; the others still sync. Failures are the `goals`
+target in `status.json`, alerted like the others. Skipped without
+`WALLBOARD_TOKEN` (`WALLBOARD_URL` defaults to `https://eva-board.exe.xyz`) or
+the Cadence key.
+
 ## State: `~/.hermes/eva-poll/`
 
 | file | written by | what |
@@ -84,6 +106,7 @@ An app without a key isn't polled. Trove also needs its URL.
 | cadence | `EVA_APP_KEY` (already there) | `CADENCE_BASE_URL` (already there) |
 | nihongo | `NIHONGO_EVA_API_KEY` | `NIHONGO_EVA_URL` (`https://spruce-cedar.exe.xyz`) |
 | trove | `TROVE_EVA_API_KEY` (already there) | `TROVE_EVA_URL`, no default (already there: `https://trove.int.exe.xyz`, the exe.dev VM-to-VM integration, so the share stays private). Trove is skipped unless both are set. |
+| board (goals sync) | `WALLBOARD_TOKEN` (already there for the board skills) | `WALLBOARD_URL` (`https://eva-board.exe.xyz`) |
 
 hermes: `API_SERVER_KEY` and `API_SERVER_PORT`, which are already there for the desk.
 

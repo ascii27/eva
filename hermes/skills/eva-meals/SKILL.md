@@ -1,6 +1,6 @@
 ---
 name: eva-meals
-description: Use for the family's weekly meal planner on the kitchen board — when the board asks you to suggest a week of meals, when anyone asks what's planned to eat or how a day fits their calorie and protein targets, when someone wants a nutrition target changed, a meal added to the planner (by name, or built from ingredients and weights), and whenever Michael sends a photo of his food to log calories, so it is checked against the plan.
+description: Use for the family's weekly meal planner on the kitchen board — when the board asks you to suggest a week of meals, when anyone asks what's planned to eat or how a planned day fits their calorie and protein goals, or wants a meal added to the planner (by name, or built from ingredients and weights). Not for logging food or setting nutrition goals: those live in Cadence.
 ---
 
 # Weekly meal planner (kitchen board)
@@ -11,12 +11,27 @@ meals. Anyone in the family (Michael, Nozomi, Mariko 11, Sarina 8) taps a cell,
 picks who's eating, and taps a meal. They can also type a new meal on the board,
 often without knowing its nutrition. The rest comes through you:
 
-- adding meals to the library (from a photo, a dish name, or ingredients and weights);
-- suggesting a whole week;
-- setting targets when someone asks you to (the board can also do it with −/+);
-- keeping the plan true to what was eaten: **the plan is the food log**.
+- adding meals to the library (from a dish name, or ingredients and weights);
+- suggesting a whole week, planned to each person's goals.
 
 The board owns the plan. Never keep a copy of it anywhere else.
+
+## The split with Cadence (ASC-90)
+
+- **The board plans.** It holds the meal plan and nothing else about food.
+- **Cadence logs, and owns the goals.** What was eaten is recorded in Cadence,
+  not on the board. Cadence reads the plan from the board so a planned meal can
+  be logged in a tap; logging something different there never changes the
+  plan. The plan stays as planned.
+- **Goals come from Cadence.** Each person's daily calorie goal and PFC split
+  are set in Cadence. The eva-poll poller copies them to the board every 15
+  minutes; the board's Targets tab and `read`'s `targets` are that copy. You
+  can't set them here: if someone asks to change a goal, it is done in Cadence
+  (the Cadence app, or your Cadence tools if you have them), and the board
+  follows within 15 minutes. No goal in Cadence means no target on the board.
+- **Food photos are Cadence's.** When someone sends a photo of food, log it the
+  way you log calories to Cadence. Do not tell the board: there is nothing on
+  the board to log it to.
 
 ## The tool
 
@@ -27,14 +42,12 @@ board skills: run `set -a; . ~/.hermes/.env; set +a` first, in the same
 command. `python3 eva_meals.py --help` lists every command.
 
 ```bash
-python3 eva_meals.py read                       # start here: targets, 3 weeks of plan, totals, library
+python3 eva_meals.py read                       # start here: targets (from Cadence), 3 weeks of plan, totals, library
 python3 eva_meals.py meal saba-miso --json '{"name":"Saba miso-ni","slot":"dinner","nutrition":{"kcal":540,"protein":36,"fat":28,"carbs":30}}'
 python3 eva_meals.py build --json '[{"name":"Chicken breast","grams":150,"per100":{"kcal":108,"protein":22.3,"fat":1.5,"carbs":0}}]'
-python3 eva_meals.py target michael --kcal 2200 --protein 36 --fat 28 --carbs 36
 python3 eva_meals.py suggest --file /tmp/week.json
 python3 eva_meals.py swap 2026-11-30/dinner/michael --json '{"mealId":"saba-miso"}'
 python3 eva_meals.py settings
-python3 eva_meals.py log --who michael --name 'Tonkotsu ramen' --kcal 900 --protein 35 --fat 40 --carbs 100
 ```
 
 Put JSON in single quotes. Meal ids are short slugs (`saba-miso`,
@@ -75,12 +88,12 @@ shows they were wrong. Ingredients you had to estimate the weight of get
   1.5; kids always 1). Leave out anyone eating one serving.
 - **Snacks are not planned.** Each adult has a snack allowance (kcal a day, in
   `settings`); it is set aside, so plan their meals to *target − allowance*.
-  Leave the snack slot empty. A snack logged from a photo comes out of the
-  allowance.
-- **Targets are percent of calories**, not grams: a daily `kcal` goal, and
-  `protein`, `fat`, `carbs` as whole percents that **add up to 100**. One
-  family member aims for 36% protein. `read` shows the grams each works out to
-  (protein and carbohydrate 4 kcal/g, fat 9).
+  Leave the snack slot empty.
+- **Targets are Cadence's goals, as percent of calories**, not grams: a daily
+  `kcal` goal, and `protein`, `fat`, `carbs` as whole percents that **add up
+  to 100**. `read` shows the grams each works out to (protein and carbohydrate
+  4 kcal/g, fat 9). Someone with no target has no goal in Cadence: plan them a
+  sensible day and say so.
 - **Protein comes first.** When a plan or a meal is off, say what it does to
   protein before anything else.
 
@@ -127,7 +140,7 @@ suggest meals for the week of …"* (or someone asks you directly).
 3. Write the week to a file and `suggest --file`. New meals go in `meals` with
    an `id`, `name`, per-serving `nutrition`, `ingredients` and `portion` (both
    **required**: the board refuses a new meal without them), plus `image` and
-   `recipeUrl` from the recipe page; they only join the library if the family taps **Use it**. Existing
+   `recipeUrl` from the recipe page; they only join the library if the family taps **Use this plan**. Existing
    meals are referenced by id. `note` is one short line for the board ("Fish
    twice, tofu Tuesday, protein-first").
 
@@ -209,51 +222,14 @@ planner without nutrition / some ingredient weights."*
 
 `read` marks any still waiting (`ESTIMATING`); fill those in whenever you see them.
 
-## Quick adds (one-offs)
-
-The family can **quick add** something eaten once ("two mikan", "a slice of
-cake, about 350 kcal") straight onto the plan. It is a `oneOff`: not a meal to
-keep, never in the picker. The board wakes you with *"From the kitchen board:
-someone quick-added "…" (id …)"*. Estimate one normal serving, keep any
-calories or protein they typed, and save it with `meal <id>`: the same name and
-the nutrition only. No ingredients, portion, recipe or picture. `read` lists
-any still waiting under `one_offs_estimating`.
-
-## Logging a food photo (the plan is the log)
-
-There is no separate "eaten" record: whatever is on the plan is taken as what
-was eaten. Michael sends a photo of his food on Slack, and you already estimate
-and log the calories. **Also tell the board**, so the plan matches what he ate:
-
-1. Estimate as you do now (name, kcal, protein, fat, carbs).
-2. `read` and look at today's plan for him in that slot. If the photo is one
-   of his planned meals (or close), pass `--meal-id` with its id.
-3. `log --who michael …`. Day and slot default from the time (Tokyo:
-   before 10:30 breakfast, before 15:00 lunch, before 17:00 snack, else
-   dinner); pass `--slot` when the time misleads. Pass `--id` with something
-   unique to the photo (the Slack message ts, as `slack-<ts>` with the dot
-   replaced) so a retry changes nothing more.
-4. The answer says `change`:
-   - `as-planned`: it was on the plan; nothing changed. Tell him it matches.
-   - `replaced`: his items in that slot (`was`) are now this meal instead
-     (anyone sharing them keeps theirs). Say what it does to his protein and
-     calories for the day.
-   - `added`: nothing was planned for that slot; it's on the plan now.
-5. Something new and worth keeping (a dish they'll eat again): add
-   `--save-as <id>` and it joins the library, marked "From a photo".
-   Otherwise it is a one-off: on the plan, but not in the picker.
-
-Do this only for people who send photos (Michael for now). Never log a photo of
-someone else without being asked. Corrections on the board (swap or take off a
-meal) are the same thing: the plan is what was eaten.
-
 ## When someone asks
 
 - "What's for dinner tonight?" / "What's planned this week?" `read` and answer
   from the plan; say if nothing is planned.
-- "Am I on track today?" Compare `planned_kcal` and `planned_split` (the plan
-  is what was eaten) to their target. Protein first.
-- "Set my protein to 36%." Change protein, take the difference from carbs
-  unless they say otherwise, keep the total at 100, then `target`.
+- "Does today's plan fit my goal?" Compare `planned_kcal` and
+  `planned_split` to their target. Protein first. This is the plan, not what
+  they ate: for what was actually eaten, ask Cadence.
+- "Set my protein to 36%." Goals are set in Cadence, not here; the board picks
+  the change up within 15 minutes and the next suggested week uses it.
 - Edits to the grid itself are easiest on the board, but `slot` sets one slot
   of one day if asked (`portions` work there too).

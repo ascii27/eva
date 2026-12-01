@@ -26,10 +26,10 @@ import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holi
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
-import { formBody, formFor, mealsSheet, planPerson, quickBody, quickFor, todayCard } from './mealview.js';
+import { formBody, formFor, mealsSheet, planPerson, todayCard } from './mealview.js';
 import { draftCard, togetherWho } from './plannerview.js';
 import { ADULTS, dinnerTonight, plannerWeek, plannerWeeks, replaceItem, reviewRows, rowCells, rowItem, stepPortion, stepSnack, toggleJoin } from './planner.js';
-import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, stepTarget, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
+import { SLOT_ICON, SLOT_LABEL, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1188,14 +1188,6 @@ async function mealAction(action, el) {
     case 'ml-person': sheet.who = el.dataset.who; break;
     case 'ml-mode': sheet.tab = 'plan'; sheet.mode = el.dataset.mode; sheet.pick = null; sheet.detail = null; break;
     case 'ml-open-day': sheet.mode = 'day'; sheet.day = el.dataset.day; break;
-    case 'ml-quick': {
-      // From a slot row (that person) or the picker (whoever it's picking for).
-      const day = el.dataset.day, slot = el.dataset.slot;
-      const who = el.dataset.for ? [el.dataset.for] : pick?.who?.length ? pick.who : [sheet.who ?? planPerson(mv)];
-      sheet.form = quickFor(day, slot, who);
-      break;
-    }
-    case 'ml-f-who': sheet.form.addTo.who = toggleWho(sheet.form.addTo.who, el.dataset.who); break;
     case 'ml-pick': {
       // From a person's column: planning for them; the picker can share it with others.
       const { day, slot } = el.dataset;
@@ -1354,26 +1346,6 @@ async function mealAction(action, el) {
         sheet.preview = false;
       } catch { mealsFailed(); }
       finally { mealBusy.approve = false; renderSheet(); }
-      return;
-    }
-    case 'ml-target': case 'ml-target-set': {
-      const who = el.dataset.who;
-      const t = mv?.targets?.[who];
-      const next = action === 'ml-target-set' ? (t ? null : { ...DEFAULT_TARGET })
-        : t ? stepTarget({ kcal: t.kcal, protein: t.protein, fat: t.fat, carbs: t.carbs }, el.dataset.field, Number(el.dataset.dir)) : null;
-      if (!next) return;
-      try { await mealsCall('PUT', `/targets/${who}`, next); } catch { mealsFailed(); }
-      return;
-    }
-    case 'ml-target-clear': {
-      const who = el.dataset.who;
-      const t = mv?.targets?.[who];
-      if (!t) return;
-      const keep = { kcal: t.kcal, protein: t.protein, fat: t.fat, carbs: t.carbs };
-      try {
-        await mealsCall('DELETE', `/targets/${who}`);
-        showToast({ ok: true, title: `${person(who).name}’s target cleared`, sub: '', undo: () => mealsCall('PUT', `/targets/${who}`, keep).catch(() => mealsFailed('Couldn’t undo that')) });
-      } catch { mealsFailed(); }
       return;
     }
     default: return;
@@ -1543,7 +1515,6 @@ async function plannerAction(action, el) {
 async function saveMealForm() {
   const f = sheet?.form;
   if (!f || mealBusy.save) return;
-  if (f.quick) return saveQuick(f);
   const b = formBody(f);
   if (typeof b === 'string') return showToast({ ok: false, title: b, sub: '', undo: null });
   mealBusy.save = true;
@@ -1566,26 +1537,6 @@ async function saveMealForm() {
     sheet.form = null;
   } catch (e) {
     showToast({ ok: false, title: 'Couldn’t save the meal', sub: e.message && e.message.length < 60 ? e.message : 'Check the connection and tap Save again', undo: null });
-  } finally {
-    mealBusy.save = false;
-    renderSheet(true);
-  }
-}
-
-/** Quick add: a one-off straight onto the plan; Eva fills in its numbers. */
-async function saveQuick(f) {
-  const b = quickBody(f);
-  if (typeof b === 'string') return showToast({ ok: false, title: b, sub: '', undo: null });
-  mealBusy.save = true;
-  renderSheet(true);
-  try {
-    await mealsCall('POST', '/quick', b);
-    showToast({ ok: true, title: `${b.name} · ${SLOT_LABEL[b.slot].toLowerCase()}`, sub: `${dayShort(b.day)} · Eva fills in the numbers`, undo: null });
-    sheet.form = null;
-    sheet.pick = null;
-    sheet.detail = null;
-  } catch (e) {
-    showToast({ ok: false, title: 'Couldn’t add it', sub: e.message && e.message.length < 60 ? e.message : 'Check the connection and tap Add again', undo: null });
   } finally {
     mealBusy.save = false;
     renderSheet(true);

@@ -71,7 +71,7 @@ function dayRows(mv, days, day, who, preview, today, monday) {
     const cls = ['ml-dh', d === today ? 'today' : '', d === day ? 'on' : '', d < today ? 'past' : ''].filter(Boolean).join(' ');
     return `<button type="button" class="${cls}" data-action="ml-day" data-day="${d}" aria-label="${esc(dayShort(d))}"><span class="mc-wd">${h.weekday}</span><span class="mc-n">${h.date}</span><span class="ml-dot${planned ? ' on' : ''}"></span></button>`;
   }).join('');
-  // Snacks are an allowance, not planned (ASC-71): the row shows only for a logged one.
+  // Snacks are an allowance, not planned (ASC-71): the row shows only if a plan has one.
   const slots = SLOTS.filter((sl) => sl !== 'snack' || slotItems(days, day, sl).some((it) => it.who.includes(who)));
   const rows = slots.map((slot) => slotRow(mv, days, day, slot, who, preview, day < today)).join('');
   return `<div class="ml-strip">${strip}</div>${personSummary(mv, days, day, who, preview)}<div class="ml-rows">${rows}</div>`;
@@ -173,16 +173,12 @@ function slotRow(mv, days, day, slot, w, preview, past) {
     const k = portionOf(it, w);
     const part = k !== 1 ? `${fracLabel(k)} serving · ` : '';
     const meta = !m || (m.estimating && !m.nutrition.kcal) ? 'Eva is working it out'
-      : m.estimating && m.oneOff ? `${kcal(m.nutrition.kcal * k)} kcal · Eva is filling in the rest`
-        : `${part}${kcal(m.nutrition.kcal * k)} kcal · ${Math.round(m.nutrition.protein * k)} g protein`;
-    const tag = m?.oneOff ? `<span class="ml-one">${icon(m.source === 'photo' ? 'photo' : 'pen', 14, 2)}${m.source === 'photo' ? 'From a photo' : 'Quick add'}</span>` : '';
+      : `${part}${kcal(m.nutrition.kcal * k)} kcal · ${Math.round(m.nutrition.protein * k)} g protein`;
     const pic = m?.imageFile ? `<img class="ml-cpic" src="/meal-images/${esc(m.imageFile)}" alt="">` : '';
-    return `<button type="button" class="ml-card${pic ? ' pic' : ''}${others.length ? ' sh' : ''}"${act}>${pic}<span class="ml-cb"><span class="ml-cn">${esc(m?.name ?? 'A meal')}</span><span class="ml-cm">${meta}</span>${shared}${tag}</span></button>`;
+    return `<button type="button" class="ml-card${pic ? ' pic' : ''}${others.length ? ' sh' : ''}"${act}>${pic}<span class="ml-cb"><span class="ml-cn">${esc(m?.name ?? 'A meal')}</span><span class="ml-cm">${meta}</span>${shared}</span></button>`;
   }).join('');
   // Previewing Eva's week is look-only: no Add.
-  const add = preview ? '' : `<button type="button" class="ml-add${mine.length ? '' : ' wide'}" data-action="ml-pick" data-day="${day}" data-slot="${slot}" data-for="${esc(w)}" aria-label="Add to ${esc(person(w).name)}’s ${esc(SLOT_LABEL[slot].toLowerCase())}">${icon('plus', 28, 2.2)}${mine.length ? '' : `<span>Add ${esc(SLOT_LABEL[slot].toLowerCase())}</span>`}</button>`
-    // Quick add: just say what was eaten, no meal to keep.
-    + `<button type="button" class="ml-add ml-qadd" data-action="ml-quick" data-day="${day}" data-slot="${slot}" data-for="${esc(w)}" aria-label="Quick add to ${esc(person(w).name)}’s ${esc(SLOT_LABEL[slot].toLowerCase())}">${icon('pen', 24, 2)}<span>Quick add</span></button>`;
+  const add = preview ? '' : `<button type="button" class="ml-add${mine.length ? '' : ' wide'}" data-action="ml-pick" data-day="${day}" data-slot="${slot}" data-for="${esc(w)}" aria-label="Add to ${esc(person(w).name)}’s ${esc(SLOT_LABEL[slot].toLowerCase())}">${icon('plus', 28, 2.2)}${mine.length ? '' : `<span>Add ${esc(SLOT_LABEL[slot].toLowerCase())}</span>`}</button>`;
   const none = preview && !mine.length ? '<span class="ml-rnone">Nothing</span>' : '';
   return `<div class="ml-row${past ? ' past' : ''}${preview ? ' preview' : ''}"><div class="ml-slot"><span class="ico">${icon(SLOT_ICON[slot], 26, 1.9)}</span>${SLOT_LABEL[slot]}</div>
     <div class="ml-ritems">${cards}${add}${none}</div></div>`;
@@ -236,8 +232,7 @@ function picker(v, mv) {
   const back = `<button type="button" class="pill-btn pill-neutral" data-action="ml-unpick">${icon('prev', 26, 2)}${v.mode === 'week' ? 'Week' : 'Day'}</button>`;
   const forWhom = who.length === 1 ? `${person(who[0]).name}’s ${SLOT_LABEL[slot].toLowerCase()}` : SLOT_LABEL[slot];
   const head = `<div class="mc-head">${back}<h2 class="mc-title">${v.pick.swap ? 'Swap · ' : ''}${esc(forWhom)}<span class="ml-range">${esc(dayShort(day))}</span></h2>
-    <div class="ml-hact"><button type="button" class="pill-btn pill-neutral" data-action="ml-quick" data-day="${day}" data-slot="${slot}">${icon('pen', 24, 2)}Quick add</button>
-    <button type="button" class="pill-btn ml-go ml-new" data-action="ml-new">${icon('plus', 26, 2.2)}New meal</button></div></div>`;
+    <div class="ml-hact"><button type="button" class="pill-btn ml-go ml-new" data-action="ml-new">${icon('plus', 26, 2.2)}New meal</button></div></div>`;
   const whoRow = `<div class="ml-whorow"><span class="eyebrow">Who’s eating · tap to share</span>${ORDER.map((p) =>
     `<button type="button" class="ml-wb ${who.includes(p) ? 'on' : ''}" data-action="ml-who" data-who="${p}" aria-pressed="${who.includes(p)}">${avatar(p, 44, 16)}<span>${esc(person(p).name)}</span></button>`).join('')}</div>`;
   const current = items.length ? `<div class="ml-current"><span class="eyebrow">Planned</span>${items.map((it, i) => {
@@ -250,7 +245,7 @@ function picker(v, mv) {
       <button type="button" class="ml-tb${m.imageFile ? ' pic' : ''}" data-action="ml-add" data-id="${esc(m.id)}">${m.imageFile ? `<img class="ml-tpic" src="/meal-images/${esc(m.imageFile)}" alt="">` : ''}<span class="ml-tn">${esc(m.name)}</span><span class="ml-tm">${esc(mealMeta(m))}</span>${m.source === 'photo' ? `<span class="ml-src">${icon('photo', 18, 1.9)}From a photo</span>` : ''}</button>
       <button type="button" class="ml-star ${m.standard ? 'on' : ''}" data-action="ml-star" data-id="${esc(m.id)}" aria-pressed="${m.standard}" aria-label="${m.standard ? 'Standard' : 'Make it a standard'}">${icon('star', 28, 2)}</button>
       <button type="button" class="ml-info" data-action="ml-meal" data-id="${esc(m.id)}" aria-label="About ${esc(m.name)}">${icon('info', 26, 2)}</button></div>`).join('');
-  const empty = pg.total ? '' : `<div class="ml-none"><span class="ml-eva">${icon('eva', 40, 1.9)}</span><span><b>No meals yet.</b> Tap <b>New meal</b>, or send Eva a photo of a meal on Slack, and it lands here.</span></div>`;
+  const empty = pg.total ? '' : `<div class="ml-none"><span class="ml-eva">${icon('eva', 40, 1.9)}</span><span><b>No meals yet.</b> Tap <b>New meal</b>, or ask Eva to plan a week.</span></div>`;
   const foot = pg.pages > 1 ? `<div class="evb-foot"><button type="button" class="pill-btn pill-neutral" data-action="ml-page" data-dir="-1" ${pg.page === 0 ? 'disabled' : ''}>${icon('prev', 26, 2)}Back</button>
     <span class="evb-page">Page ${pg.page + 1} of ${pg.pages}</span>
     <button type="button" class="pill-btn pill-neutral" data-action="ml-page" data-dir="1" ${pg.page === pg.pages - 1 ? 'disabled' : ''}>More${icon('next', 26, 2)}</button></div>` : '';
@@ -260,12 +255,13 @@ function picker(v, mv) {
 }
 
 // ---- targets ------------------------------------------------------------------------
+//
+// Goals belong to Cadence (ASC-90): hermes' poller copies them here, so the tab
+// only shows them. No goal in Cadence is "No target".
 
-function stepper(who, field, value, unit, sub) {
+function shown(field, value, unit, sub) {
   return `<div class="ml-step"><span class="ml-sk">${field === 'kcal' ? 'Calories' : field === 'carbs' ? 'Carbs' : field[0].toUpperCase() + field.slice(1)}</span>
-    <div class="ml-sc"><button type="button" class="round-btn ml-sb" data-action="ml-target" data-who="${who}" data-field="${field}" data-dir="-1" aria-label="Less ${field}">−</button>
     <span class="ml-sv"><span class="n">${esc(value)}</span><span class="u">${unit}</span></span>
-    <button type="button" class="round-btn ml-sb" data-action="ml-target" data-who="${who}" data-field="${field}" data-dir="1" aria-label="More ${field}">+</button></div>
     <span class="ml-ss">${esc(sub)}</span></div>`;
 }
 
@@ -273,14 +269,11 @@ function targetsBody(mv) {
   const rows = ORDER.map((w) => {
     const t = mv?.targets?.[w];
     const name = `${avatar(w, 56, 20)}<span class="ml-tname">${esc(person(w).name)}</span>`;
-    if (!t) {
-      return `<div class="ml-trow none">${name}<button type="button" class="pill-btn pill-neutral" data-action="ml-target-set" data-who="${w}">${icon('plus', 26, 2)}Set a target</button></div>`;
-    }
+    if (!t) return `<div class="ml-trow none">${name}<span class="ml-ss">No target</span></div>`;
     const g = targetGrams(t);
-    return `<div class="ml-trow">${name}${stepper(w, 'kcal', kcal(t.kcal), 'kcal', 'a day')}${stepper(w, 'protein', t.protein, '%', `${g.protein} g`)}${stepper(w, 'fat', t.fat, '%', `${g.fat} g`)}${stepper(w, 'carbs', t.carbs, '%', `${g.carbs} g`)}
-      <button type="button" class="ml-x ml-tclear" data-action="ml-target-clear" data-who="${w}" aria-label="Clear ${esc(person(w).name)}’s target">${icon('close', 24, 2.4)}</button></div>`;
+    return `<div class="ml-trow">${name}${shown('kcal', kcal(t.kcal), 'kcal', 'a day')}${shown('protein', t.protein, '%', `${g.protein} g`)}${shown('fat', t.fat, '%', `${g.fat} g`)}${shown('carbs', t.carbs, '%', `${g.carbs} g`)}</div>`;
   }).join('');
-  return `<div class="ml-targets">${rows}<p class="ml-tnote">Percent of calories. Protein and fat take from carbs; carbs take from fat, so it always adds up to 100. You can also ask Eva to set them.</p></div>`;
+  return `<div class="ml-targets">${rows}<p class="ml-tnote">Goals are set in Cadence, and show here within 15 minutes. Percent of calories; Eva plans each week to them.</p></div>`;
 }
 
 // ---- details --------------------------------------------------------------------
@@ -369,7 +362,6 @@ export const MAX_FORM_INGREDIENTS = 8;
  */
 function formView(v, mv, busy) {
   const f = v.form;
-  if (f.quick) return quickView(f, busy);
   const field = (k, label, unit) => `<label class="ml-nf"><span class="k">${label}</span><span class="ml-nin">
     <input class="ml-in num" data-f="${k}" inputmode="decimal" autocomplete="off" value="${esc(f[k])}" aria-label="${label}"><span class="u">${unit}</span></span></label>`;
   const slots = SLOTS.map((sl) => `<button type="button" class="evd-day ${f.slot === sl ? 'on' : ''}" data-action="ml-f-slot" data-slot="${sl}">${SLOT_LABEL[sl]}</button>`).join('');
@@ -394,46 +386,6 @@ function formView(v, mv, busy) {
       ${f.ingredients.length < MAX_FORM_INGREDIENTS ? `<button type="button" class="pill-btn pill-neutral ml-addi" data-action="ml-f-ing">${icon('plus', 24, 2.2)}Add ingredient</button>` : ''}
       <span class="ml-hint">Weights for one serving. Not sure? Leave it empty and Eva guesses${f.ingredients.some((g) => g.guessed) ? '; ~g is her guess, type over it to correct' : ''}.</span></div>
   </div></div>`;
-}
-
-/** Quick add: what was eaten, for whom, and the numbers only if known. Not a meal to keep. */
-function quickView(f, busy) {
-  const { day, slot, who } = f.addTo;
-  const field = (k, label, unit) => `<label class="ml-nf"><span class="k">${label}</span><span class="ml-nin">
-    <input class="ml-in num" data-f="${k}" inputmode="decimal" autocomplete="off" value="${esc(f[k])}" aria-label="${label}"><span class="u">${unit}</span></span></label>`;
-  const head = `<div class="mc-head"><button type="button" class="pill-btn pill-neutral" data-action="ml-f-cancel">${icon('prev', 26, 2)}Cancel</button>
-    <h2 class="mc-title">Quick add<span class="ml-range">${esc(SLOT_LABEL[slot])} · ${esc(dayShort(day))}</span></h2>
-    <button type="button" class="pill-btn ml-go ml-save" data-action="ml-f-save" ${busy.save ? 'disabled' : ''}>${icon('check', 26, 2.6)}Add it</button></div>`;
-  const whoRow = ORDER.map((p) => `<button type="button" class="ml-wb sm ${who.includes(p) ? 'on' : ''}" data-action="ml-f-who" data-who="${p}" aria-pressed="${who.includes(p)}">${avatar(p, 36, 14)}<span>${esc(person(p).name)}</span></button>`).join('');
-  return `<div class="mc ml">${head}<div class="mc-body ml-form ml-quick">
-    <div class="ml-fcol">
-      <label class="ml-fl"><span class="eyebrow">What was it?</span><input class="ml-in name" data-f="name" autocomplete="off" maxlength="80" value="${esc(f.name)}" placeholder="e.g. A slice of cheesecake"></label>
-      <div class="ml-fl"><span class="eyebrow">If you know · optional</span><div class="ml-nfs two">${field('kcal', 'Calories', 'kcal')}${field('protein', 'Protein', 'g')}</div>
-        <span class="ml-hint">${icon('eva', 22, 1.9)}Eva fills in the rest. It goes on the plan once, and doesn’t join your meals.</span></div>
-    </div>
-    <div class="mc-side ml-fside"><span class="eyebrow">Who ate it</span><div class="ml-dwho">${whoRow}</div></div>
-  </div></div>`;
-}
-
-/** Quick add's starting state, for one person's slot. */
-export function quickFor(day, slot, who) {
-  return { quick: true, name: '', kcal: '', protein: '', addTo: { day, slot, who: [...who] } };
-}
-
-/** Quick add as a request body, or an error to show. */
-export function quickBody(f) {
-  const name = String(f.name ?? '').trim();
-  if (!name) return 'What was it? Type a name';
-  if (name.length > 80) return 'That name is too long';
-  const out = { day: f.addTo.day, slot: f.addTo.slot, who: f.addTo.who, name };
-  for (const k of ['kcal', 'protein']) {
-    const raw = String(f[k] ?? '').trim().replace(',', '.');
-    if (!raw) continue;
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n < 0 || n > (k === 'kcal' ? 5000 : 500)) return 'Numbers only, please';
-    out[k] = n;
-  }
-  return out;
 }
 
 /** The form's starting state: blank for a new meal (in this slot), or the meal's own values. */
@@ -484,8 +436,8 @@ export function formBody(f) {
 
 /**
  * "Today", under the chores: one small tile per person with a target, what
- * today's plan gives them against it (the plan is the log: a photo of
- * something else changes the plan). Empty (the card hides) until someone has a target.
+ * today's plan gives them against it. Only the plan: what was eaten lives in
+ * Cadence (ASC-90). Empty (the card hides) until someone has a target.
  */
 export function todayCard(mv, today) {
   const rows = trackRows(mv, today);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PER_PAGE, addItem, dayShort, dayVerdict, defaultWho, macroSplit, mondayOf, panelPeople, pickerPage,
-  removeItem, shownDays, stepTarget, targetGrams, toggleWho, weekLabel, weekName,
+  removeItem, shownDays, targetGrams, toggleWho, weekLabel, weekName,
 } from './meals.js';
 import { mealsSheet } from './mealview.js';
 
@@ -47,17 +47,7 @@ test('picker: standards, then this slot’s meals, then recent, then by name; pa
   assert.deepEqual([p.page, p.pages, p.items.length], [1, 2, 3]);
 });
 
-test('target steppers: kcal by 50 within limits; macros trade with carbs (or fat) to stay at 100', () => {
-  const t = { kcal: 2000, protein: 30, fat: 30, carbs: 40 };
-  assert.deepEqual(stepTarget(t, 'kcal', 1), { ...t, kcal: 2050 });
-  assert.equal(stepTarget({ ...t, kcal: 800 }, 'kcal', -1), null);
-  assert.deepEqual(stepTarget(t, 'protein', 1), { kcal: 2000, protein: 31, fat: 30, carbs: 39 });
-  assert.deepEqual(stepTarget(t, 'carbs', 1), { kcal: 2000, protein: 30, fat: 29, carbs: 41 });
-  assert.equal(stepTarget({ kcal: 2000, protein: 60, fat: 40, carbs: 0 }, 'protein', 1), null);
-  for (const [f, d] of [['protein', 1], ['fat', -1], ['carbs', 1]]) {
-    const n = stepTarget(t, f, d);
-    assert.equal(n.protein + n.fat + n.carbs, 100);
-  }
+test('target grams: 4 / 9 / 4 kcal per gram, as the server computes them', () => {
   assert.deepEqual(targetGrams({ kcal: 2000, protein: 36, fat: 28, carbs: 36 }), { protein: 180, fat: 62, carbs: 180 });
 });
 
@@ -98,7 +88,12 @@ test('the sheet renders every view without throwing, and escapes names', () => {
   assert.match(plan, /&lt;b&gt;Tofu/);
   assert.ok(!plan.includes('<b>Tofu'));
   assert.match(mealsSheet({ ...base, pick: { day: '2026-11-30', slot: 'dinner', who: ALL, page: 0 } }, mv, '2026-11-30'), /Who’s eating/);
-  assert.match(mealsSheet({ ...base, tab: 'targets' }, mv, '2026-11-30'), /Set a target/);
+  // Targets are Cadence's: read-only, no steppers, "No target" for anyone without one (ASC-90).
+  const targets = mealsSheet({ ...base, tab: 'targets' }, mv, '2026-11-30');
+  assert.match(targets, /Goals are set in Cadence/);
+  assert.match(targets, /2,200<\/span><span class="u">kcal/);
+  assert.match(targets, /No target/);
+  assert.doesNotMatch(targets, /Set a target|data-action="ml-target/);
   assert.match(mealsSheet(base, { ...mv, suggestion: null }, '2026-11-30'), />Meal planner</);
   assert.match(mealsSheet(base, null, '2026-11-30'), />Meal planner</); // before the first state arrives
 });
@@ -186,7 +181,7 @@ test('the day view: one person at a time, their meals only, shared ones say with
 
 test('the week view: one person, a column per day, a day opens the day view; targets sit in the rail', () => {
   const mv = {
-    library: [meal('shabu', 'Buta shabu'), meal('cake', 'Slice of cake', { oneOff: true, estimating: true, nutrition: { kcal: 350, protein: 0, fat: 0, carbs: 0 } })],
+    library: [meal('shabu', 'Buta shabu'), meal('cake', 'Slice of cake', { nutrition: { kcal: 350, protein: 4, fat: 18, carbs: 40 } })],
     days: { '2026-11-30': { dinner: [{ mealId: 'shabu', who: ['nozomi', 'michael'] }] }, '2026-12-01': { snack: [{ mealId: 'cake', who: ['michael'] }] } },
     recent: [], targets: { michael: { kcal: 2000, protein: 30, fat: 30, carbs: 40 } },
     totals: { '2026-11-30': { michael: { planned: { kcal: 500, protein: 30, fat: 15, carbs: 60 } } }, '2026-12-01': { michael: { planned: { kcal: 350, protein: 0, fat: 0, carbs: 0 } } } },
@@ -201,19 +196,8 @@ test('the week view: one person, a column per day, a day opens the day view; tar
   assert.match(html, /425<span class="muted"> \/ 2,000 kcal a day/); // average of the two planned days
   assert.match(html, /data-action="ml-tab" data-tab="targets"/);
   assert.doesNotMatch(html, /data-tab="plan"/);
-  // The day view shows the quick add, marked as such.
+  // Nothing on the board records food: no Quick add anywhere (ASC-90).
   const day = mealsSheet({ ...base, mode: 'day', day: '2026-12-01' }, mv, '2026-11-30');
-  assert.match(day, /350 kcal · Eva is filling in the rest/);
-  assert.match(day, /Quick add<\/span><\/span>/);
-  assert.equal((day.match(/data-action="ml-quick"/g) ?? []).length, 4);
+  assert.doesNotMatch(day + html, /Quick add|ml-quick/);
 });
 
-test('quick add: name required, numbers optional', async () => {
-  const { quickBody, quickFor } = await import('./mealview.js');
-  const f = quickFor('2026-11-30', 'snack', ['michael']);
-  assert.equal(quickBody(f), 'What was it? Type a name');
-  assert.deepEqual(quickBody({ ...f, name: ' Cheesecake ' }), { day: '2026-11-30', slot: 'snack', who: ['michael'], name: 'Cheesecake' });
-  assert.deepEqual(quickBody({ ...f, name: 'Cake', kcal: '350', protein: '6,5' }), { day: '2026-11-30', slot: 'snack', who: ['michael'], name: 'Cake', kcal: 350, protein: 6.5 });
-  assert.equal(quickBody({ ...f, name: 'Cake', kcal: 'lots' }), 'Numbers only, please');
-  assert.match(mealsSheet({ tab: 'plan', week: '2026-11-30', day: '2026-11-30', form: f }, null, '2026-11-30'), /Who ate it/);
-});
