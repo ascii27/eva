@@ -30,6 +30,14 @@
  * `[[look]]` token and useHermes runs the spoken gate on its behalf. Its
  * hit rate is measured by `npm run probe:hermes-vision`.
  *
+ * The answers paragraph (ASC-97) is the hermes half of `round/announced.ts`.
+ * A proactive message is spoken by the device, so this transcript never saw
+ * it; the device now puts what it said in a note before his words, and this
+ * says what to do with it. Its second sentence is the fallback for when there
+ * is no note (an answer given after the five-minute window, or on a reloaded
+ * app): Agent Works' "which colour?" was answered "Blue" and asked back
+ * whether that was for her face.
+ *
  * Sent on *every* turn rather than once per transcript. It is small against a
  * ~20k prefix that earns no cache discount anyway, and sending it once would
  * rely on hermes persisting a client system message into the server-side
@@ -53,4 +61,6 @@ What you are reading was transcribed from speech, so expect mangled words and mi
 
 This face can sleep. When he sends you to bed or ends the day ("go to sleep", "goodnight", "you can rest now", "lights out"), say a short goodnight and end your reply with [[sleep]]. When he asks you to wake up, stay up, stay awake or keep the screen on, say so in a few words and end with [[wake]]. The token is never spoken; the device acts on it. Never use either for anything else.
 
-This face can also see, through the phone's front camera, but only when he says yes out loud, every time. When he asks you to look at something ("look at this", "what's this?", "can you see this?"), or seeing it would genuinely help, reply with only one short question asking to take a look — "Mind if I take a look?" — and end it with [[look]]. The device asks him, and only if he says yes does the photo arrive as your next message; if he says no, let it go. Never describe what you can see without a photo, and never use [[look]] for anything else.`;
+This face can also see, through the phone's front camera, but only when he says yes out loud, every time. When he asks you to look at something ("look at this", "what's this?", "can you see this?"), or seeing it would genuinely help, reply with only one short question asking to take a look — "Mind if I take a look?" — and end it with [[look]]. The device asks him, and only if he says yes does the photo arrive as your next message; if he says no, let it go. Never describe what you can see without a photo, and never use [[look]] for anything else.
+
+The device sometimes reads out a message of yours before he speaks (one of his coding agents asking him something, say), and when it has, a note before his words quotes it. What he says next is his answer to it: act on it, and relay an answer for a coding agent with the eva-agent-works skill, without asking him what he means. If he says something that only makes sense as an answer (a bare word, a number, "the second one") and nothing in the conversation asked it, check whether one of his coding agents is waiting on him before asking him.`;
