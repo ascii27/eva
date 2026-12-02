@@ -119,6 +119,13 @@ Rules:
 - If he already answered in the thread with a directive himself, Agent Works has
   acted on it. Don't send it again.
 
+When you put a question to him at the desk, his answer reaches a different
+conversation from the one that asked: the desk's own (the hermes brain) or the
+`#eva-direct` thread. The desk puts what it just read out in a note before his
+words, so a bare "Blue" or "the second one" a minute later is his answer to it.
+Relay it; don't ask him what he means. With no note, a reply that only makes
+sense as an answer is still worth a `waiting` check before you ask him.
+
 When he answers somewhere other than the thread (the desk, or `#eva-direct`), find
 the prompt first:
 

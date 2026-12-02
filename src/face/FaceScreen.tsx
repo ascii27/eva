@@ -78,6 +78,7 @@ import { useLightMeter } from '../device/useLightMeter';
 import { LightMeter } from '../device/LightMeter';
 import { brightnessReport, changeLog, levelFromPercent, lightReport, percent, screenStatusLine, type BrightnessChange } from '../device/screen';
 import type { BrightnessToken } from '../round/directives';
+import { type Announced, announcedNote, remember, withAnnounced } from '../round/announced';
 import { hhmm } from '../util/time';
 
 const TRIPLE_TAP_WINDOW_MS = 800;
@@ -663,6 +664,23 @@ export function FaceScreen() {
       return { kind: 'reply', raw: line, speakable: line, postedAt: t, replyAt: t };
     };
 
+  /**
+   * What the desk just said unprompted, handed to the next turn (ASC-97). The
+   * brain answering it never saw a proactive message — the device spoke it —
+   * so without this a one-word answer to an Agent Works question arrives with
+   * no question in front of it. Taken once, whatever its age; see announced.ts.
+   * Inside the device commands, so "stop watching" is still read as said.
+   */
+  const announced = useRef<Announced[]>([]);
+  const withAnnouncedNote =
+    (ask: (text: string, opts?: AskOptions) => Promise<AskResult>) =>
+    async (text: string, opts?: AskOptions): Promise<AskResult> => {
+      const note = announcedNote(announced.current, Date.now());
+      announced.current = [];
+      if (note) log('desk · told the brain what was just announced');
+      return ask(withAnnounced(text, note), opts);
+    };
+
   /** Everything the device answers or acts on around a brain, in one place. */
   const atDesk = (ask: (text: string, opts?: AskOptions) => Promise<AskResult>) =>
     withWatchCommand(withPersonalityCommand(withFace(ask)));
@@ -684,15 +702,15 @@ export function FaceScreen() {
       brain === 'local'
         ? agent.status === 'unconfigured'
           ? undefined
-          : atDesk(withDirectives(agent.ask))
+          : atDesk(withDirectives(withAnnouncedNote(agent.ask)))
         : brain === 'realtime'
           ? realtime.status === 'unconfigured'
             ? undefined
-            : atDesk(withDirectives(realtime.ask))
+            : atDesk(withDirectives(withAnnouncedNote(realtime.ask)))
           : brain === 'hermes'
             ? hermesBrain.status === 'unconfigured'
               ? undefined
-              : atDesk(withDirectives(hermesBrain.ask))
+              : atDesk(withDirectives(withAnnouncedNote(hermesBrain.ask)))
             : slack.status === 'unpaired'
               ? undefined
               : atDesk(withLook(withDirectives((text: string) => slack.ask(text, activeThread.current ?? undefined)))),
@@ -851,6 +869,9 @@ export function FaceScreen() {
       log('hermes · asked to look, but no API server is configured to send a photo to');
       if (!text) return;
     }
+    // The next turn's brain never saw this (ASC-97). Not for the `see` round
+    // above, which hands the question to hermes itself.
+    announced.current = remember(announced.current, text, Date.now());
     // A message with faces or pauses in it (ASC-59) is played through the
     // same cue player as a streamed reply, so each lands where it was written.
     const cued = d.item.cued;
