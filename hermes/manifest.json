@@ -6,7 +6,8 @@
     "eva-chores": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
     "eva-events": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
     "eva-meals": { "env": ["WALLBOARD_TOKEN"], "env_optional": ["WALLBOARD_URL"] },
-    "eva-desk-slack": { "env": ["SLACK_BOT_TOKEN"] }
+    "eva-desk-slack": { "env": ["SLACK_BOT_TOKEN"] },
+    "eva-agent-works": { "env": ["SLACK_BOT_TOKEN"] }
   },
   "components": {
     "poller": {
