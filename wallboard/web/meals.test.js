@@ -192,23 +192,57 @@ test('the day view: one person at a time, their meals only, shared ones say with
   assert.match(m, /aria-label="Mariko’s Mon 30 Nov"/);
 });
 
-test('the week view: one person, a column per day, a day opens the day view; targets sit in the rail', () => {
+test('the week view (ASC-100): the planner’s grid over the whole household; a card opens its drawer, an empty day the picker', () => {
   const mv = {
-    library: [meal('shabu', 'Buta shabu'), meal('cake', 'Slice of cake', { nutrition: { kcal: 350, protein: 4, fat: 18, carbs: 40 } })],
-    days: { '2026-11-30': { dinner: [{ mealId: 'shabu', who: ['nozomi', 'michael'] }] }, '2026-12-01': { snack: [{ mealId: 'cake', who: ['michael'] }] } },
+    library: [meal('shabu', 'Buta shabu'), meal('cake', 'Slice of cake', { nutrition: { kcal: 350, protein: 4, fat: 18, carbs: 40 } }), meal('onigiri', 'Onigiri bento', { slot: 'lunch' })],
+    days: Object.fromEntries(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map((d) => [d, { lunch: [{ mealId: 'onigiri', who: ['michael'] }] }])),
     recent: [], targets: { michael: { kcal: 2000, protein: 30, fat: 30, carbs: 40 } },
-    totals: { '2026-11-30': { michael: { planned: { kcal: 500, protein: 30, fat: 15, carbs: 60 } } }, '2026-12-01': { michael: { planned: { kcal: 350, protein: 0, fat: 0, carbs: 0 } } } },
-    suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+    totals: {}, suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+    settings: { together: ['dinner'], dinnerJoin: ['mariko', 'sarina'], snack: {} },
   };
-  const base = { tab: 'plan', mode: 'week', week: '2026-11-30', day: '2026-11-30', who: 'michael', pick: null, preview: false, detail: null, form: null };
-  const html = mealsSheet(base, mv, '2026-11-30');
+  mv.days['2026-11-30'].dinner = [{ mealId: 'shabu', who: ALL, portions: { michael: 1.25 } }];
+  mv.days['2026-12-01'].snack = [{ mealId: 'cake', who: ['michael'] }];
+  const base = { tab: 'plan', mode: 'week', week: '2026-11-30', day: '2026-11-30', who: 'michael', pick: null, preview: false, detail: null, form: null, wsel: null };
+  const html = mealsSheet(base, mv, '2026-12-01');
   assert.match(html, /class="evd-day on" data-action="ml-mode" data-mode="week"/);
-  assert.equal((html.match(/data-action="ml-open-day"/g) ?? []).length, 7);
-  assert.equal((html.match(/data-action="ml-pick"/g) ?? []).length, 28); // every cell opens the picker for him
-  assert.match(html, /data-id="shabu" data-day="2026-11-30" data-slot="dinner" data-index="0" data-for="michael"/);
-  assert.match(html, /425<span class="muted"> \/ 2,000 kcal a day/); // average of the two planned days
+  assert.equal((html.match(/data-action="ml-open-day"/g) ?? []).length, 7); // a day head opens the day view
+  // Rows: Nozomi's and Michael's breakfast and lunch, dinner together, and a snack row only because one is planned.
+  assert.match(html, /Dinner<span class="mp-pp">Together/);
+  assert.match(html, /Snack<span class="mp-pp">Together/);
+  assert.equal((html.match(/class="mp-lab"/g) ?? []).length, 6);
+  // Michael's lunch Mon–Fri is one wide card; the dinner shows the portions.
+  assert.match(html, /grid-column: 2 \/ span 5; grid-row: 5"[^>]*data-action="mw-sel" data-row="3" data-col="0"/);
+  assert.match(html, /Mon – Fri · 500 kcal · 30 g protein/);
+  assert.match(html, /<span>Mi 1¼<\/span>/);
+  assert.match(html, /class="mp-card tall past"/); // Monday has gone
+  // 42 cells, minus the dinner, the snack and the five lunches: each opens the picker for its row.
+  assert.equal((html.match(/data-action="ml-pick"/g) ?? []).length, 35);
+  assert.match(html, /data-action="ml-pick" data-day="2026-12-01" data-slot="dinner" data-with="mariko,sarina,nozomi,michael"/);
+  assert.match(html, /data-action="ml-pick" data-day="2026-11-30" data-slot="breakfast" data-for="nozomi"/);
+  // The rail: Michael's average over his five planned days (1,125 + 850 + 500 × 3) / 5; Nozomi has no target.
+  assert.match(html, /A day, on average/);
+  assert.match(html, /<span class="mp-num">695<\/span> \/ 2,000 kcal/);
+  assert.match(html, /No target/);
   assert.match(html, /data-action="ml-tab" data-tab="targets"/);
-  assert.doesNotMatch(html, /data-tab="plan"/);
+  assert.doesNotMatch(html, /mp-drawer/);
+
+  // The wide lunch: swap all five days, or change just one, or take it off.
+  const wide = mealsSheet({ ...base, wsel: { row: 3, col: 2 } }, mv, '2026-12-01');
+  assert.match(wide, /Michael’s lunch · Mon – Fri/);
+  assert.match(wide, /Swap for one of ours · Mon – Fri/);
+  assert.equal((wide.match(/class="evd-day" data-action="ml-meal" data-id="onigiri"/g) ?? []).length, 5);
+  assert.match(wide, /Take it off Mon – Fri/);
+  assert.doesNotMatch(wide, /data-action="mw-pick"/); // the full picker changes one day: only from a one-day card
+  assert.match(wide, /class="mp-card row wide sel"/);
+  // The dinner: everyone's portions, the girls' note, and the full picker.
+  const din = mealsSheet({ ...base, wsel: { row: 4, col: 0 } }, mv, '2026-12-01');
+  assert.match(din, /Dinner together · Mon/);
+  assert.match(din, /data-action="mw-portion" data-who="nozomi"/);
+  assert.match(din, /data-action="mw-portion" data-who="michael"/);
+  assert.match(din, /Mariko and Sarina: one serving each/);
+  assert.match(din, /data-action="mw-pick"/);
+  assert.match(din, /data-action="mw-swap" data-id="cake"/);
+  assert.match(din, /data-action="ml-meal" data-id="shabu" data-day="2026-11-30" data-slot="dinner" data-index="0">/);
   // Nothing on the board records food: no Quick add anywhere (ASC-90).
   const day = mealsSheet({ ...base, mode: 'day', day: '2026-12-01' }, mv, '2026-11-30');
   assert.doesNotMatch(day + html, /Quick add|ml-quick/);
