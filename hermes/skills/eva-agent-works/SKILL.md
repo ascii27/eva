@@ -1,6 +1,6 @@
 ---
 name: eva-agent-works
-description: Use when Agent Works mentions you in #agent-works (a message starting "*ASC-…*" in a ticket's thread), when Michael answers, allows, refuses or wants to tell one of his coding agents something (at the desk, by voice, or in Slack), or when he asks what his coding agents need from him. Agent Works runs Claude Code agents on Michael's Linear tickets on his Mac and posts in #agent-works, one thread per ticket, when an agent asks a question, needs a permission, stops and waits, has work ready to review, or shipping stopped. Covers whether to reach Michael and where, how to word it, and how to relay his answer back to the agent.
+description: Use when Agent Works mentions you in #agent-works (a message starting "*ASC-…*" in a ticket's thread), when Michael answers, allows, refuses or wants to tell one of his coding agents something (at the desk, by voice, or in Slack), or when he asks what his coding agents need from him or how they are doing ("how are the agents doing?", "what's in flight?", "what is the agent on X up to?"). Agent Works runs Claude Code agents on Michael's Linear tickets on his Mac and posts in #agent-works, one thread per ticket: status updates (started, progress, deploy, shipping) for your awareness, and posts when an agent asks a question, needs a permission, stops and waits, has work ready to review, or shipping stopped. Covers keeping track of every agent, whether to reach Michael and where, how to word it, and how to relay his answer back to the agent.
 ---
 
 # Agent Works: you manage the coding agents
@@ -25,7 +25,25 @@ Q: How far should "Eva as manager" go?
 To answer, reply in this thread: `[[answer N #q1a2b3]]` to pick option N, or `[[answer #q1a2b3: your words]]`. One per question, in order.
 ```
 
-The first line says what happened:
+The first line says what happened. Two sorts of post mention you.
+
+**Status posts are for your awareness only.** They end with the line
+`Status only: nothing needed from Michael. Now: <phase>.` Note them and don't
+reach Michael:
+
+| First line says | Kind | Means |
+|---|---|---|
+| started working on "title" | started | the agent's session is up |
+| progress: … | progress | the agent's own update (it ran `harness note` or `harness progress`), often the answer to your `[[status]]` |
+| still working (no update for N min) | progress | a heartbeat: the agent is busy and has been quiet a while; `Doing:` and its latest message follow |
+| deploy started | deploy_started | the branch is deploying |
+| shipping started: … | shipping | Michael said ship; rebase, CI, then merge |
+
+The phase after `Now:` is where the ticket is. It starts with one of `started`,
+`working`, `waiting on Michael`, `needs attention`, `in review`, `shipping`,
+`shipped` or `stopped`.
+
+**Everything else needs Michael:**
 
 | First line says | Kind | What follows |
 |---|---|---|
@@ -39,6 +57,9 @@ The first line says what happened:
 A merge is posted in the thread **without** mentioning you. Agent Works only posts
 what is still true: if Michael already answered at his Mac, you never hear of it.
 
+When one post carries both, what needs Michael comes first, and the post ends with
+the reply instructions, not the "Status only" line. Go by the first line.
+
 You are also mentioned when something you relayed was refused (a line starting
 `✗`). Tell Michael what went wrong, in a sentence.
 
@@ -49,6 +70,7 @@ relay must quote it. Agent Works refuses an answer meant for an older prompt.
 
 | Situation | Do |
 |---|---|
+| A status post ("Status only: nothing needed from Michael") | Nothing. Never relay it or ping him about it; it's what you answer from when he asks how things are going. |
 | A question or permission, during his working hours | Reach him now. Give him the question and the options, so he can decide before he even sits down. |
 | An agent stopped and is waiting | Reach him if its last message asks him something. If it's a status report ("done, tests pass"), it can wait for the next review. |
 | Ready for review | Tell him once, with the URL and what the agent says to check. |
@@ -151,7 +173,8 @@ to the workers, or the wallboard one?").
 
 When Agent Works wakes you, the gateway posts your reply in the ticket's thread. Keep
 it to one line saying what you did: `pinged Michael at the desk`, `holding until
-morning`, `nothing, FYI only`, or the Slack ping itself.
+morning`, `nothing, FYI only`, or the Slack ping itself. For a status post it is
+just `noted`.
 
 **Never write a `[[…]]` token in it**, not even as an example. Agent Works takes
 your messages in a thread as directives. The gateway can also edit its post as it
@@ -159,8 +182,47 @@ writes, and Agent Works ignores edits. So directives go out only through
 `agent_works.py reply`, which checks them, posts them once, and reads back the
 result.
 
-## What this skill doesn't do
+## How the agents are doing
 
-There is no digest of all the agents. If he asks what his agents are doing,
-`waiting` shows what needs him. For anything beyond that, the board on his Mac is
-the place.
+When Michael asks "how are the agents doing?", "what's in flight?" or "what is the
+agent on X up to?", answer from the threads:
+
+```bash
+python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py status
+python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py waiting
+```
+
+`status` prints one JSON line per active ticket, most recently heard from first:
+`ticket`, `title`, `phase` (as above), `since` and `minutes_ago` (when that phase was
+last reported), `last` (the post it came from, first line) and `thread`. Tickets
+merged more than a day ago are left out. `waiting` has the detail of anything
+waiting on him.
+
+At the desk, answer in one or two spoken sentences. Lead with whatever is waiting
+on him, then sum up the rest by phase. Name tickets by their title, never their
+ID, and leave out links and lists:
+
+> "The agent on the wallboard weather card has a question for you. Two others are
+> working, connecting me to the workers is ready for you to check, and the meal
+> planner shipped this morning."
+
+For one ticket, say where it is and what it last said (`last`). In Slack, a short
+line per ticket is fine.
+
+**Ask for a fresh status** when your picture of a ticket is stale (it's working
+but `minutes_ago` is over about 60) or Michael wants more than you have:
+
+```bash
+python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py reply ASC-95 "[[status]]"
+```
+
+`[[status]]` takes no ref and no words (to ask the agent something specific, relay
+`[[tell: …]]` instead). Agent Works answers at once with a snapshot, which the
+script prints whole: `✓ ASC-95 is <phase> (<note>).`, then the PR and deploy
+links and the agent's latest message. Answer from it. If it ends `Asked the agent
+for a fresh update`, the agent's own words arrive as a `progress:` post in a few
+minutes; you're woken for it, and `thread ASC-95` shows it. Tell Michael that
+when he wants the agent's own account. Asking is cheap but not free: it nudges a
+busy agent, so ask when you need it, not every time he asks.
+
+For anything beyond that, the board on his Mac is the place.
