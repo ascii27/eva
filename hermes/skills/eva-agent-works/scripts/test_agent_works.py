@@ -36,6 +36,16 @@ REVIEW = (
     "To send the agent a message, reply in this thread: `[[tell: your words]]`. Shipping is only approved at the desk."
 )
 MERGED = "*ASC-95* merged (https://github.com/x/y/pull/2)"
+# Status-only posts (ASC-98): they mention Eva, and nothing is needed from Michael.
+STATUS_ONLY = "Status only: nothing needed from Michael. Now: {}."
+STARTED = f'<@{EVA}> *ASC-95* started working on "Let Eva send replies"\n' + STATUS_ONLY.format("working")
+PROGRESS = f"<@{EVA}> *ASC-95* progress: plan settled, writing tests\n" + STATUS_ONLY.format("working")
+HEARTBEAT = (f"<@{EVA}> *ASC-95* still working (no update for 5 min)\nDoing: tests\n"
+             "Agent's latest message: \"running jest\"\n" + STATUS_ONLY.format("in review — working on feedback"))
+DEPLOY = f"<@{EVA}> *ASC-95* deploy started\n" + STATUS_ONLY.format("working — deploying")
+SHIPPING = f"<@{EVA}> *ASC-95* shipping started: rebase, CI, then squash-merge\n" + STATUS_ONLY.format("shipping")
+SNAPSHOT = ("✓ ASC-95 is working (waiting for CI).\nPR https://github.com/x/y/pull/2\n"
+            "Agent's latest message: \"pushing\"\nAsked the agent for a fresh update; it will post here.")
 
 
 def msg(ts, text, user=AW, thread_ts=None, **extra):
@@ -160,6 +170,12 @@ class CheckReply(unittest.TestCase):
     def test_no_open_prompt(self):
         self.refused("[[answer 2 #q1a2b3]]", None, "isn't showing an open prompt")
 
+    def test_status_needs_no_prompt_and_takes_nothing(self):
+        self.assertEqual(self.ok("[[status]]", None), [{"kind": "status"}])
+        self.assertEqual(self.ok("[[ STATUS ]]", self.q), [{"kind": "status"}])
+        self.refused("[[status: what are you doing?]]", None, "Can't read")
+        self.refused("[[status #q1a2b3]]", self.q, "Can't read")
+
     def test_tell_needs_no_prompt(self):
         self.assertEqual(self.ok("[[tell: rebase on main first]]", None)[0]["text"], "rebase on main first")
 
@@ -207,9 +223,33 @@ class Updates(unittest.TestCase):
         thread = [parent(), msg("101.0", QUESTION), msg("103.0", "✓ Answered ASC-95 for Eva: 2. Two-way")]
         self.assertEqual(aw.latest_update(thread)["ts"], "101.0")
 
-    def test_only_mentions_wait_on_michael(self):
-        self.assertTrue(aw.waiting_on_michael(REVIEW))
+    def test_needs_michael_by_kind(self):
+        for text in (QUESTION, PERMISSION, REVIEW, f"<@{EVA}> *ASC-95* stopped and is waiting for Michael",
+                     f"<@{EVA}> *ASC-95* shipping stopped: CI failed", f"<@{EVA}> *ASC-95* Session ended unexpectedly"):
+            self.assertTrue(aw.waiting_on_michael(text), text)
         self.assertFalse(aw.waiting_on_michael(MERGED))
+
+    def test_status_posts_never_wait_on_michael(self):
+        for text in (STARTED, PROGRESS, HEARTBEAT, DEPLOY, SHIPPING):
+            self.assertFalse(aw.waiting_on_michael(text), text)
+        # Even one Agent Works doesn't recognise, as long as it says "Status only".
+        self.assertFalse(aw.waiting_on_michael(f"<@{EVA}> *ASC-95* did something new\n" + STATUS_ONLY.format("working")))
+
+    def test_needs_michael_leads_a_mixed_post(self):
+        mixed = f"<@{EVA}> *ASC-95* ready for Michael to verify — PR x\n*ASC-95* progress: done\nTo send the agent a message, reply …"
+        self.assertEqual(aw.update_kind(mixed), "review")
+        self.assertTrue(aw.waiting_on_michael(mixed))
+
+    def test_status_kinds(self):
+        self.assertEqual(aw.update_kind(STARTED), "started")
+        self.assertEqual(aw.update_kind(PROGRESS), "progress")
+        self.assertEqual(aw.update_kind(HEARTBEAT), "progress")
+        self.assertEqual(aw.update_kind(DEPLOY), "deploy_started")
+        self.assertEqual(aw.update_kind(SHIPPING), "shipping")
+        self.assertEqual(aw.update_kind(MERGED), "merged")
+
+    def test_kind_reads_the_first_line_only(self):
+        self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* progress: the question has a question in it"), "progress")
 
     def test_kinds(self):
         self.assertEqual(aw.update_kind(QUESTION), "question")
@@ -218,6 +258,79 @@ class Updates(unittest.TestCase):
         self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* stopped and is waiting for Michael"), "waiting")
         self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* shipping stopped: CI failed"), "ship_halted")
         self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* Session ended unexpectedly"), "attention")
+
+
+class Waiting(unittest.TestCase):
+    def test_the_thread_parent_is_not_an_update(self):
+        self.assertIsNone(aw.latest_update([parent()]))
+        self.assertIsNone(aw.waiting_row(parent(), [parent()]))
+
+    def test_status_posts_are_not_waiting(self):
+        for post in (STARTED, PROGRESS, HEARTBEAT, DEPLOY, SHIPPING):
+            self.assertIsNone(aw.waiting_row(parent(), [parent(), msg("101.0", post)]), post)
+
+    def test_open_question_is_waiting(self):
+        row = aw.waiting_row(parent(), [parent(), msg("101.0", STARTED), msg("102.0", QUESTION)])
+        self.assertEqual((row["ticket"], row["kind"], row["ref"], row["at"]), ("ASC-95", "question", "q1a2b3", "102.0"))
+
+    def test_progress_after_a_question_means_it_was_answered(self):
+        self.assertIsNone(aw.waiting_row(parent(), [msg("102.0", QUESTION), msg("103.0", PROGRESS)]))
+
+
+class Phase(unittest.TestCase):
+    def phase(self, *thread):
+        thread = [parent(), *thread]
+        w = aw.waiting_row(parent(), thread)
+        found = aw.thread_phase(thread, w["at"] if w else None)
+        return found[0] if found else None
+
+    def test_status_post_says_now(self):
+        self.assertEqual(self.phase(msg("101.0", STARTED)), "working")
+        self.assertEqual(self.phase(msg("101.0", STARTED), msg("102.0", HEARTBEAT)), "in review — working on feedback")
+        self.assertEqual(self.phase(msg("101.0", DEPLOY)), "working — deploying")
+
+    def test_snapshot(self):
+        self.assertEqual(self.phase(msg("101.0", STARTED), msg("102.0", "[[status]]", user=EVA), msg("103.0", SNAPSHOT)), "working")
+        stopped = "✓ ASC-95 is stopped — Session ended."
+        self.assertEqual(self.phase(msg("103.0", stopped)), "stopped — Session ended")
+
+    def test_open_question_is_waiting_on_michael(self):
+        self.assertEqual(self.phase(msg("101.0", STARTED), msg("102.0", QUESTION)), "waiting on Michael — has a question")
+
+    def test_answered_question_falls_back_to_the_post_before(self):
+        thread = (msg("101.0", PROGRESS), msg("102.0", QUESTION), msg("103.0", "✓ Answered ASC-95 for Eva: 2. Two-way"))
+        self.assertEqual(self.phase(*thread), "working")
+
+    def test_needs_michael_kinds(self):
+        self.assertEqual(self.phase(msg("101.0", REVIEW)), "in review — waiting for Michael to verify")
+        self.assertEqual(self.phase(msg("101.0", f"<@{EVA}> *ASC-95* shipping stopped: CI failed")), "in review — shipping stopped")
+        self.assertEqual(self.phase(msg("101.0", f"<@{EVA}> *ASC-95* Session ended unexpectedly")), "needs attention")
+        self.assertEqual(self.phase(msg("101.0", SHIPPING), msg("102.0", MERGED)), "shipped")
+
+    def test_a_cross_says_nothing_about_where_it_is(self):
+        self.assertEqual(self.phase(msg("101.0", PROGRESS), msg("103.0", f"<@{EVA}> ✗ Couldn't read [[x]]")), "working")
+
+    def test_others_dont_count(self):
+        self.assertIsNone(self.phase(msg("101.0", PROGRESS, user="U0B8PG51C5N")))
+
+
+class StatusRow(unittest.TestCase):
+    def test_row(self):
+        row = aw.status_row(parent(), [parent(), msg("100.0", STARTED), msg("160.0", PROGRESS)], now=760.0)
+        self.assertEqual(row["ticket"], "ASC-95")
+        self.assertEqual(row["title"], "Let Eva send replies & instructions (Agent Works)")
+        self.assertEqual(row["phase"], "working")
+        self.assertEqual(row["minutes_ago"], 10)
+        self.assertEqual(row["last"], "*ASC-95* progress: plan settled, writing tests")
+        self.assertEqual(row["thread"], "100.0")
+
+    def test_old_merge_is_left_out(self):
+        thread = [parent(), msg("101.0", SHIPPING), msg("200.0", MERGED)]
+        self.assertEqual(aw.status_row(parent(), thread, now=200.0 + 3600)["phase"], "shipped")
+        self.assertIsNone(aw.status_row(parent(), thread, now=200.0 + 2 * 86400))
+
+    def test_thread_without_updates_is_left_out(self):
+        self.assertIsNone(aw.status_row(parent(), [parent()], now=200.0))
 
 
 if __name__ == "__main__":

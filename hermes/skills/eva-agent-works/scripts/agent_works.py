@@ -21,15 +21,22 @@ Commands:
         tickets whose latest Agent Works message is still waiting on Michael,
         newest first, one JSON object per line:
         {"ticket", "title", "thread", "kind", "ref", "message", "at"}
+  status [--hours H]
+        where every active ticket is, newest first, one JSON object per line:
+        {"ticket", "title", "phase", "since", "minutes_ago", "last", "thread"}
+        phase starts with one of: started, working, waiting on Michael,
+        needs attention, in review, shipping, shipped, stopped. Threads whose
+        newest post is a merge more than a day old are left out.
   thread ASC-NN [--limit N]
         the ticket's thread, oldest first, one JSON object per line:
         {"ts", "from": "agent-works"|"michael"|"you"|"<user id>", "text"}
   reply ASC-NN TEXT [--wait SECONDS]
         relay Michael's answer: TEXT must be only directives
-        ([[answer ...]], [[allow ...]], [[deny ...]], [[tell: ...]]), and an
-        answer, allow or deny must quote the ref of the prompt the thread is
-        showing now. It is checked here first, posted in the ticket's thread,
-        and Agent Works' confirmation is printed.
+        ([[answer ...]], [[allow ...]], [[deny ...]], [[tell: ...]],
+        [[status]]), and an answer, allow or deny must quote the ref of the
+        prompt the thread is showing now. It is checked here first, posted in
+        the ticket's thread, and Agent Works' confirmation is printed whole
+        (for [[status]] it is a several-line snapshot of the ticket).
         Exit 0: Agent Works confirmed with a check mark.
         Exit 4: refused, here or by Agent Works (the reason is printed).
         Exit 3: posted, but Agent Works did not confirm within the wait.
@@ -57,13 +64,50 @@ API = "https://slack.com/api/"
 #   *ASC-95* · title (project) · <url|Linear>
 PARENT_RE = re.compile(r"^\*([A-Z][A-Z0-9]*-\d+)\*\s*·\s*(.*?)(?:\s*·\s*<[^>]*>)?\s*$", re.S)
 # Same grammar as Agent Works' parseDirectives (src/eva.ts). Change both together.
-DIRECTIVE_RE = re.compile(r"\[\[\s*(answer|allow|deny|tell|ship)\b([\s\S]*?)\]\]", re.I)
+DIRECTIVE_RE = re.compile(r"\[\[\s*(answer|allow|deny|tell|status|ship)\b([\s\S]*?)\]\]", re.I)
 ARGS_RE = re.compile(r"^(\d+)?\s*(?:#([a-z0-9]+))?\s*(?::\s*([\s\S]*))?$", re.I)
 SHIP_WORDS = re.compile(r"\bship\b|\bharness\s+ship\b|\bsquash-?merge\b", re.I)
 # The "To answer, reply in this thread: `[[answer N #q1a2b3]]` ..." line of a prompt.
 ASK_LINE_RE = re.compile(r"^To answer, reply in this thread:.*?#([qp][0-9a-f]+)", re.M)
 # Agent Works' confirmations that close a prompt (eva.ts EvaInbox.answer / .permission).
 CLOSED_RE = re.compile(r"^✓ (Answered|Allowed once|Denied) ", re.M)
+# The last line of a status-only post (ASC-98 ticketMessage): "... Now: <phase>."
+STATUS_ONLY_RE = re.compile(r"^Status only: nothing needed from Michael\.(?: Now: (.+)\.)?\s*$", re.M)
+# Agent Works' answer to [[status]] (eva.ts statusSnapshot): "✓ ASC-98 is <phase> (<note>)."
+SNAPSHOT_RE = re.compile(r"^✓ [A-Z][A-Z0-9]*-\d+ is (.+?)(?: \(.*\))?\.\s*$", re.M)
+# The first line's summary after "*ASC-NN* ", by kind (eva.ts classify). Change both together.
+KIND_PREFIXES = [
+    ("has a question", "question"),
+    ("needs permission", "permission"),
+    ("stopped and is waiting", "waiting"),
+    ("ready for Michael to verify", "review"),
+    ("shipping stopped", "ship_halted"),
+    ("shipping started", "shipping"),
+    ("started working on", "started"),
+    ("deploy started", "deploy_started"),
+    ("progress:", "progress"),
+    ("still working", "progress"),
+    ("merged", "merged"),
+]
+# Kinds that need Michael. "failed" posts read as attention here (their line is the alert).
+NEEDS_MICHAEL = {"question", "permission", "waiting", "attention", "failed", "review", "ship_halted"}
+# What a post that carries no "Now:" phrase means for where the ticket is (eva.ts phase()).
+KIND_PHASE = {
+    "review": "in review — waiting for Michael to verify",
+    "ship_halted": "in review — shipping stopped",
+    "merged": "shipped",
+    "attention": "needs attention",
+    "failed": "needs attention",
+    "started": "started",
+    "progress": "working",
+    "deploy_started": "working — deploying",
+    "shipping": "shipping",
+}
+WAITING_PHASE = {
+    "question": "waiting on Michael — has a question",
+    "permission": "waiting on Michael — needs permission",
+    "waiting": "waiting on Michael — stopped and waiting",
+}
 
 
 class Refused(Exception):
@@ -194,8 +238,10 @@ def open_ask(replies: list) -> dict | None:
 
 
 def is_update(text: str) -> bool:
-    """An Agent Works status message (starts "*ASC-NN* ...", maybe after a mention)."""
-    return bool(re.match(r"^\*[A-Z][A-Z0-9]*-\d+\*", strip_mentions(text)))
+    """An Agent Works status message (starts "*ASC-NN* ...", maybe after a mention),
+    not the "*ASC-NN* · title" that opens the thread."""
+    t = strip_mentions(text)
+    return bool(re.match(r"^\*[A-Z][A-Z0-9]*-\d+\*", t)) and not PARENT_RE.match(t)
 
 
 def count_options(text: str) -> list:
@@ -218,23 +264,67 @@ def latest_update(replies: list) -> dict | None:
 
 
 def waiting_on_michael(update_text: str) -> bool:
-    """Whether an Agent Works status message is one that needs him (it mentions Eva)."""
-    return update_text.lstrip().startswith("<@")
+    """Whether an Agent Works status message needs him: by its kind, never by
+    the mention (status posts mention Eva too), and never a status-only post."""
+    if STATUS_ONLY_RE.search(update_text):
+        return False
+    return update_kind(update_text) in NEEDS_MICHAEL
 
 
 def update_kind(text: str) -> str:
-    t = strip_mentions(text)
-    if "has a question" in t:
-        return "question"
-    if "needs permission" in t:
-        return "permission"
-    if "shipping stopped" in t:
-        return "ship_halted"
-    if "ready for Michael to verify" in t:
-        return "review"
-    if "stopped and is waiting" in t:
-        return "waiting"
+    """The kind of an Agent Works post, from its first line: "*ASC-NN* <summary>".
+    When one post carries several events, the one that needs Michael leads."""
+    first = strip_mentions(text).split("\n", 1)[0]
+    summary = re.sub(r"^\*[A-Z][A-Z0-9]*-\d+\*\s*", "", first)
+    for prefix, kind in KIND_PREFIXES:
+        if summary.startswith(prefix):
+            return kind
     return "attention"
+
+
+def first_line(text: str) -> str:
+    return strip_mentions(text).split("\n", 1)[0].strip()
+
+
+def waiting_row(parent: dict, thread: list) -> dict | None:
+    """The `waiting` line for a ticket thread, or None if nothing in it needs Michael."""
+    p = parse_parent(parent)
+    update = latest_update(thread)
+    if not p or not update or not waiting_on_michael(decode(update.get("text", ""))):
+        return None
+    text = strip_mentions(decode(update.get("text", "")))
+    kind = update_kind(text)
+    ask = open_ask(thread)
+    if kind in ("question", "permission") and not ask:
+        return None  # answered, here or at his desk
+    return {"ticket": p[0], "title": p[1], "thread": parent["ts"], "kind": kind,
+            "ref": ask["ref"] if ask else None, "message": text, "at": update.get("ts")}
+
+
+def thread_phase(thread: list, waiting_at: str | None) -> tuple | None:
+    """(phase, message) for a ticket thread: the newest Agent Works message that
+    says where the ticket is. waiting_at is the ts `waiting` lists for this
+    thread, if any: a question, permission or waiting post counts only while
+    it is still waiting on Michael, otherwise the post before it decides."""
+    for msg in sorted(thread, key=lambda m: float(m.get("ts", 0)), reverse=True):
+        if msg.get("user") != AGENT_WORKS:
+            continue
+        text = decode(msg.get("text", ""))
+        snap = SNAPSHOT_RE.search(strip_mentions(text))
+        if snap:
+            return snap.group(1), msg
+        if not is_update(text):
+            continue  # the thread's parent, or a ✓/✗ confirmation
+        now = STATUS_ONLY_RE.search(text)
+        if now and now.group(1):
+            return now.group(1), msg
+        kind = update_kind(text)
+        if kind in WAITING_PHASE:
+            if waiting_at is not None and msg.get("ts") == waiting_at:
+                return WAITING_PHASE[kind], msg
+            continue
+        return KIND_PHASE.get(kind, "needs attention"), msg
+    return None
 
 
 # ---- checking a reply before it goes out (pure) ----------------------------
@@ -249,6 +339,9 @@ def parse_directives(text: str) -> list:
         bad = {"kind": "malformed", "token": m.group(0)}
         if kind == "ship":
             out.append({"kind": "ship"})
+            continue
+        if kind == "status":
+            out.append(bad if rest else {"kind": "status"})
             continue
         if kind == "tell":
             said = re.sub(r"^:\s*", "", rest).strip()
@@ -278,7 +371,7 @@ def check_reply(text: str, ask: dict | None) -> list:
         raise Refused("A reply carries directives only. Say anything else to Michael, not to the thread.")
     ds = parse_directives(text)
     if not ds:
-        raise Refused("No directive. Use [[answer N #ref]], [[answer #ref: words]], [[allow #ref]], [[deny #ref: ...]] or [[tell: ...]].")
+        raise Refused("No directive. Use [[answer N #ref]], [[answer #ref: words]], [[allow #ref]], [[deny #ref: ...]], [[tell: ...]] or [[status]].")
     for d in ds:
         if d["kind"] == "malformed":
             raise Refused(f"Can't read {d['token']}.")
@@ -366,25 +459,45 @@ def my_user_id() -> str | None:
 
 # ---- commands --------------------------------------------------------------
 
-def cmd_waiting(args) -> None:
-    oldest = str(time.time() - args.hours * 3600)
-    rows = []
+def active_threads(hours: float):
+    """(parent, thread) for every ticket thread active in the last `hours`."""
+    oldest = time.time() - hours * 3600
     for parent in top_level():
-        p = parse_parent(parent)
-        if not p or float(parent.get("latest_reply") or parent.get("ts", 0)) < float(oldest):
+        if not parse_parent(parent) or float(parent.get("latest_reply") or parent.get("ts", 0)) < oldest:
             continue
-        thread = replies(parent["ts"])
-        update = latest_update(thread)
-        if not update or not waiting_on_michael(decode(update.get("text", ""))):
-            continue
-        text = strip_mentions(decode(update.get("text", "")))
-        kind = update_kind(text)
-        ask = open_ask(thread)
-        if kind in ("question", "permission") and not ask:
-            continue  # answered, here or at his desk
-        rows.append({"ticket": p[0], "title": p[1], "thread": parent["ts"], "kind": kind,
-                     "ref": ask["ref"] if ask else None, "message": text, "at": update.get("ts")})
+        yield parent, replies(parent["ts"])
+
+
+def status_row(parent: dict, thread: list, now: float) -> dict | None:
+    """The `status` line for a ticket thread, or None to leave it out."""
+    p = parse_parent(parent)
+    if not p:
+        return None
+    w = waiting_row(parent, thread)
+    found = thread_phase(thread, w["at"] if w else None)
+    if not found:
+        return None
+    phase, msg = found
+    newest = latest_update(thread)
+    if newest and update_kind(decode(newest.get("text", ""))) == "merged" and now - float(newest["ts"]) > 86400:
+        return None  # shipped a while ago: no longer in flight
+    at = float(msg.get("ts", 0))
+    return {"ticket": p[0], "title": p[1], "phase": phase,
+            "since": time.strftime("%Y-%m-%d %H:%M", time.localtime(at)),
+            "minutes_ago": int(max(0, now - at) // 60),
+            "last": first_line(decode(msg.get("text", ""))), "thread": parent["ts"]}
+
+
+def cmd_waiting(args) -> None:
+    rows = [r for r in (waiting_row(p, t) for p, t in active_threads(args.hours)) if r]
     for row in sorted(rows, key=lambda r: float(r["at"]), reverse=True):
+        print(json.dumps(row, ensure_ascii=False))
+
+
+def cmd_status(args) -> None:
+    now = time.time()
+    rows = [r for r in (status_row(p, t, now) for p, t in active_threads(args.hours)) if r]
+    for row in sorted(rows, key=lambda r: r["minutes_ago"]):
         print(json.dumps(row, ensure_ascii=False))
 
 
@@ -418,6 +531,8 @@ def main(argv=None) -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     w = sub.add_parser("waiting")
     w.add_argument("--hours", type=float, default=48, help="only threads active this recently")
+    s = sub.add_parser("status")
+    s.add_argument("--hours", type=float, default=48, help="only threads active this recently")
     t = sub.add_parser("thread")
     t.add_argument("ticket")
     t.add_argument("--limit", type=int, default=30)
@@ -426,7 +541,7 @@ def main(argv=None) -> None:
     r.add_argument("text")
     r.add_argument("--wait", type=int, default=30)
     args = p.parse_args(argv)
-    {"waiting": cmd_waiting, "thread": cmd_thread, "reply": cmd_reply}[args.cmd](args)
+    {"waiting": cmd_waiting, "status": cmd_status, "thread": cmd_thread, "reply": cmd_reply}[args.cmd](args)
 
 
 if __name__ == "__main__":
