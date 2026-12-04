@@ -1105,3 +1105,25 @@ p.mp-sn { margin: 4px 0 0; }
 .mp-review .mc-head .pill-btn { padding: 0 24px; }
 .mp-review .mp-back { padding: 0 24px 0 16px; }
 .ml-snk { font-size: 16px; color: var(--ink-muted); white-space: nowrap; }
+
+/* The Week view's drawer shows the meal itself (ASC-106): the Details page's
+   picture, numbers, serving, ingredients and source on the left, the changes
+   (the old 580 px drawer's contents) on the right. */
+.mp-drawer.mp-wdr { width: min(1240px, 100%); }
+.mp-wcols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 516px; gap: 32px; }
+.mp-winfo { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding-right: 32px; border-right: 1px solid var(--line); }
+.mp-wact { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
+.mp-wtop { display: flex; gap: 20px; align-items: flex-start; }
+.mp-winfo .ml-dpic { width: 240px; height: 180px; }
+.mp-wnum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.mp-winfo .ml-dk { flex-wrap: wrap; column-gap: 10px; }
+.mp-winfo .ml-dk .n { font-size: 64px; line-height: 68px; }
+.mp-winfo .ml-dk .u { font-size: 20px; }
+.mp-winfo .ml-dmacs { gap: 12px; }
+.mp-winfo .ml-dmac { padding: 10px 14px; gap: 6px; }
+.mp-winfo .ml-dmac .g { font-size: 32px; line-height: 36px; }
+.mp-winfo .ml-ings { gap: 0; }
+.mp-winfo .ml-ing { max-width: none; padding: 4px 0; font-size: 20px; line-height: 24px; }
+.mp-winfo .ml-facts { font-size: 18px; line-height: 24px; gap: 6px 20px; }
+.ml-ing.more { border-bottom: 0; }
+.mp-winfo .ml-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

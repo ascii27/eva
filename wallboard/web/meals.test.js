@@ -5,6 +5,7 @@ import {
   removeItem, shownDays, targetGrams, toggleWho, weekLabel, weekName,
 } from './meals.js';
 import { mealsSheet } from './mealview.js';
+import { WEEK_INGREDIENTS } from './plannerview.js';
 
 const ALL = ['mariko', 'sarina', 'nozomi', 'michael'];
 const meal = (id, name, extra = {}) => ({ id, name, nutrition: { kcal: 500, protein: 30, fat: 15, carbs: 60 }, standard: false, slot: null, source: 'eva', archived: false, ...extra });
@@ -246,6 +247,50 @@ test('the week view (ASC-100): the planner’s grid over the whole household; a 
   // Nothing on the board records food: no Quick add anywhere (ASC-90).
   const day = mealsSheet({ ...base, mode: 'day', day: '2026-12-01' }, mv, '2026-11-30');
   assert.doesNotMatch(day + html, /Quick add|ml-quick/);
+});
+
+test('the week view’s drawer shows the meal itself (ASC-106): picture, nutrition, serving, ingredients, source', () => {
+  const ings = ['Salmon', 'Miso', 'Mirin', 'Rice', 'Spinach', 'Sesame'].map((name, i) => ({ name, grams: 10 * (i + 1), ...(name === 'Sesame' ? { guessed: true } : {}) }));
+  const salmon = meal('salmon', 'Miso salmon <b>', {
+    slot: 'dinner', imageFile: '0123456789abcdef.jpg', portion: '1 fillet and rice', recipeUrl: 'https://www.kurashiru.com/recipes/1',
+    ingredients: ings, note: 'Extra rice for the girls', source: 'suggestion',
+  });
+  const mv = {
+    library: [salmon, meal('soup', 'Soup', { estimating: true, nutrition: { kcal: 0, protein: 0, fat: 0, carbs: 0 } })],
+    days: { '2026-11-30': { dinner: [{ mealId: 'salmon', who: ALL }], lunch: [{ mealId: 'soup', who: ['michael'] }] } },
+    recent: [], targets: {}, totals: {}, suggestion: null, request: null, weeks: ['2026-11-23', '2026-11-30', '2026-12-07'],
+    settings: { together: ['dinner'], dinnerJoin: ['mariko', 'sarina'], snack: {} },
+  };
+  const base = { tab: 'plan', mode: 'week', week: '2026-11-30', day: '2026-11-30', who: 'michael', pick: null, preview: false, detail: null, form: null };
+  const din = mealsSheet({ ...base, wsel: { row: 4, col: 0 } }, mv, '2026-11-30');
+  assert.match(din, /class="mp-drawer mp-wdr"/);
+  assert.match(din, /<h3>Miso salmon &lt;b&gt;<\/h3>/);
+  assert.match(din, /<img class="ml-dpic" src="\/meal-images\/0123456789abcdef.jpg"/);
+  assert.match(din, /<span class="n">500<\/span><span class="u">kcal per serving/);
+  assert.match(din, /<span class="k">protein<\/span><span class="g">30 g<\/span>/);
+  assert.match(din, /One serving<\/span><span>1 fillet and rice/);
+  // Four ingredient rows, then the rest counted; Details has them all.
+  assert.equal(WEEK_INGREDIENTS, 4);
+  assert.match(din, /<span>Mirin<\/span><span class="muted">30 g/);
+  assert.doesNotMatch(din, /Spinach|Sesame/);
+  assert.match(din, /and 2 more/);
+  assert.match(din, /From Eva’s suggested week/);
+  assert.match(din, /Recipe: kurashiru.com/);
+  assert.match(din, /Extra rice for the girls/);
+  assert.doesNotMatch(din, /Usually dinner/); // the row already says it
+  // The changes are all still there.
+  assert.match(din, /data-action="mw-portion" data-who="michael"/);
+  assert.match(din, /data-action="mw-pick"/);
+  assert.match(din, /data-action="mw-off"/);
+  assert.match(din, /data-action="ml-meal" data-id="salmon"[^>]*>.*Details/s);
+  // A meal Eva is still estimating: the note, no macros; no picture, no ingredients.
+  const lunch = mealsSheet({ ...base, wsel: { row: 3, col: 0 } }, mv, '2026-11-30');
+  assert.match(lunch, /Eva is working out the nutrition/);
+  assert.doesNotMatch(lunch, /ml-dmacs|ml-dpic|Ingredients/);
+  // Details still has the full list, and its usual slot.
+  const details = mealsSheet({ ...base, detail: { id: 'salmon', day: '2026-11-30', slot: 'dinner', index: 0 } }, mv, '2026-11-30');
+  assert.match(details, /Spinach[\s\S]*~60 g · Eva’s guess/);
+  assert.match(details, /Usually dinner/);
 });
 
 test('a goal set on the board steps by 50 kcal and keeps the split at 100', async () => {
