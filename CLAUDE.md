@@ -164,9 +164,13 @@ A separate Node project, not device code: the family's kitchen board on an Echo 
 
 ### Deploying the wall board
 
-Merging does **not** deploy. Nothing reaches the wall until someone runs the deploy, so a wallboard change counts as shipped only once the check below passes (ASC-100 merged and the board kept showing the old view).
+**Deploying is your job, not Michael's.** Merging does not reach the wall (ASC-100 merged and the board kept showing the old view), so at the deploy stage, when the change needs a deploy, you run it yourself, run the checks, and confirm the new build is live. Never offer to deploy, ask whether to, or ask Michael to run it: a wallboard change is shipped only once the check below passes. Deploy at the deploy stage, not before: a branch still in review is not what should be on the wall.
 
-**When a change needs it:** any change to what runs on the VM: `wallboard/server/`, `wallboard/web/`, `wallboard/assets/`, `wallboard/deploy/`, `wallboard/package.json` or `package-lock.json`. Not needed for changes only to `wallboard/design/`, `DESIGN.md`, `README.md`, `CLAUDE.md`, `wallboard/scripts/` or tests (they are copied up but change nothing that runs). Changes outside `wallboard/` never need it: device code ships by `eas update`, hermes skills by `hermes/install.py` (the `hermes-install` skill).
+**Which changes need it:**
+
+- **Deploy:** anything that runs on the VM: `wallboard/server/`, `wallboard/web/`, `wallboard/assets/`, `wallboard/deploy/`, `wallboard/package.json`, `wallboard/package-lock.json`.
+- **No deploy:** changes only to `wallboard/design/`, `DESIGN.md`, `README.md`, `CLAUDE.md`, `wallboard/scripts/` or tests (they are copied up but change nothing that runs).
+- **Never this deploy:** anything outside `wallboard/`. Device code ships by `eas update`, hermes skills by `hermes/install.py` (the `hermes-install` skill).
 
 **Steps**, from the checkout that holds the change:
 
@@ -192,6 +196,14 @@ rsync -rcn --delete --itemize-changes --exclude node_modules --exclude data --ex
 ```
 
 The rsync line is a read-only dry run (`-n`) comparing contents (`-c`). It is also how to answer "is the board up to date?" from a checkout of `main` without deploying. Seeing the change on the wall itself needs the board cookie (`?key=<BOARD_TOKEN>`, see `wallboard/README.md`), so leave the visual check to Michael.
+
+If a step fails (ancestor check, tests, SSH, the deploy, or either check), fix what is yours to fix (rebase, failing test) and run it again. If it is not yours (SSH refused, the VM down), report the failure with the command and its output; that is a failed deploy to fix, not an offer to hand the deploy over.
+
+**What to report in the review post:**
+
+- Deploy needed or not, and why, naming the paths that decided it ("No wall board deploy: only `wallboard/README.md` changed").
+- If deployed: the commit deployed, the `healthz` build time (and that it is just after the deploy), and that the rsync dry run printed nothing.
+- What Michael should look at on the wall (which view, what changed), since the visual check is his.
 
 ## Constraints
 
