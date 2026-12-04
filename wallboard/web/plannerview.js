@@ -8,10 +8,10 @@
 
 import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
-import { SLOT_LABEL, cadenceGoal, dayHead, kcal, mealOf, weekDays, weekLabel, weekName } from './meals.js';
+import { SLOT_LABEL, cadenceGoal, dayHead, dayShort, kcal, mealOf, weekDays, weekLabel, weekName } from './meals.js';
 import {
-  ADULTS, ASK_LABEL, KIDS, PORTIONS, STARTS, WANTS, altDelta, draftAverage, fracLabel, isNew, ourPicks, planScreen,
-  plannedCount, plannerWeeks, portionOf, reviewRows, rowCells, spanWords,
+  ADULTS, ASK_LABEL, KIDS, PORTIONS, STARTS, WANTS, altDelta, cellAt, draftAverage, fracLabel, isNew, ourPicks, planScreen,
+  plannedCount, plannerWeeks, portionOf, reviewRows, rowCells, rowItems, spanWords, weekRows,
 } from './planner.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -122,7 +122,10 @@ function reviewView(p, mv, today, busy) {
   const sizes = rows.map((r) => (r.who ? (r.slot === 'breakfast' ? '100px' : '116px') : 'minmax(0, 1fr)')).join(' ');
   const heads = weekDays(s.week).map((d) => { const h = dayHead(d); return `<span class="mp-dh${d === today ? ' today' : ''}">${h.weekday.toUpperCase()} <span class="mp-num">${h.date}</span></span>`; }).join('');
   const labels = rows.map((r, i) => `<div class="mp-lab" style="grid-column:1;grid-row:${i + 2}">${r.who ? `${r.first ? SLOT_LABEL[r.slot] : ''}<span class="mp-pp">${avatar(r.who, 26, 11)}${esc(person(r.who).name)}</span>` : `${SLOT_LABEL[r.slot]}<span class="mp-pp">Together</span>`}</div>`).join('');
-  const cells = rows.flatMap((r, ri) => rowCells(s, r).map((c) => cardHtml(mv, s, r, ri, c, p.sel))).join('');
+  const cells = rows.flatMap((r, ri) => rowCells(s, r).map((c) => {
+    const on = !!p.sel && p.sel.row === ri && p.sel.col >= c.col && p.sel.col < c.col + c.span;
+    return cardHtml(mv, r, ri, c, on, `data-action="mp-sel" data-row="${ri}" data-col="${c.col}"`);
+  })).join('');
   const people = ADULTS.map((w) => railPerson(mv, s, w)).filter(Boolean).join('');
   const kids = KIDS.filter((k) => mv.settings.dinnerJoin.includes(k));
   const kidNote = kids.length && mv.settings.together.includes('dinner') ? `<div class="mp-kids"><b>${esc(names(kids))}</b><br>Dinners with us · no targets</div>` : '';
@@ -148,27 +151,28 @@ function railPerson(mv, s, w) {
     <div class="mp-avv ${tone}">${esc(a.word)}</div></div>`;
 }
 
-/** One card of the draft: a dinner with its picture and portions, a wide repeat, or one day's meal. */
-function cardHtml(mv, s, row, ri, c, sel) {
+/**
+ * One card of a week (Eva's draft, or the board's own): a together meal with its
+ * picture and portions, a wide repeat, or one day's meal. `act` is its tap.
+ */
+function cardHtml(mv, row, ri, c, on, act, extra = '') {
   const pos = `grid-column: ${c.col + 2} / span ${c.span}; grid-row: ${ri + 2}`;
-  const on = sel && sel.row === ri && sel.col >= c.col && sel.col < c.col + c.span;
-  const act = `data-action="mp-sel" data-row="${ri}" data-col="${c.col}"`;
   if (!c.item) {
-    return `<button type="button" class="mp-card empty${on ? ' sel' : ''}" style="${pos}" ${act} aria-label="Nothing planned, ${esc(spanWords(c.days))}">${icon('plus', 24, 2)}</button>`;
+    return `<button type="button" class="mp-card empty${on ? ' sel' : ''}${extra}" style="${pos}" ${act} aria-label="Nothing planned, ${esc(spanWords(c.days))}">${icon('plus', 24, 2)}</button>`;
   }
   const m = mealOf(mv, c.item.mealId);
   const wide = c.span > 1;
   const shared = !row.who;
   const layout = shared ? 'tall' : wide ? 'row wide' : 'row';
-  const cls = ['mp-card', layout, on ? 'sel' : '', c.edited ? 'swapped' : ''].filter(Boolean).join(' ');
+  const cls = ['mp-card', layout, on ? 'sel' : '', c.edited ? 'swapped' : ''].filter(Boolean).join(' ') + extra;
   const pic = m?.imageFile ? `<img src="/meal-images/${esc(m.imageFile)}" alt="">` : layout === 'row' ? '' : icon('plate', 26, 1.6);
   const n = m?.nutrition;
   const own = row.who && portionOf(c.item, row.who) !== 1 ? ` · ${fracLabel(portionOf(c.item, row.who))} serving` : '';
   const meta = !n ? '…' : wide ? `${spanWords(c.days)} · ${kcal(n.kcal)} kcal · ${Math.round(n.protein)} g protein${own}`
     : shared ? `${kcal(n.kcal)} kcal a serving` : `${kcal(n.kcal)} kcal · ${Math.round(n.protein)} g${own}`;
   const por = shared ? `<span class="mp-por">${c.item.who.filter((w) => ADULTS.includes(w)).map((w) => `<span>${esc(person(w).ini)} ${fracLabel(portionOf(c.item, w))}</span>`).join('')}</span>` : '';
-  const tags = `${isNew(mv, c.item.mealId) ? '<span class="mp-tag">NEW</span>' : ''}${c.pinned ? `<span class="mp-pinb">${icon('pushpin', 14, 2.2)}</span>` : ''}${c.asking ? `<span class="mp-askb">${icon('eva', 16, 2)}</span>` : ''}`;
-  const aria = `${spanWords(c.days)} ${row.slot}${row.who ? ` for ${person(row.who).name}` : ''}: ${m?.name ?? 'a meal'}`;
+  const tags = `${isNew(mv, c.item.mealId) ? '<span class="mp-tag">NEW</span>' : c.more ? `<span class="mp-tag more">+${c.more}</span>` : ''}${c.pinned ? `<span class="mp-pinb">${icon('pushpin', 14, 2.2)}</span>` : ''}${c.asking ? `<span class="mp-askb">${icon('eva', 16, 2)}</span>` : ''}`;
+  const aria = `${spanWords(c.days)} ${row.slot}${row.who ? ` for ${person(row.who).name}` : ''}: ${m?.name ?? 'a meal'}${c.more ? `, and ${c.more} more` : ''}`;
   return `<button type="button" class="${cls}" style="${pos}" ${act} aria-label="${esc(aria)}"><span class="mp-ph">${pic}</span>
     <span class="mp-cb"><span class="mp-cn">${esc(m?.name ?? 'A meal')}</span><span class="mp-cm">${esc(meta)}</span>${por}</span>${tags}</button>`;
 }
@@ -184,7 +188,7 @@ function drawer(p, mv, s, rows) {
   if (!c.item) {
     const picks = ourPicks(mv, row.slot, []).concat(ourPicks(mv, row.slot, ourPicks(mv, row.slot, []).map((m) => m.id))).slice(0, 8);
     return `<div class="mp-drawer"><div class="mp-dh2"><div class="mp-dt"><span class="eyebrow">${esc(where)}</span><h3>Nothing planned</h3></div>${x}</div>
-      <span class="eyebrow">Add one of ours</span><div class="mp-libs">${picks.map(libTile).join('')}</div></div>`;
+      <span class="eyebrow">Add one of ours</span><div class="mp-libs">${picks.map((m) => libTile(m)).join('')}</div></div>`;
   }
   const m = mealOf(mv, c.item.mealId);
   const key = c.keys[0];
@@ -212,7 +216,7 @@ function drawer(p, mv, s, rows) {
       <span class="mp-at"><b>${esc(a.name)}</b><span>${kcal(a.nutrition.kcal)} kcal · ${Math.round(a.nutrition.protein)} g protein${isNew(mv, id) ? ' · new recipe' : ''}</span></span>
       ${d ? `<span class="mp-dl ${d.up ? 'up' : 'dn'}">${esc(d.text)}</span>` : ''}</button>`;
   }).join('');
-  const ours = ourPicks(mv, row.slot, [c.item.mealId, ...altIds]).map(libTile).join('');
+  const ours = ourPicks(mv, row.slot, [c.item.mealId, ...altIds]).map((m) => libTile(m)).join('');
   const ask = c.asking
     ? `<div class="mp-asking">Eva is finding something ${esc(WANTS.find(([w]) => w === s.asking[key]?.want)?.[2] ?? 'else')} · about a minute
         <button type="button" class="mp-unask" data-action="mp-unwant">Never mind</button></div>`
@@ -224,8 +228,108 @@ function drawer(p, mv, s, rows) {
     ${ask}</div>`;
 }
 
-const libTile = (m) => `<button type="button" class="mp-lib" data-action="mp-swap" data-id="${esc(m.id)}"><span class="mp-lph">${m.imageFile ? `<img src="/meal-images/${esc(m.imageFile)}" alt="">` : icon('plate', 20, 1.6)}</span><b>${esc(m.name)}</b></button>`;
+const libTile = (m, action = 'mp-swap') => `<button type="button" class="mp-lib" data-action="${action}" data-id="${esc(m.id)}"><span class="mp-lph">${m.imageFile ? `<img src="/meal-images/${esc(m.imageFile)}" alt="">` : icon('plate', 20, 1.6)}</span><b>${esc(m.name)}</b></button>`;
 const site = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'recipe'; } };
+
+// ---- the board's own week (ASC-100) ------------------------------------------------
+//
+// The plan sheet's Week view, drawn like Eva's draft: one row per adult for the
+// slots eaten each, one row for a slot eaten together (pictures, portion chips),
+// repeats as one wide card. A card opens a drawer that changes the plan itself;
+// an empty day opens the picker for that row.
+//
+// v.wsel = null | { row, col }
+
+/** The Week view's body: the rail of average days and the grid, with the drawer over its right. */
+export function weekBoard(v, mv, today) {
+  const days = mv?.days ?? {};
+  const s = { week: v.week, days };
+  const rows = weekRows(mv?.settings, days, v.week);
+  const sizes = rows.map((r) => (r.who ? (r.slot === 'breakfast' ? '100px' : '116px') : 'minmax(0, 1fr)')).join(' ');
+  const ds = weekDays(v.week);
+  const heads = ds.map((d) => {
+    const h = dayHead(d);
+    const cls = ['mp-dh', 'tap', d === today ? 'today' : '', d < today ? 'past' : ''].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" data-action="ml-open-day" data-day="${d}" aria-label="${esc(dayShort(d))}: the day">${h.weekday.toUpperCase()} <span class="mp-num">${h.date}</span></button>`;
+  }).join('');
+  const labels = rows.map((r, i) => `<div class="mp-lab" style="grid-column:1;grid-row:${i + 2}">${r.who ? `${r.first ? SLOT_LABEL[r.slot] : ''}<span class="mp-pp">${avatar(r.who, 26, 11)}${esc(person(r.who).name)}</span>` : `${SLOT_LABEL[r.slot]}<span class="mp-pp">Together</span>`}</div>`).join('');
+  const cells = rows.flatMap((r, ri) => rowCells(s, r).map((c) => {
+    const past = c.days[c.days.length - 1] < today ? ' past' : '';
+    if (!c.item) {
+      const who = r.who ? `data-for="${esc(r.who)}"` : `data-with="${esc(togetherWho(mv?.settings, r.slot).join(','))}"`;
+      return cardHtml(mv, r, ri, c, false, `data-action="ml-pick" data-day="${c.days[0]}" data-slot="${r.slot}" ${who}`, past);
+    }
+    const on = !!v.wsel && v.wsel.row === ri && v.wsel.col >= c.col && v.wsel.col < c.col + c.span;
+    return cardHtml(mv, r, ri, c, on, `data-action="mw-sel" data-row="${ri}" data-col="${c.col}"`, past);
+  })).join('');
+  const people = ADULTS.map((w) => weekPerson(mv, s, w)).join('');
+  const st = mv?.settings ?? { together: ['dinner'], dinnerJoin: [] };
+  const kids = KIDS.filter((k) => st.dinnerJoin.includes(k));
+  const kidNote = kids.length && st.together.includes('dinner') ? `<div class="mp-kids"><b>${esc(names(kids))}</b><br>Dinners with us · no targets</div>` : '';
+  const targets = `<button type="button" class="ml-tlink" data-action="ml-tab" data-tab="targets">${icon('sliders', 24, 2)}Targets</button>`;
+  const sel = v.wsel ? weekDrawer(v, mv, s, rows) : '';
+  return `<div class="ml-wkb"><div class="mp-rbody">
+    <div class="mp-rail"><span class="eyebrow">A day, on average</span>${people}${kidNote}<span class="mp-grow"></span>${targets}</div>
+    <div class="mp-grid" style="grid-template-rows: 34px ${sizes}"><span></span>${heads}${labels}${cells}</div></div>${sel}</div>`;
+}
+
+/** An adult's average planned day this week, snacks included; a name and "No target" without one. */
+function weekPerson(mv, s, w) {
+  const a = draftAverage(mv, s, w, { plannedOnly: true });
+  const head = `<div class="mp-avh">${avatar(w, 38, 14)}<b>${esc(person(w).name)}</b></div>`;
+  if (!a) return `<div class="mp-avg">${head}<div class="mp-avk">No target</div></div>`;
+  if (!a.n) return `<div class="mp-avg">${head}<div class="mp-avk">${kcal(a.target.kcal)} kcal a day</div><div class="mp-avv">Nothing planned yet</div></div>`;
+  const tone = a.good ? 'good' : 'warn';
+  return `<div class="mp-avg">${head}
+    <div class="mp-avk"><span class="mp-num">${kcal(a.kcal)}</span> / ${kcal(a.target.kcal)} kcal</div>
+    ${a.snack ? `<div class="mp-avs">incl. ${kcal(a.snack)} kcal for snacks</div>` : ''}
+    <div class="mp-track"><span class="mp-fill ${tone}" style="width:${Math.min(100, Math.round(a.frac * 80))}%"></span><span class="mp-goal"></span></div>
+    <div class="mp-avk"><span class="mp-num p">${Math.round(a.protein)}</span> / ${a.goal} g protein</div>
+    <div class="mp-avv ${tone}">${esc(a.word)}</div></div>`;
+}
+
+/** The chosen card's drawer: portions, a swap for one of ours, each day on its own, and taking it off. */
+function weekDrawer(v, mv, s, rows) {
+  const row = rows[v.wsel.row];
+  const c = cellAt(s, row, v.wsel.col);
+  if (!c?.item) return '';
+  const m = mealOf(mv, c.item.mealId);
+  const days = spanWords(c.days).replace('Every day', 'every day');
+  const where = row.who ? `${person(row.who).name}’s ${SLOT_LABEL[row.slot].toLowerCase()} · ${days}` : `${SLOT_LABEL[row.slot]} together · ${days}`;
+  const x = `<button type="button" class="mp-rb" data-action="mw-unsel" aria-label="Close">${icon('close', 24, 2.2)}</button>`;
+  const n = m && !(m.estimating && !m.nutrition.kcal) ? m.nutrition : null;
+  const top = `<div class="mp-dh2"><div class="mp-dt"><span class="eyebrow">${esc(where)}</span><h3>${esc(m?.name ?? 'A meal')}</h3>
+    <div class="mp-dm">${n ? `<span class="mp-num">${kcal(n.kcal)}</span> kcal · <span class="mp-num p">${Math.round(n.protein)} g</span> protein a serving` : 'Eva is working out the nutrition'}</div></div>${x}</div>`;
+  const adults = (row.who ? [row.who] : c.item.who).filter((w) => ADULTS.includes(w));
+  const prow = adults.map((w) => {
+    const k = portionOf(c.item, w);
+    return `<div class="mp-prow">${avatar(w, 36, 13)}<b>${esc(person(w).name)}</b>
+      <button type="button" class="mp-stp" data-action="mw-portion" data-who="${w}" data-dir="-1" aria-label="Smaller portion" ${k === PORTIONS[0] ? 'disabled' : ''}>−</button>
+      <span class="mp-num mp-pv">${fracLabel(k)}</span>
+      <button type="button" class="mp-stp" data-action="mw-portion" data-who="${w}" data-dir="1" aria-label="Bigger portion" ${k === PORTIONS[PORTIONS.length - 1] ? 'disabled' : ''}>+</button>
+      <span class="mp-pk">${n ? kcal(n.kcal * k) : '–'} kcal</span></div>`;
+  }).join('');
+  const kids = row.who ? [] : c.item.who.filter((w) => !ADULTS.includes(w));
+  const others = row.who ? c.item.who.filter((w) => w !== row.who) : [];
+  const note = kids.length ? `${names(kids)}: one serving each. A swap here changes it for everyone.`
+    : others.length ? `Shared with ${names(others)}. A swap or taking it off here is just for ${person(row.who).name}.` : '';
+  const also = c.more ? rowItems(s.days, c.days[0], row).slice(1).map(({ it, i }) => {
+    const a = mealOf(mv, it.mealId);
+    return `<button type="button" class="mp-alt" data-action="ml-meal" data-id="${esc(it.mealId)}" data-day="${c.days[0]}" data-slot="${row.slot}" data-index="${i}"${row.who ? ` data-for="${esc(row.who)}"` : ''}><span class="mp-aph">${a?.imageFile ? `<img src="/meal-images/${esc(a.imageFile)}" alt="">` : icon('plate', 24, 1.6)}</span>
+      <span class="mp-at"><b>${esc(a?.name ?? 'A meal')}</b><span>${a ? `${kcal(a.nutrition.kcal)} kcal · ${Math.round(a.nutrition.protein)} g protein` : ''}</span></span>${icon('next', 26, 2)}</button>`;
+  }).join('') : '';
+  const ours = ourPicks(mv, row.slot === 'snack' ? null : row.slot, [c.item.mealId]).map((o) => libTile(o, 'mw-swap')).join('');
+  const more = c.span === 1 ? `<button type="button" class="pill-btn pill-neutral mp-wmore" data-action="mw-pick">${icon('swap', 24, 2)}All our meals</button>` : '';
+  const oneDay = c.span > 1 ? `<span class="eyebrow">Change just one day</span><div class="mp-wdays">${c.days.map((d, k) =>
+    `<button type="button" class="evd-day" data-action="ml-meal" data-id="${esc(c.item.mealId)}" data-day="${d}" data-slot="${row.slot}" data-index="${c.indexes[k]}"${row.who ? ` data-for="${esc(row.who)}"` : ''}>${dayHead(d).weekday}</button>`).join('')}</div>` : '';
+  const details = `<button type="button" class="pill-btn pill-neutral" data-action="ml-meal" data-id="${esc(c.item.mealId)}" data-day="${c.days[0]}" data-slot="${row.slot}" data-index="${c.indexes[0]}"${row.who ? ` data-for="${esc(row.who)}"` : ''}>${icon('info', 24, 2)}Details</button>`;
+  const off = `<button type="button" class="pill-btn pill-neutral" data-action="mw-off">${icon('close', 24, 2.2)}Take it off${c.span > 1 ? ` ${esc(spanWords(c.days))}` : ''}</button>`;
+  return `<div class="mp-drawer">${top}
+    ${prow ? `<span class="eyebrow">${adults.length > 1 ? 'Portions' : 'Portion'}</span>${prow}` : ''}${note ? `<p class="mp-pn">${esc(note)}</p>` : ''}
+    ${also ? `<span class="eyebrow">Also planned ${esc(dayShort(c.days[0]))}</span><div class="mp-alts">${also}</div>` : ''}
+    <span class="eyebrow">Swap for one of ours${c.span > 1 ? ` · ${esc(days)}` : ''}</span>${ours ? `<div class="mp-libs">${ours}</div>` : ''}${more}
+    ${oneDay}<span class="mp-grow"></span><div class="mp-wfoot">${details}${off}</div></div>`;
+}
 
 // ---- settings ---------------------------------------------------------------------
 

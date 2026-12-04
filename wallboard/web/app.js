@@ -28,7 +28,7 @@ import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
 import { formBody, formFor, mealsSheet, planPerson, todayCard } from './mealview.js';
 import { draftCard, togetherWho } from './plannerview.js';
-import { ADULTS, dinnerTonight, plannerWeek, plannerWeeks, replaceItem, reviewRows, rowCells, rowItem, stepPortion, stepSnack, toggleJoin } from './planner.js';
+import { ADULTS, cellAt, dinnerTonight, plannerWeek, plannerWeeks, replaceItem, reviewRows, rowCells, rowItem, stepPortion, stepSnack, swapInRow, takeOffRow, toggleJoin, weekRows } from './planner.js';
 import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, cadenceGoal, stepTarget, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
@@ -1174,7 +1174,7 @@ async function mealAction(action, el) {
   const mv = server?.meals;
   const pick = sheet.pick;
   switch (action) {
-    case 'ml-tab': sheet.tab = el.dataset.tab; sheet.pick = null; sheet.detail = null; break;
+    case 'ml-tab': sheet.tab = el.dataset.tab; sheet.pick = null; sheet.detail = null; sheet.wsel = null; break;
     case 'ml-week': {
       const weeks = mv?.weeks ?? [];
       const i = weeks.indexOf(sheet.week) + Number(el.dataset.dir);
@@ -1182,17 +1182,20 @@ async function mealAction(action, el) {
       sheet.week = weeks[i];
       sheet.day = weekDays(sheet.week).includes(todayKey()) ? todayKey() : sheet.week;
       sheet.preview = false;
+      sheet.wsel = null;
       break;
     }
     case 'ml-day': sheet.day = el.dataset.day; break;
     case 'ml-person': sheet.who = el.dataset.who; break;
-    case 'ml-mode': sheet.tab = 'plan'; sheet.mode = el.dataset.mode; sheet.pick = null; sheet.detail = null; break;
-    case 'ml-open-day': sheet.mode = 'day'; sheet.day = el.dataset.day; break;
+    case 'ml-mode': sheet.tab = 'plan'; sheet.mode = el.dataset.mode; sheet.pick = null; sheet.detail = null; sheet.wsel = null; break;
+    case 'ml-open-day': sheet.mode = 'day'; sheet.day = el.dataset.day; sheet.wsel = null; break;
     case 'ml-pick': {
       // From a person's column: planning for them; the picker can share it with others.
       const { day, slot } = el.dataset;
       sheet.day = day;
-      sheet.pick = { day, slot, who: el.dataset.for ? [el.dataset.for] : defaultWho(slotItems(mv?.days, day, slot)), page: 0, swap: null };
+      // A together row of the week (ASC-100) names everyone who eats it.
+      const who = el.dataset.for ? [el.dataset.for] : el.dataset.with ? el.dataset.with.split(',') : defaultWho(slotItems(mv?.days, day, slot));
+      sheet.pick = { day, slot, who, page: 0, swap: null };
       break;
     }
     case 'ml-unpick': sheet.pick = null; break;
@@ -1411,6 +1414,89 @@ async function changeCell(next) {
       await mealsCall('PUT', `/suggestion/days/${day}/${x.row.slot}`, { items: out });
     }
   } catch { mealsFailed(); }
+}
+
+// ---- the plan sheet's Week view (ASC-100, web/plannerview.js weekBoard) --------------
+//
+// A card covers one or more days (a repeat is one wide card), so a change from
+// its drawer is a set per day, undone together.
+
+/** The board's week card the drawer is on. */
+function weekCell() {
+  const mv = server?.meals;
+  if (!sheet?.wsel || !mv) return null;
+  const s = { week: sheet.week, days: mv.days ?? {} };
+  const row = weekRows(mv.settings, s.days, s.week)[sheet.wsel.row];
+  const cell = cellAt(s, row, sheet.wsel.col);
+  return cell?.item ? { row, cell } : null;
+}
+
+/** Change every day a card covers: `fn(items, index)` gives a day's new slot, or null to leave it. */
+async function changeWeekCell(fn, toast) {
+  const x = weekCell();
+  if (!x) return;
+  const mv = server?.meals;
+  const changes = x.cell.days.map((day, k) => {
+    const before = slotItems(mv?.days, day, x.row.slot);
+    return { day, before, items: fn(before, x.cell.indexes[k]) };
+  }).filter((c) => c.items);
+  if (!changes.length) return;
+  const slot = x.row.slot;
+  try {
+    for (const c of changes) await mealsCall('PUT', `/days/${c.day}/${slot}`, { items: c.items });
+    if (toast) {
+      showToast({
+        ok: true, ...toast,
+        undo: async () => { try { for (const c of changes) await mealsCall('PUT', `/days/${c.day}/${slot}`, { items: c.before }); } catch { mealsFailed('Couldn’t undo that'); } },
+      });
+    }
+  } catch { mealsFailed(); }
+}
+
+async function weekAction(action, el) {
+  if (sheet?.kind !== 'meals') return;
+  const mv = server?.meals;
+  switch (action) {
+    case 'mw-sel': {
+      const next = { row: Number(el.dataset.row), col: Number(el.dataset.col) };
+      sheet.wsel = sheet.wsel && sheet.wsel.row === next.row && sheet.wsel.col === next.col ? null : next;
+      break;
+    }
+    case 'mw-unsel': sheet.wsel = null; break;
+    case 'mw-portion': {
+      const who = el.dataset.who, dir = Number(el.dataset.dir);
+      await changeWeekCell((items, i) => { const next = items[i] && stepPortion(items[i], who, dir); return next ? items.map((x, k) => (k === i ? next : x)) : null; });
+      return;
+    }
+    case 'mw-swap': {
+      const x = weekCell();
+      if (!x) return;
+      const name = mealOf(mv, el.dataset.id)?.name ?? 'It';
+      const forWho = x.row.who && x.cell.item.who.length > 1 ? ` for ${person(x.row.who).name}` : '';
+      await changeWeekCell((items, i) => swapInRow(items, i, x.row, el.dataset.id), { title: `${name}${forWho}`, sub: `${SLOT_LABEL[x.row.slot]} · ${x.cell.days.length > 1 ? `${dayShort(x.cell.days[0])} – ${dayShort(x.cell.days[x.cell.days.length - 1])}` : dayShort(x.cell.days[0])}` });
+      return;
+    }
+    case 'mw-off': {
+      const x = weekCell();
+      if (!x) return;
+      const name = mealOf(mv, x.cell.item.mealId)?.name ?? 'It';
+      const forWho = x.row.who && x.cell.item.who.length > 1 ? ` for ${person(x.row.who).name}` : '';
+      sheet.wsel = null;
+      renderSheet(true);
+      await changeWeekCell((items, i) => takeOffRow(items, i, x.row), { title: `${name} taken off${forWho}`, sub: `${SLOT_LABEL[x.row.slot]} · ${x.cell.days.map((d) => dayShort(d).slice(0, 3)).join(', ')}` });
+      return;
+    }
+    case 'mw-pick': {
+      // One day only: the full picker, swapping this meal (for this person on their row).
+      const x = weekCell();
+      if (!x || x.cell.days.length !== 1) return;
+      const day = x.cell.days[0], index = x.cell.indexes[0];
+      sheet.pick = { day, slot: x.row.slot, who: x.row.who ? [x.row.who] : [...x.cell.item.who], page: 0, swap: { index, mealId: x.cell.item.mealId } };
+      break;
+    }
+    default: return;
+  }
+  renderSheet(true);
 }
 
 async function plannerAction(action, el) {
@@ -2084,6 +2170,7 @@ $('stage').addEventListener('click', (e) => {
     default:
       if (el.dataset.action.startsWith('mp-')) return plannerAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('ml-')) return mealAction(el.dataset.action, el);
+      if (el.dataset.action.startsWith('mw-')) return weekAction(el.dataset.action, el);
   }
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());

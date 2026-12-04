@@ -7,7 +7,7 @@
 // redo the rest, ask her about one meal → Use this plan (Undo).
 
 import { ORDER, PEOPLE } from './household.js';
-import { addDays, mealOf, mondayOf, weekDays } from './meals.js';
+import { addDays, addItem, dropEater, mealOf, mondayOf, removeItem, weekDays } from './meals.js';
 
 /** The planner's slots: snacks are an allowance, never planned. */
 export const PLAN_SLOTS = ['breakfast', 'lunch', 'dinner'];
@@ -73,11 +73,16 @@ export function reviewRows(settings) {
     : ADULTS.map((w, i) => ({ slot, who: w, first: i === 0 }))));
 }
 
+/** Everything a row shows on a day, with each item's index in its slot: that person's, or the slot's (most eaters first). */
+export function rowItems(days, day, row) {
+  const items = (days?.[day]?.[row.slot] ?? []).map((it, i) => ({ it, i }));
+  if (row.who) return items.filter(({ it }) => it.who.includes(row.who));
+  return items.sort((a, b) => b.it.who.length - a.it.who.length);
+}
+
 /** The item a row shows on a day: that person's, or the shared one (most eaters). */
 export function rowItem(days, day, row) {
-  const items = days?.[day]?.[row.slot] ?? [];
-  if (row.who) return items.find((it) => it.who.includes(row.who)) ?? null;
-  return items.slice().sort((a, b) => b.who.length - a.who.length)[0] ?? null;
+  return rowItems(days, day, row)[0]?.it ?? null;
 }
 
 const same = (a, b) => a && b && a.mealId === b.mealId && JSON.stringify(a.portions ?? {}) === JSON.stringify(b.portions ?? {});
@@ -85,25 +90,63 @@ const same = (a, b) => a && b && a.mealId === b.mealId && JSON.stringify(a.porti
 /**
  * A row's cards across the week. Repeats on consecutive days (same meal, same
  * portions, same pin) merge into one wide card, like "Mon – Fri"; an empty day
- * is its own cell. `keys` are every day's cell key, so a change applies to all.
+ * is its own cell. `keys` are every day's cell key, so a change applies to all;
+ * `indexes` are the item's place in each day's slot. `more` counts what else the
+ * row has that day (a second dish): a day with more never merges.
+ * `s` is Eva's draft, or the board's own week as `{ week, days }`.
  */
 export function rowCells(s, row) {
   const out = [];
+  const pins = s.pins ?? [], edited = s.edited ?? [], asking = s.asking ?? {};
   for (const [i, day] of weekDays(s.week).entries()) {
-    const it = rowItem(s.days, day, row);
+    const all = rowItems(s.days, day, row);
+    const it = all[0]?.it ?? null;
+    const more = Math.max(0, all.length - 1);
     const key = it ? cellKey(day, row.slot, it.who[0]) : null;
-    const pinned = !!key && s.pins.includes(key);
+    const pinned = !!key && pins.includes(key);
     const prev = out[out.length - 1];
-    if (it && prev?.item && same(prev.item, it) && prev.pinned === pinned && prev.col + prev.span === i) {
-      prev.span++; prev.days.push(day); prev.keys.push(key);
-      prev.edited ||= s.edited.includes(key);
-      prev.asking ||= !!s.asking[key];
+    if (it && prev?.item && !more && !prev.more && same(prev.item, it) && prev.pinned === pinned && prev.col + prev.span === i) {
+      prev.span++; prev.days.push(day); prev.keys.push(key); prev.indexes.push(all[0].i);
+      prev.edited ||= edited.includes(key);
+      prev.asking ||= !!asking[key];
       continue;
     }
-    out.push({ col: i, span: 1, days: [day], keys: key ? [key] : [], item: it, pinned, edited: !!key && s.edited.includes(key), asking: !!key && !!s.asking[key] });
+    out.push({
+      col: i, span: 1, days: [day], keys: key ? [key] : [], indexes: it ? [all[0].i] : [], item: it, more,
+      pinned, edited: !!key && edited.includes(key), asking: !!key && !!asking[key],
+    });
   }
   return out;
 }
+
+/** The board's week as rows: the planner's, plus a together Snack row only when the week plans one. */
+export function weekRows(settings, days, monday) {
+  const snack = weekDays(monday).some((d) => (days?.[d]?.snack ?? []).length);
+  return [...reviewRows(settings), ...(snack ? [{ slot: 'snack', who: null }] : [])];
+}
+
+/** The cell of a row covering a column. */
+export const cellAt = (s, row, col) => (row ? rowCells(s, row).find((c) => col >= c.col && col < c.col + c.span) ?? null : null);
+
+/**
+ * Swap a planned item for another meal from a row: on a person's row a shared
+ * meal changes for them alone; on a together row it changes for everyone and
+ * keeps the portions. Null when nothing would change.
+ */
+export function swapInRow(items, index, row, mealId) {
+  const it = items[index];
+  if (!it || it.mealId === mealId) return null;
+  if (row.who && it.who.length > 1) return addItem(dropEater(items, index, row.who), mealId, [row.who]);
+  const rest = removeItem(items, index);
+  const dup = rest.findIndex((x) => x.mealId === mealId);
+  if (dup >= 0) return addItem(rest, mealId, it.who) ?? rest;
+  const out = [...rest];
+  out.splice(index, 0, { ...it, mealId });
+  return out;
+}
+
+/** Take a planned item off a row: just that person on their row, the whole item on a together row. */
+export const takeOffRow = (items, index, row) => (row.who ? dropEater(items, index, row.who) : removeItem(items, index));
 
 /** "Mon – Fri", "Every day", "Tue". */
 export function spanWords(days) {
@@ -147,21 +190,26 @@ export function draftDay(mv, days, day, who) {
 /**
  * A person's average day in Eva's draft, with their snack allowance on top
  * (set aside, never planned), against their target. Null without a target.
+ * `plannedOnly` averages over the days that plan them something (the board's
+ * own week, half planned), and gives `n: 0` with nothing planned.
  */
-export function draftAverage(mv, s, who) {
+export function draftAverage(mv, s, who, { plannedOnly = false } = {}) {
   const t = mv?.targets?.[who];
   if (!t) return null;
   const snack = mv?.settings?.snack?.[who] ?? 0;
-  const ds = weekDays(s.week).map((d) => draftDay(mv, s.days, d, who));
-  const kcal = ds.reduce((a, n) => a + n.kcal, 0) / 7 + snack;
-  const protein = ds.reduce((a, n) => a + n.protein, 0) / 7;
+  const all = weekDays(s.week).map((d) => draftDay(mv, s.days, d, who));
+  const ds = plannedOnly ? all.filter((n) => n.kcal > 0) : all;
+  const n = ds.length;
   const goal = t.grams?.protein ?? Math.round((t.kcal * t.protein) / 400);
+  if (!n) return { kcal: 0, protein: 0, snack, target: t, goal, frac: 0, good: false, word: 'Nothing planned yet', n: 0 };
+  const kcal = ds.reduce((a, x) => a + x.kcal, 0) / n + snack;
+  const protein = ds.reduce((a, x) => a + x.protein, 0) / n;
   const r = kcal / t.kcal;
   const good = r >= 0.9 && r <= 1.08 && protein >= goal * 0.9;
   const word = good ? 'On target'
     : r > 1.08 ? `About ${Math.round(kcal - t.kcal).toLocaleString('en-US')} kcal over`
       : r < 0.9 ? `About ${Math.round(t.kcal - kcal).toLocaleString('en-US')} kcal under` : 'Short on protein';
-  return { kcal, protein, snack, target: t, goal, frac: r, good, word };
+  return { kcal, protein, snack, target: t, goal, frac: r, good, word, n };
 }
 
 /** How an alternate compares with the meal it would replace: protein when it moves 4 g or more, else calories. */

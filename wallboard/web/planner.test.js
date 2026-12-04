@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  altDelta, cellKey, dinnerTonight, draftAverage, ourPicks, planScreen, plannerWeek, reviewRows, rowCells, spanWords,
-  stepPortion, stepSnack, toggleJoin, toggleTogether,
+  altDelta, cellAt, cellKey, dinnerTonight, draftAverage, ourPicks, planScreen, plannerWeek, reviewRows, rowCells, spanWords,
+  stepPortion, swapInRow, takeOffRow, weekRows, stepSnack, toggleJoin, toggleTogether,
 } from './planner.js';
 import { mealsSheet } from './mealview.js';
 
@@ -109,4 +109,57 @@ test('every planner screen renders without throwing, and escapes names', () => {
   assert.match(sheet(p, { ...m, suggestion: null, request: { week: MON, start: 'last', asks: ['fish'], keep: [] } }), /Eva is planning next week[\s\S]*Last week, refreshed[\s\S]*Fish twice/);
   assert.match(sheet({ ...p, screen: 'settings' }), /Snack allowance[\s\S]*150/);
   assert.ok(!sheet({ ...p, sel: { row: 4, col: 0 } }).includes('<i>x</i>'));
+});
+
+// ---- the board's own week (ASC-100) ----
+
+test('the board’s week: cells carry each day’s index and what else the row has; a day with more never merges', () => {
+  const days = week((i) => ({
+    lunch: i === 2
+      ? [{ mealId: 'natto', who: ['nozomi'] }, { mealId: 'bento', who: ['michael'] }, { mealId: 'soup', who: ['michael'] }]
+      : [{ mealId: 'bento', who: ['michael'] }],
+  }));
+  const s = { week: MON, days };
+  const mi = reviewRows(ST)[3];
+  const cells = rowCells(s, mi);
+  assert.deepEqual(cells.map((c) => [c.col, c.span, c.more]), [[0, 2, 0], [2, 1, 1], [3, 4, 0]]);
+  assert.deepEqual(cells[1].indexes, [1]);
+  assert.deepEqual(cells[0].indexes, [0, 0]);
+  assert.deepEqual(cellAt(s, mi, 4), cells[2]);
+  // Together rows put the meal most people eat first.
+  const din = { [MON]: { dinner: [{ mealId: 'kid', who: ['mariko'] }, { mealId: 'nabe', who: ALL }] } };
+  const [c0] = rowCells({ week: MON, days: din }, { slot: 'dinner', who: null });
+  assert.equal(c0.item.mealId, 'nabe');
+  assert.deepEqual([c0.indexes, c0.more], [[1], 1]);
+});
+
+test('the board’s week: a snack row only when one is planned', () => {
+  assert.equal(weekRows(ST, {}, MON).length, 5);
+  const rows = weekRows(ST, { '2026-12-03': { snack: [{ mealId: 'x', who: ['michael'] }] } }, MON);
+  assert.deepEqual(rows[5], { slot: 'snack', who: null });
+});
+
+test('swapping from a row: just that person on a shared meal; everyone, with portions, on a together row', () => {
+  const items = [{ mealId: 'nabe', who: ['nozomi', 'michael'], portions: { michael: 1.25 } }];
+  assert.deepEqual(swapInRow(items, 0, { slot: 'lunch', who: 'michael' }, 'bento'),
+    [{ mealId: 'nabe', who: ['nozomi'], portions: { michael: 1.25 } }, { mealId: 'bento', who: ['michael'] }]);
+  assert.deepEqual(swapInRow(items, 0, { slot: 'dinner', who: null }, 'saba'), [{ mealId: 'saba', who: ['nozomi', 'michael'], portions: { michael: 1.25 } }]);
+  assert.equal(swapInRow(items, 0, { slot: 'dinner', who: null }, 'nabe'), null);
+  // Swapping onto a meal the slot already has joins its eaters rather than doubling it.
+  const two = [{ mealId: 'a', who: ['michael'] }, { mealId: 'b', who: ['nozomi'] }];
+  assert.deepEqual(swapInRow(two, 0, { slot: 'dinner', who: null }, 'b'), [{ mealId: 'b', who: ['nozomi', 'michael'] }]);
+  // Taking off: the person on their row, the whole meal on a together row.
+  assert.deepEqual(takeOffRow(items, 0, { slot: 'lunch', who: 'michael' }), [{ mealId: 'nabe', who: ['nozomi'], portions: { michael: 1.25 } }]);
+  assert.deepEqual(takeOffRow(items, 0, { slot: 'dinner', who: null }), []);
+});
+
+test('the board’s average day counts only the days that plan something', () => {
+  const m = mv();
+  const days = { [MON]: { breakfast: [{ mealId: 'natto', who: ['nozomi'] }] }, '2026-12-01': { breakfast: [{ mealId: 'yog', who: ['nozomi'] }] } };
+  const a = draftAverage(m, { week: MON, days }, 'nozomi', { plannedOnly: true });
+  assert.equal(a.n, 2);
+  assert.equal(a.kcal, (400 + 380) / 2 + 150); // the snack allowance on top
+  assert.equal(draftAverage(m, { week: MON, days }, 'nozomi').kcal, (400 + 380) / 7 + 150); // the draft's whole week
+  const none = draftAverage(m, { week: MON, days: {} }, 'michael', { plannedOnly: true });
+  assert.deepEqual([none.n, none.word], [0, 'Nothing planned yet']);
 });

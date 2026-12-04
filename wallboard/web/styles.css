@@ -1032,6 +1032,20 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .mp-lib { min-width: 0; height: 100px; border-radius: 16px; background: var(--surface-100); border: 1px solid var(--line); padding: 0; display: flex; flex-direction: column; overflow: hidden; text-align: left; transition: transform .12s ease; }
 .mp-lph { height: 42px; flex: none; display: grid; place-items: center; background: var(--surface-300); color: rgba(29,23,18,.35); overflow: hidden; }
 .mp-lib b { padding: 6px 10px 0; font-size: 14px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* The plan sheet's Week view (ASC-100): the review's grid and drawer over the board's own week */
+.ml-wkb { flex: 1; min-height: 0; position: relative; display: flex; }
+.ml-wkb .mp-rbody { min-width: 0; }
+.ml-wkb .ml-tlink { margin-top: 0; }
+.mp-dh.tap { border: 0; border-radius: 14px; background: var(--surface-200); }
+.mp-dh.tap.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.mp-dh.past, .mp-card.past { opacity: .6; }
+.mp-tag.more { background: var(--ink); color: var(--surface-100); }
+.mp-wmore { align-self: flex-start; }
+.mp-wdays { display: flex; gap: 8px; flex-wrap: wrap; }
+.mp-wdays .evd-day { height: 56px; padding: 0 20px; font-size: 20px; }
+.mp-wfoot { display: flex; gap: 12px; }
+.mp-wfoot .pill-btn { flex: 1; justify-content: center; }
 .mp-asks { display: flex; gap: 10px; align-items: center; margin-top: auto; }
 .mp-asks > span { font-size: 18px; font-weight: 600; color: var(--ink-muted); margin-right: 4px; }
 .mp-ask { height: 52px; padding: 0 18px; border-radius: 999px; background: var(--surface-200); border: 2px solid var(--line); font-size: 18px; font-weight: 600; }

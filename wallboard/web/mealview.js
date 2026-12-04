@@ -15,7 +15,7 @@ import {
   pickerPage, shownDays, slotItems, withSnack, targetGrams, trackRows, cadenceGoal, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
 } from './meals.js';
 import { PORTIONS, fracLabel, portionOf } from './planner.js';
-import { plannerButton, plannerSheet } from './plannerview.js';
+import { plannerButton, plannerSheet, weekBoard } from './plannerview.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -50,15 +50,16 @@ export function mealsSheet(v, mv, today, busy = {}) {
 // ---- plan ------------------------------------------------------------------------
 
 function planBody(v, mv, today, busy) {
+  // The week is the whole household, drawn like the planner's review (ASC-100).
+  if (v.mode === 'week') return `<div class="ml-main">${weekBoard(v, mv, today)}</div>`;
   const preview = !!(v.preview && mv?.suggestion?.week === v.week);
   const days = shownDays(mv, v.week, preview);
-  const week = v.mode === 'week';
   // One person at a time (four columns didn't fit their meals): a rail of people to tap.
   const people = weekPeople(days, v.week);
   const who = people.includes(v.who) ? v.who : planPerson(mv);
-  const rail = people.map((w) => personTab(mv, days, week ? null : v.day, v.week, w, w === who, preview)).join('')
+  const rail = people.map((w) => personTab(mv, days, v.day, v.week, w, w === who, preview)).join('')
     + `<button type="button" class="ml-tlink" data-action="ml-tab" data-tab="targets">${icon('sliders', 24, 2)}Targets</button>`;
-  const right = week ? weekGrid(mv, days, v.week, who, preview, today) : dayRows(mv, days, v.day, who, preview, today, v.week);
+  const right = dayRows(mv, days, v.day, who, preview, today, v.week);
   return `<div class="ml-main">${actions(v, mv, today, busy, preview)}
     <div class="ml-pday"><div class="ml-rail">${rail}</div><div class="ml-pcol">${right}</div></div></div>`;
 }
@@ -77,48 +78,6 @@ function dayRows(mv, days, day, who, preview, today, monday) {
   return `<div class="ml-strip">${strip}</div>${personSummary(mv, days, day, who, preview)}<div class="ml-rows">${rows}</div>`;
 }
 
-/** The week for one person: a column per day, a row per slot, the day's calories at the foot. Tap a day for its detail. */
-function weekGrid(mv, days, monday, who, preview, today) {
-  const t = mv?.targets?.[who] ?? null;
-  const ds = weekDays(monday);
-  const headRow = ds.map((d) => {
-    const h = dayHead(d);
-    const cls = ['ml-wh', d === today ? 'today' : '', d < today ? 'past' : ''].filter(Boolean).join(' ');
-    return `<button type="button" class="${cls}" data-action="ml-open-day" data-day="${d}" aria-label="${esc(dayShort(d))}: the day"><span class="mc-wd">${h.weekday}</span><span class="mc-n">${h.date}</span></button>`;
-  }).join('');
-  const slots = SLOTS.filter((sl) => sl !== 'snack' || ds.some((d) => slotItems(days, d, sl).some((it) => it.who.includes(who))));
-  const rows = slots.map((slot) => `<div class="ml-slot"><span class="ico">${icon(SLOT_ICON[slot], 24, 1.9)}</span>${SLOT_LABEL[slot]}</div>${ds.map((d) => {
-    const mine = slotItems(days, d, slot).map((it, i) => ({ it, i })).filter(({ it }) => it.who.includes(who));
-    const chips = mine.slice(0, 3).map(({ it, i }) => {
-      const m = mealOf(mv, it.mealId);
-      const meta = m && !(m.estimating && !m.nutrition.kcal) ? `${kcal(m.nutrition.kcal * portionOf(it, who))} kcal` : '…';
-      return `<button type="button" class="ml-wchip${it.who.length > 1 ? ' sh' : ''}" data-action="ml-meal" data-id="${esc(it.mealId)}" data-day="${d}" data-slot="${slot}" data-index="${i}" data-for="${esc(who)}"${preview ? ' data-preview="1"' : ''}><span class="ml-cn">${esc(m?.name ?? 'A meal')}</span><span class="ml-cm">${meta}</span></button>`;
-    }).join('');
-    const more = mine.length > 3 ? `<span class="mc-more">+${mine.length - 3} more</span>` : '';
-    const act = preview ? '' : ` data-action="ml-pick" data-day="${d}" data-slot="${slot}" data-for="${esc(who)}" role="button" aria-label="${esc(`${person(who).name}’s ${SLOT_LABEL[slot].toLowerCase()}, ${dayShort(d)}`)}"`;
-    const cls = ['ml-wcell', mine.length ? '' : 'empty', d < today ? 'past' : '', preview ? 'preview' : ''].filter(Boolean).join(' ');
-    return `<div class="${cls}"${act}>${chips}${more}${!preview && !mine.length ? icon('plus', 24, 2) : ''}</div>`;
-  }).join('')}`).join('');
-  const foot = ds.map((d) => {
-    const { planned } = dayTotal(mv, days, d, who, preview);
-    const v = dayVerdict(planned, t);
-    return `<span class="ml-wfoot ${planned.kcal && v ? v.tone : ''}">${planned.kcal ? `${kcal(planned.kcal)}<span class="muted"> kcal</span>` : '–'}</span>`;
-  }).join('');
-  const avg = weekAverage(mv, days, monday, who, preview);
-  const sum = `<div class="ml-psum"><span class="ml-pk">${avg ? kcal(avg.kcal) : '–'}<span class="muted"> ${t ? `/ ${kcal(t.kcal)} ` : ''}kcal a day</span></span>
-    ${t && avg ? `<span class="ml-pg">${Math.round(avg.protein)}<span class="muted"> / ${targetGrams(t).protein} g protein a day</span></span>` : ''}
-    <span class="ml-wnote">${avg ? `Average of the ${avg.n} planned day${avg.n === 1 ? '' : 's'}` : 'Nothing planned yet. Ask Eva, or tap a day.'}</span></div>`;
-  return `${sum}<div class="ml-week" style="grid-template-columns: 130px repeat(7, minmax(0, 1fr)); grid-template-rows: 56px repeat(${slots.length}, minmax(0, 1fr)) 36px"><span></span>${headRow}${rows}<span class="ml-wfl">Day</span>${foot}</div>`;
-}
-
-/** A person's average day over the planned days of a week (null when nothing is planned). */
-function weekAverage(mv, days, monday, who, preview) {
-  const tot = weekDays(monday).map((d) => dayTotal(mv, days, d, who, preview).planned).filter((p) => p.kcal > 0);
-  if (!tot.length) return null;
-  const sum = (k) => tot.reduce((s, p) => s + p[k], 0) / tot.length;
-  return { kcal: sum('kcal'), protein: sum('protein'), n: tot.length };
-}
-
 /** Whose plan the sheet opens on: the first person with a target, else the first in the household. */
 export function planPerson(mv) {
   return ORDER.find((p) => mv?.targets?.[p]) ?? ORDER[0];
@@ -134,10 +93,10 @@ function weekPeople(days, monday) {
 const dayTotal = (mv, days, day, w, preview) =>
   preview ? previewTotal(mv, days, day, w) : { planned: withSnack(mv?.totals?.[day]?.[w]) ?? { kcal: 0, protein: 0, fat: 0, carbs: 0 }, snack: mv?.totals?.[day]?.[w]?.snack ?? 0 };
 
-/** A person in the rail: who, and their day's calories at a glance (the week view: their average day). */
+/** A person in the rail: who, and their day's calories at a glance. */
 function personTab(mv, days, day, monday, w, on, preview) {
   const t = mv?.targets?.[w] ?? null;
-  const planned = day ? dayTotal(mv, days, day, w, preview).planned : weekAverage(mv, days, monday, w, preview) ?? { kcal: 0, protein: 0 };
+  const { planned } = dayTotal(mv, days, day, w, preview);
   const verdict = dayVerdict(planned, t);
   const kc = t ? `${kcal(planned.kcal)}<span class="muted"> / ${kcal(t.kcal)}</span>` : `${kcal(planned.kcal)}<span class="muted"> kcal</span>`;
   const bar = t ? `<span class="ml-track sm"><span class="ml-fill ${verdict?.tone ?? ''}" style="width:${Math.min(100, Math.round((verdict?.frac ?? 0) * 80))}%"></span><span class="ml-goal"></span></span>` : '';
