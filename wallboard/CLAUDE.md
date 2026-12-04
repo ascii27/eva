@@ -2,6 +2,8 @@
 
 Guidance for any Claude session working in `wallboard/`. Read `README.md` (how it runs) and `DESIGN.md` (what it should look like and why) first.
 
+**Deploying:** merging does not reach the wall. The steps, when a change needs them, and how to confirm it landed are in the repo root `CLAUDE.md` under "Deploying the wall board".
+
 ## The rule: design first, then port
 `web/` is a port of `design/*.dc.html`. Colours, sizes and spacing come from those files, copied exactly. Don't invent new values in `web/`. If something isn't specified there or in `DESIGN.md`, ask rather than guess. When the design changes, update `design/` and `DESIGN.md` together, then port.
 

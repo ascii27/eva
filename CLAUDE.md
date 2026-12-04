@@ -162,6 +162,37 @@ OTA updates (`src/updates/`) — the preview build applies `eas update` bundles 
 
 A separate Node project, not device code: the family's kitchen board on an Echo Show 15 (Silk), hosted on the exe.dev VM `eva-board.exe.xyz`. It has its own `package.json`, tests (`node:test`) and deploy (`npm run deploy` from inside it). Root jest, tsc and Metro all exclude it. See `wallboard/README.md` for the push API hermes writes to.
 
+### Deploying the wall board
+
+Merging does **not** deploy. Nothing reaches the wall until someone runs the deploy, so a wallboard change counts as shipped only once the check below passes (ASC-100 merged and the board kept showing the old view).
+
+**When a change needs it:** any change to what runs on the VM: `wallboard/server/`, `wallboard/web/`, `wallboard/assets/`, `wallboard/deploy/`, `wallboard/package.json` or `package-lock.json`. Not needed for changes only to `wallboard/design/`, `DESIGN.md`, `README.md`, `CLAUDE.md`, `wallboard/scripts/` or tests (they are copied up but change nothing that runs). Changes outside `wallboard/` never need it: device code ships by `eas update`, hermes skills by `hermes/install.py` (the `hermes-install` skill).
+
+**Steps**, from the checkout that holds the change:
+
+```bash
+git fetch origin && git merge-base --is-ancestor origin/main HEAD   # must succeed: rebase on main first if not
+cd wallboard
+npm test && npm run typecheck
+npm run deploy
+```
+
+- The deploy is `rsync --delete` of the **local working tree** to the VM, then `systemctl restart wallboard`. Whatever this checkout has is what the wall shows, so a branch behind `origin/main` rolls back other people's merged wallboard work; that is why the ancestor check comes first. Uncommitted edits go up too, so deploy from a clean tree.
+- It needs SSH to `eva-board.exe.xyz` (Michael's key; `ssh -o BatchMode=yes eva-board.exe.xyz true` tests it). No local `npm install` is needed: the VM installs its own runtime deps.
+- It ends by printing the VM's own `/healthz` and `Deployed to https://eva-board.exe.xyz/`. A non-zero exit is a failed deploy.
+- Open boards reload by themselves: the server's build id changes on every restart and the page reloads when its SSE `hello` carries a new one. Nobody needs to touch the Echo Show.
+
+**Confirm it landed** (both, from the same checkout, inside `wallboard/`):
+
+```bash
+curl -fsS https://eva-board.exe.xyz/healthz
+# {"ok":true,"build":"<ms timestamp>",...}: build is the restart time, so it must be a few seconds before now
+rsync -rcn --delete --itemize-changes --exclude node_modules --exclude data --exclude .env ./ eva-board.exe.xyz:wallboard/
+# no output = the VM has exactly this tree; any listed file did not land
+```
+
+The rsync line is a read-only dry run (`-n`) comparing contents (`-c`). It is also how to answer "is the board up to date?" from a checkout of `main` without deploying. Seeing the change on the wall itself needs the board cookie (`?key=<BOARD_TOKEN>`, see `wallboard/README.md`), so leave the visual check to Michael.
+
 ## Constraints
 
 - Orientation is locked landscape in `app.json`; keep-awake is on in `App.tsx`. Don't add portrait handling.
