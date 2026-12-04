@@ -16,6 +16,7 @@ import {
 } from './meals.js';
 import { PORTIONS, fracLabel, portionOf } from './planner.js';
 import { plannerButton, plannerSheet, weekBoard } from './plannerview.js';
+import { mealInfo } from './mealinfo.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -247,11 +248,6 @@ function targetsBody(mv) {
 
 // ---- details --------------------------------------------------------------------
 
-const SOURCE = {
-  photo: ['photo', 'From a photo'], board: ['plus', 'Added on the board'],
-  suggestion: ['eva', 'From Eva’s suggested week'], eva: ['eva', 'Added by Eva'],
-};
-
 /** One meal: what it is, what's in it, and what you can do with it from here. */
 function detailView(v, mv) {
   const d = v.detail;
@@ -262,23 +258,6 @@ function detailView(v, mv) {
   const inLib = mv?.library?.some((x) => x.id === m.id && !x.archived);
   const star = inLib ? `<button type="button" class="round-btn ml-star big ${m.standard ? 'on' : ''}" data-action="ml-star" data-id="${esc(m.id)}" aria-pressed="${m.standard}" aria-label="${m.standard ? 'Standard' : 'Make it a standard'}">${icon('star', 34, 2)}</button>` : '';
   const head = `<div class="mc-head">${back}<h2 class="mc-title ml-dtitle">${esc(m.name)}</h2>${star}</div>`;
-
-  const n = m.nutrition;
-  const split = macroSplit(n);
-  const nutrition = m.estimating && !m.nutrition.kcal
-    ? `<div class="ml-est"><span class="ml-eva">${icon('eva', 32, 1.9)}</span>Eva is working out the nutrition. It shows here in a few minutes.</div>`
-    : `<div class="ml-dk"><span class="n">${kcal(n.kcal)}</span><span class="u">kcal per serving</span></div>
-      <div class="ml-dmacs">${['protein', 'fat', 'carbs'].map((k) => `<div class="ml-dmac${k === 'protein' ? ' p' : ''}">
-        <span class="k">${k}</span><span class="g">${fmtG(n[k])} g</span>
-        <span class="ml-track"><span class="ml-fill ${k === 'protein' ? 'good' : ''}" style="width:${split ? split[k] : 0}%"></span></span>
-        <span class="pc">${split ? `${split[k]}% of calories` : '–'}</span></div>`).join('')}</div>`;
-  const ings = m.ingredients?.length ? `<div class="ml-ings"><span class="eyebrow">Ingredients · one serving</span>${m.ingredients.map((g) =>
-    `<div class="ml-ing"><span>${esc(g.name)}</span><span class="muted">${g.grams == null ? 'Eva is guessing' : `${g.guessed ? '~' : ''}${fmtG(g.grams)} g${g.guessed ? ' · Eva’s guess' : ''}`}</span></div>`).join('')}</div>` : '';
-  const [srcIcon, srcText] = SOURCE[m.source] ?? SOURCE.eva;
-  const site = recipeSite(m.recipeUrl);
-  const pic = m.imageFile ? `<img class="ml-dpic" src="/meal-images/${esc(m.imageFile)}" alt="">` : '';
-  const portion = m.portion ? `<div class="ml-portion"><span class="eyebrow">One serving</span><span>${esc(m.portion)}</span></div>` : '';
-  const facts = `<div class="ml-facts"><span>${icon(srcIcon, 22, 1.9)}${esc(srcText)}</span>${site ? `<span>${icon('book', 22, 1.9)}Recipe: ${esc(site)}</span>` : ''}${m.slot ? `<span>${icon(SLOT_ICON[m.slot], 22, 1.9)}Usually ${esc(SLOT_LABEL[m.slot].toLowerCase())}</span>` : ''}${m.note ? `<span class="ml-note">${esc(m.note)}</span>` : ''}</div>`;
 
   // Where it was opened from decides the main action.
   let context = '';
@@ -308,16 +287,9 @@ function detailView(v, mv) {
   }
   const manage = inLib ? `<div class="ml-dact ml-manage"><button type="button" class="pill-btn pill-neutral" data-action="ml-edit" data-id="${esc(m.id)}">${icon('pen', 24, 2)}Edit</button>
     <button type="button" class="pill-btn pill-neutral" data-action="ml-archive" data-id="${esc(m.id)}">Remove from list</button></div>` : '';
-  return `<div class="mc ml">${head}<div class="mc-body ml-detail"><div class="ml-dmain"><div class="ml-dtop">${pic}<div class="ml-dnum">${nutrition}${portion}</div></div>${ings}${facts}</div>
+  return `<div class="mc ml">${head}<div class="mc-body ml-detail"><div class="ml-dmain">${mealInfo(m)}</div>
     <div class="mc-side ml-dside">${context}${manage}</div></div></div>`;
 }
-
-/** "kurashiru.com" from a recipe URL (the board shows where, it doesn't open it). */
-export function recipeSite(url) {
-  try { return url ? new URL(url).hostname.replace(/^www\./, '') : null; } catch { return null; }
-}
-
-const fmtG = (g) => (Math.round(g * 10) / 10).toLocaleString('en-US');
 
 // ---- add / edit ---------------------------------------------------------------------
 

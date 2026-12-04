@@ -13,6 +13,7 @@ import {
   ADULTS, ASK_LABEL, KIDS, PORTIONS, STARTS, WANTS, altDelta, cellAt, draftAverage, fracLabel, isNew, ourPicks, planScreen,
   plannedCount, plannerWeeks, portionOf, reviewRows, rowCells, rowItems, spanWords, weekRows,
 } from './planner.js';
+import { mealFacts, mealIngredients, mealKcal, mealMacros, mealPic, mealPortion } from './mealinfo.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const avatar = (id, size, font) => {
@@ -288,7 +289,14 @@ function weekPerson(mv, s, w) {
     <div class="mp-avv ${tone}">${esc(a.word)}</div></div>`;
 }
 
-/** The chosen card's drawer: portions, a swap for one of ours, each day on its own, and taking it off. */
+/** Ingredient rows the Week drawer has room for; the rest are "and N more" (Details has them all). */
+export const WEEK_INGREDIENTS = 4;
+
+/**
+ * The chosen card's drawer: what the meal is on the left (picture, nutrition,
+ * serving, ingredients, source: ASC-106), and on the right portions, a swap
+ * for one of ours, each day on its own, and taking it off.
+ */
 function weekDrawer(v, mv, s, rows) {
   const row = rows[v.wsel.row];
   const c = cellAt(s, row, v.wsel.col);
@@ -298,8 +306,11 @@ function weekDrawer(v, mv, s, rows) {
   const where = row.who ? `${person(row.who).name}’s ${SLOT_LABEL[row.slot].toLowerCase()} · ${days}` : `${SLOT_LABEL[row.slot]} together · ${days}`;
   const x = `<button type="button" class="mp-rb" data-action="mw-unsel" aria-label="Close">${icon('close', 24, 2.2)}</button>`;
   const n = m && !(m.estimating && !m.nutrition.kcal) ? m.nutrition : null;
-  const top = `<div class="mp-dh2"><div class="mp-dt"><span class="eyebrow">${esc(where)}</span><h3>${esc(m?.name ?? 'A meal')}</h3>
-    <div class="mp-dm">${n ? `<span class="mp-num">${kcal(n.kcal)}</span> kcal · <span class="mp-num p">${Math.round(n.protein)} g</span> protein a serving` : 'Eva is working out the nutrition'}</div></div>${x}</div>`;
+  const top = `<div class="mp-dh2"><div class="mp-dt"><span class="eyebrow">${esc(where)}</span><h3>${esc(m?.name ?? 'A meal')}</h3></div>${x}</div>`;
+  // What the meal is (ASC-106): the Details page's picture, numbers, serving, ingredients and source, on the left.
+  // Not its usual slot: the card's row already says it.
+  const info = m ? `<div class="mp-winfo"><div class="mp-wtop">${mealPic(m)}<div class="mp-wnum">${mealKcal(m)}${mealPortion(m)}</div></div>
+    ${mealMacros(m)}${mealIngredients(m, WEEK_INGREDIENTS)}${mealFacts(m, { slot: false })}</div>` : '';
   const adults = (row.who ? [row.who] : c.item.who).filter((w) => ADULTS.includes(w));
   const prow = adults.map((w) => {
     const k = portionOf(c.item, w);
@@ -324,11 +335,11 @@ function weekDrawer(v, mv, s, rows) {
     `<button type="button" class="evd-day" data-action="ml-meal" data-id="${esc(c.item.mealId)}" data-day="${d}" data-slot="${row.slot}" data-index="${c.indexes[k]}"${row.who ? ` data-for="${esc(row.who)}"` : ''}>${dayHead(d).weekday}</button>`).join('')}</div>` : '';
   const details = `<button type="button" class="pill-btn pill-neutral" data-action="ml-meal" data-id="${esc(c.item.mealId)}" data-day="${c.days[0]}" data-slot="${row.slot}" data-index="${c.indexes[0]}"${row.who ? ` data-for="${esc(row.who)}"` : ''}>${icon('info', 24, 2)}Details</button>`;
   const off = `<button type="button" class="pill-btn pill-neutral" data-action="mw-off">${icon('close', 24, 2.2)}Take it off${c.span > 1 ? ` ${esc(spanWords(c.days))}` : ''}</button>`;
-  return `<div class="mp-drawer">${top}
+  return `<div class="mp-drawer mp-wdr">${top}<div class="mp-wcols">${info}<div class="mp-wact">
     ${prow ? `<span class="eyebrow">${adults.length > 1 ? 'Portions' : 'Portion'}</span>${prow}` : ''}${note ? `<p class="mp-pn">${esc(note)}</p>` : ''}
     ${also ? `<span class="eyebrow">Also planned ${esc(dayShort(c.days[0]))}</span><div class="mp-alts">${also}</div>` : ''}
     <span class="eyebrow">Swap for one of ours${c.span > 1 ? ` · ${esc(days)}` : ''}</span>${ours ? `<div class="mp-libs">${ours}</div>` : ''}${more}
-    ${oneDay}<span class="mp-grow"></span><div class="mp-wfoot">${details}${off}</div></div>`;
+    ${oneDay}<span class="mp-grow"></span><div class="mp-wfoot">${details}${off}</div></div></div></div>`;
 }
 
 // ---- settings ---------------------------------------------------------------------
