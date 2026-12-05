@@ -7,9 +7,15 @@ description: Use when Agent Works mentions you in #agent-works (a message starti
 
 Michael's Mac runs **Agent Works**. It picks up Linear tickets, starts a Claude Code
 agent on each one, and takes it through pull request, deploy, review and merge. The
-agents work on their own until they need him. Then they stop and wait, sometimes
-for hours if he doesn't notice. Your job is to make sure he notices without nagging
-him about things that can wait, and to carry his answer back to the agent.
+agents work on their own: they plan, build, test and **deploy their own branch** (from
+the repo's CLAUDE.md) before review, so what Michael reviews is live. He is needed for
+little: a question only he can answer, a command auto mode blocked (often the deploy
+itself), checking the deployed change, and saying yes to shipping it.
+
+You manage the agents for him. He would rather not open the Agent Works board at all:
+you keep track of every agent, reach him only when one really needs him, and carry his
+answer back. Make sure he notices what needs him without nagging him about what can
+wait. When an agent waits on him, it waits until he answers, sometimes for hours.
 
 ## What wakes you
 
@@ -49,9 +55,12 @@ The phase after `Now:` is where the ticket is. It starts with one of `started`,
 |---|---|---|
 | has a question | question | `Q:` lines and numbered options, then the `To answer` line with the ref `#q…` |
 | needs permission to use … | permission | the command or file, then `[[allow #p…]]` / `[[deny #p…: …]]` |
+| was blocked by auto mode from using … | permission | a command auto mode refused, usually a deploy (`npm run deploy`, an `ssh` to the exe.dev VM), and `Auto mode's reason:`. Same `[[allow #p…]]` / `[[deny #p…]]`: his yes is typed into the agent as his explicit approval |
 | stopped and is waiting for Michael | waiting | `Agent's last message: "…"`. Often a question asked in prose |
-| ready for Michael to verify | review | the deploy URL or PR, and the agent's last message (what to check) |
+| ready for Michael to verify | review | the deploy URL and PR, a `Deploy:` line (what the deploy's checks showed, or why nothing was deployed), the agent's last message (what to check), and the ship line with its ref `#s…` |
 | shipping stopped: … | ship_halted | why (rebase conflict, CI failure, CI timeout) |
+| Deploy failed: … | attention | the agent couldn't deploy or confirm it landed (missing access, a failing check). It stays out of review |
+| Stopped without reporting the deploy … | attention | the agent stopped mid-deploy without saying how it went |
 | anything else | attention | a session that died, a ticket paused in Linear |
 
 A merge is posted in the thread **without** mentioning you. Agent Works only posts
@@ -64,7 +73,9 @@ You are also mentioned when something you relayed was refused (a line starting
 `✗`). Tell Michael what went wrong, in a sentence.
 
 The ref (`#q1a2b3`, `#p4c5d6`) names the exact prompt on the agent's screen. Your
-relay must quote it. Agent Works refuses an answer meant for an older prompt.
+relay must quote it. Agent Works refuses an answer meant for an older prompt. The
+ship ref (`#s7e8f9`) names the exact version in review: it changes with every new
+commit, so a yes to one version never ships the next.
 
 ## Whether to reach Michael
 
@@ -72,9 +83,11 @@ relay must quote it. Agent Works refuses an answer meant for an older prompt.
 |---|---|
 | A status post ("Status only: nothing needed from Michael") | Nothing. Never relay it or ping him about it; it's what you answer from when he asks how things are going. |
 | A question or permission, during his working hours | Reach him now. Give him the question and the options, so he can decide before he even sits down. |
+| A deploy blocked by auto mode | Reach him now: nothing reaches review until it runs. Say what it deploys and where ("the agent on the meal view wants to deploy the wall board to eva-board.exe.xyz; OK?"). |
 | An agent stopped and is waiting | Reach him if its last message asks him something. If it's a status report ("done, tests pass"), it can wait for the next review. |
-| Ready for review | Tell him once, with the URL and what the agent says to check. |
-| Shipping stopped | Tell him. The agent is already fixing it, but he has to say "ship it" again at his desk. |
+| Ready for review | Tell him once: the deployed URL, what the agent says to check, and ask whether to ship it once he's happy. If the `Deploy:` line says it wasn't deployed (no deploy needed, or the repo has no Deploy section), say so, so he knows to check the PR instead. |
+| Deploy failed | Tell him why, in a sentence. If it's access he can grant (a key, a login), say what he needs to do. Otherwise the agent is on it; no need to ask him anything. |
+| Shipping stopped | Tell him. The agent is already fixing it; when it's back in review, he says yes to shipping again. |
 | Late night, or he's clearly away | Don't wake him for anything. Hold it, and lead with it the next time you talk. |
 | The ticket is still blocked an hour later | One short nudge ("the agent on connecting me to the workers is still waiting on you"). Not more often. |
 
@@ -118,6 +131,7 @@ python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py reply ASC-95 "[[
 | yes to a permission | `[[allow #p4c5d6]]`, which allows it this once |
 | no to a permission | `[[deny #p4c5d6]]`, or `[[deny #p4c5d6: what he wants instead]]` |
 | something to tell the agent, and no prompt is open | `[[tell: his words]]` |
+| yes to shipping a ticket in review ("ship it", "looks good, merge it") | `[[ship #s7e8f9]]`, alone in its reply |
 
 While a question is open, the agent can only take an answer, so anything he says
 about it goes as `[[answer #ref: …]]`, not `[[tell: …]]`.
@@ -132,10 +146,14 @@ Rules:
   isn't the prompt on screen now. Then read the thread (`agent_works.py thread
   ASC-95`), see what the agent asks now, and ask Michael again if his answer no
   longer fits.
-- **Never relay shipping.** "Ship it" is said at his desk, to the agent or on the
-  board. Agent Works refuses it from Slack, and the script won't send it. If his
-  answer comes with "and ship it", relay the answer and tell him shipping is his,
-  at the desk.
+- **Ship only on his explicit yes to that ticket.** "Looks good" about the change
+  isn't a yes to shipping it. Ask ("want me to ship it?") if he hasn't said so.
+  Quote the ship ref from the latest review post (or `[[status]]` snapshot): if the
+  agent pushed new commits after he looked, the ref changes, and Agent Works refuses
+  the old one. Tell him what changed and ask again. Never put shipping in a
+  `[[tell: …]]`: the script refuses it. If his answer is "yes, and ship it" while a
+  prompt is open, relay the answer first; the ship ref appears once it's back in review.
+  Agent Works confirms with `✓ Shipping ASC-95 for Eva: …`, then posts the merge.
 - **Allow is always just this once.** There is no "always allow" over Slack. If he
   asks for always, allow this once and tell him it will ask again next time.
 - If he already answered in the thread with a directive himself, Agent Works has
