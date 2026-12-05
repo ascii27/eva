@@ -33,8 +33,10 @@ Commands:
   reply ASC-NN TEXT [--wait SECONDS]
         relay Michael's answer: TEXT must be only directives
         ([[answer ...]], [[allow ...]], [[deny ...]], [[tell: ...]],
-        [[status]]), and an answer, allow or deny must quote the ref of the
-        prompt the thread is showing now. It is checked here first, posted in
+        [[status]], [[ship #s...]]), and an answer, allow or deny must quote
+        the ref of the prompt the thread is showing now. [[ship #s...]] goes
+        alone, only on Michael's explicit yes, with the ship ref the thread
+        is showing now (it changes with every new commit). It is checked here first, posted in
         the ticket's thread, and Agent Works' confirmation is printed whole
         (for [[status]] it is a several-line snapshot of the ticket).
         Exit 0: Agent Works confirmed with a check mark.
@@ -69,6 +71,10 @@ ARGS_RE = re.compile(r"^(\d+)?\s*(?:#([a-z0-9]+))?\s*(?::\s*([\s\S]*))?$", re.I)
 SHIP_WORDS = re.compile(r"\bship\b|\bharness\s+ship\b|\bsquash-?merge\b", re.I)
 # The "To answer, reply in this thread: `[[answer N #q1a2b3]]` ..." line of a prompt.
 ASK_LINE_RE = re.compile(r"^To answer, reply in this thread:.*?#([qp][0-9a-f]+)", re.M)
+# The ship line of a review post or snapshot (eva.ts shipLine): "To ship ... `[[ship #s1a2b3]]`."
+SHIP_LINE_RE = re.compile(r"^To ship\b.*?\[\[ship #(s[0-9a-f]+)\]\]", re.M)
+# Agent Works' confirmation that a ship started (eva.ts EvaInbox.ship).
+SHIPPED_RE = re.compile(r"^✓ Shipping ", re.M)
 # Agent Works' confirmations that close a prompt (eva.ts EvaInbox.answer / .permission).
 CLOSED_RE = re.compile(r"^✓ (Answered|Allowed once|Denied) ", re.M)
 # The last line of a status-only post (ASC-98 ticketMessage): "... Now: <phase>."
@@ -79,6 +85,7 @@ SNAPSHOT_RE = re.compile(r"^✓ [A-Z][A-Z0-9]*-\d+ is (.+?)(?: \(.*\))?\.\s*$", 
 KIND_PREFIXES = [
     ("has a question", "question"),
     ("needs permission", "permission"),
+    ("was blocked by auto mode", "permission"),
     ("stopped and is waiting", "waiting"),
     ("ready for Michael to verify", "review"),
     ("shipping stopped", "ship_halted"),
@@ -237,6 +244,25 @@ def open_ask(replies: list) -> dict | None:
     return ask
 
 
+def open_ship(replies: list) -> str | None:
+    """The ship ref the thread is offering now (#s..., without the #), if any.
+
+    It is the latest Agent Works message with a "To ship" line (a review post or
+    a [[status]] snapshot), unless a later "✓ Shipping" or a later update without
+    one (new commits, the agent back at work, shipping stopped) replaced it."""
+    ref = None
+    for msg in sorted(replies, key=lambda m: float(m.get("ts", 0))):
+        if msg.get("user") != AGENT_WORKS:
+            continue
+        text = decode(msg.get("text", ""))
+        m = SHIP_LINE_RE.search(text)
+        if m:
+            ref = m.group(1)
+        elif SHIPPED_RE.search(strip_mentions(text)) or is_update(text):
+            ref = None
+    return ref
+
+
 def is_update(text: str) -> bool:
     """An Agent Works status message (starts "*ASC-NN* ...", maybe after a mention),
     not the "*ASC-NN* · title" that opens the thread."""
@@ -337,9 +363,6 @@ def parse_directives(text: str) -> list:
         kind = m.group(1).lower()
         rest = m.group(2).strip()
         bad = {"kind": "malformed", "token": m.group(0)}
-        if kind == "ship":
-            out.append({"kind": "ship"})
-            continue
         if kind == "status":
             out.append(bad if rest else {"kind": "status"})
             continue
@@ -354,7 +377,9 @@ def parse_directives(text: str) -> list:
         option = int(a.group(1)) if a.group(1) else None
         ref = a.group(2).lower() if a.group(2) else None
         words = (a.group(3) or "").strip() or None
-        if kind == "answer":
+        if kind == "ship":
+            ok = option is None and words is None
+        elif kind == "answer":
             ok = (option is None) != (words is None)
         elif kind == "allow":
             ok = option is None and words is None
@@ -364,19 +389,30 @@ def parse_directives(text: str) -> list:
     return out
 
 
-def check_reply(text: str, ask: dict | None) -> list:
+def check_reply(text: str, ask: dict | None, ship: str | None = None) -> list:
     """The directives in text, or Refused if Agent Works would (or should) refuse them.
-    ask is open_ask() of the ticket's thread."""
+    ask is open_ask() and ship is open_ship() of the ticket's thread."""
     if DIRECTIVE_RE.sub("", text).strip():
         raise Refused("A reply carries directives only. Say anything else to Michael, not to the thread.")
     ds = parse_directives(text)
     if not ds:
-        raise Refused("No directive. Use [[answer N #ref]], [[answer #ref: words]], [[allow #ref]], [[deny #ref: ...]], [[tell: ...]] or [[status]].")
+        raise Refused("No directive. Use [[answer N #ref]], [[answer #ref: words]], [[allow #ref]], [[deny #ref: ...]], [[tell: ...]], [[status]] or [[ship #ref]].")
     for d in ds:
         if d["kind"] == "malformed":
             raise Refused(f"Can't read {d['token']}.")
-        if d["kind"] == "ship" or (d["kind"] == "tell" and SHIP_WORDS.search(d["text"])):
-            raise Refused("Shipping is never relayed. Michael ships at the desk.")
+        if d["kind"] == "tell" and SHIP_WORDS.search(d["text"]):
+            raise Refused("Shipping isn't told to the agent. On Michael's explicit yes, send [[ship #ref]] with the thread's ship ref.")
+    ships = [d for d in ds if d["kind"] == "ship"]
+    if ships:
+        if len(ds) > 1:
+            raise Refused("[[ship #ref]] goes in a reply of its own.")
+        if ship is None:
+            raise Refused("The thread isn't offering a ship ref (not in review, the agent is still working, or it's already shipping). Nothing was sent.")
+        if not ships[0]["ref"]:
+            raise Refused(f"Quote the ship ref: [[ship #{ship}]], and only after Michael said yes to shipping it.")
+        if ships[0]["ref"] != ship:
+            raise Refused(f"#{ships[0]['ref']} isn't the version in review now; it ships with #{ship}. New commits since: check with Michael again.")
+        return ds
     answers = [d for d in ds if d["kind"] == "answer"]
     perms = [d for d in ds if d["kind"] in ("allow", "deny")]
     if answers and perms:
@@ -511,7 +547,8 @@ def cmd_thread(args) -> None:
 def cmd_reply(args) -> None:
     parent = thread_of(args.ticket)
     try:
-        check_reply(args.text, open_ask(replies(parent["ts"])))
+        thread = replies(parent["ts"])
+        check_reply(args.text, open_ask(thread), open_ship(thread))
     except Refused as e:
         die(f"not sent: {e}", 4)
     posted = call("chat.postMessage", {"channel": CHANNEL, "thread_ts": parent["ts"], "text": args.text}, post=True)

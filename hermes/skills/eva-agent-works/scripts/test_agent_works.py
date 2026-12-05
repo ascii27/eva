@@ -31,9 +31,20 @@ PERMISSION = (
     "`[[deny #p4c5d6: what to do instead]]`."
 )
 REVIEW = (
-    f"<@{EVA}> *ASC-95* ready for Michael to verify — PR https://github.com/x/y/pull/2\n"
+    f"<@{EVA}> *ASC-95* ready for Michael to verify — deployed at https://eva-board.exe.xyz/, PR https://github.com/x/y/pull/2\n"
+    "Deploy: healthz ok, build abc1234 live\n"
     "Agent's last message: \"done, tests pass\"\n"
-    "To send the agent a message, reply in this thread: `[[tell: your words]]`. Shipping is only approved at the desk."
+    "To send the agent a message, reply in this thread: `[[tell: your words]]`.\n"
+    "To ship (rebase, CI, squash-merge), only after Michael explicitly says yes to shipping it, "
+    "reply in this thread: `[[ship #s7e8f9]]`."
+)
+# A call auto mode refused (ASC-104): a permission prompt Michael answers.
+BLOCKED = (
+    f"<@{EVA}> *ASC-95* was blocked by auto mode from using Bash and needs Michael's OK to go ahead\n"
+    "Run: npm run deploy\n"
+    "Auto mode's reason: deploys to a remote host\n"
+    "To answer, reply in this thread: `[[allow #p1b2c3]]` (this once only), or "
+    "`[[deny #p1b2c3: what to do instead]]`."
 )
 MERGED = "*ASC-95* merged (https://github.com/x/y/pull/2)"
 # Status-only posts (ASC-98): they mention Eva, and nothing is needed from Michael.
@@ -127,6 +138,32 @@ class OpenAsk(unittest.TestCase):
     def test_others_quoting_the_format_dont_count(self):
         self.assertIsNone(aw.open_ask([msg("101.0", QUESTION, user="U0B8PG51C5N")]))
 
+    def test_blocked_by_auto_mode_is_a_permission(self):
+        ask = aw.open_ask([msg("101.0", BLOCKED)])
+        self.assertEqual((ask["ref"], ask["kind"]), ("p1b2c3", "permission"))
+
+
+class OpenShip(unittest.TestCase):
+    def test_review_offers_its_ref(self):
+        self.assertEqual(aw.open_ship([parent(), msg("101.0", REVIEW)]), "s7e8f9")
+
+    def test_snapshot_offers_it_too(self):
+        snap = "✓ ASC-95 is in review — waiting for Michael to verify.\nTo ship (rebase, CI, squash-merge), only after Michael explicitly says yes to shipping it, reply in this thread: `[[ship #sabcde]]`."
+        self.assertEqual(aw.open_ship([msg("101.0", REVIEW), msg("102.0", snap)]), "sabcde")
+
+    def test_replies_that_leave_it(self):
+        thread = [msg("101.0", REVIEW), msg("102.0", '✓ Sent to ASC-95: "tweak the colour"')]
+        self.assertEqual(aw.open_ship(thread), "s7e8f9")
+
+    def test_closed_by_shipping_or_a_later_update(self):
+        self.assertIsNone(aw.open_ship([msg("101.0", REVIEW), msg("102.0", "✓ Shipping ASC-95 for Eva: rebase, CI, then squash-merge.")]))
+        self.assertIsNone(aw.open_ship([msg("101.0", REVIEW), msg("102.0", PROGRESS)]))
+        self.assertIsNone(aw.open_ship([msg("101.0", REVIEW), msg("102.0", SHIPPING)]))
+
+    def test_none_without_a_review(self):
+        self.assertIsNone(aw.open_ship([parent(), msg("101.0", QUESTION)]))
+        self.assertIsNone(aw.open_ship([msg("101.0", REVIEW, user="U0B8PG51C5N")]))
+
 
 class CheckReply(unittest.TestCase):
     q = {"ref": "q1a2b3", "kind": "question", "questions": [3]}
@@ -179,10 +216,24 @@ class CheckReply(unittest.TestCase):
     def test_tell_needs_no_prompt(self):
         self.assertEqual(self.ok("[[tell: rebase on main first]]", None)[0]["text"], "rebase on main first")
 
-    def test_never_ships(self):
-        self.refused("[[ship]]", None, "never relayed")
-        self.refused("[[tell: ship it]]", None, "never relayed")
-        self.refused("[[tell: run harness ship]]", None, "never relayed")
+    def test_ships_with_the_current_ref_alone(self):
+        self.assertEqual(aw.check_reply("[[ship #s7e8f9]]", None, "s7e8f9"), [{"kind": "ship", "option": None, "ref": "s7e8f9", "text": None}])
+
+    def test_ship_refusals(self):
+        def refused(text, ship, words):
+            with self.assertRaises(aw.Refused) as e:
+                aw.check_reply(text, None, ship)
+            self.assertIn(words, str(e.exception))
+        refused("[[ship]]", "s7e8f9", "#s7e8f9")
+        refused("[[ship #s000000]]", "s7e8f9", "ships with #s7e8f9")
+        refused("[[ship #s7e8f9]]", None, "isn't offering a ship ref")
+        refused("[[ship #s7e8f9]] [[tell: thanks]]", "s7e8f9", "of its own")
+        refused("[[ship 1 #s7e8f9]]", "s7e8f9", "Can't read")
+        refused("[[ship #s7e8f9: now]]", "s7e8f9", "Can't read")
+
+    def test_shipping_is_never_told(self):
+        self.refused("[[tell: ship it]]", None, "[[ship #ref]]")
+        self.refused("[[tell: run harness ship]]", None, "[[ship #ref]]")
 
     def test_directives_only(self):
         self.refused("Michael says: [[answer 2 #q1a2b3]]", self.q, "directives only")
@@ -254,6 +305,7 @@ class Updates(unittest.TestCase):
     def test_kinds(self):
         self.assertEqual(aw.update_kind(QUESTION), "question")
         self.assertEqual(aw.update_kind(PERMISSION), "permission")
+        self.assertEqual(aw.update_kind(BLOCKED), "permission")
         self.assertEqual(aw.update_kind(REVIEW), "review")
         self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* stopped and is waiting for Michael"), "waiting")
         self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* shipping stopped: CI failed"), "ship_halted")
