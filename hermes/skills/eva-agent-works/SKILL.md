@@ -1,11 +1,11 @@
 ---
 name: eva-agent-works
-description: Use when Agent Works mentions you in #agent-works (a message starting "*ASC-…*" in a ticket's thread), when Michael answers, allows, refuses or wants to tell one of his coding agents something (at the desk, by voice, or in Slack), or when he asks what his coding agents need from him or how they are doing ("how are the agents doing?", "what's in flight?", "what is the agent on X up to?"). Agent Works runs Claude Code agents on Michael's Linear tickets on his Mac and posts in #agent-works, one thread per ticket: status updates (started, progress, deploy, shipping) for your awareness, and posts when an agent asks a question, needs a permission, stops and waits, has work ready to review, or shipping stopped. Covers keeping track of every agent, whether to reach Michael and where, how to word it, and how to relay his answer back to the agent.
+description: Use when Agent Works mentions you in #agent-works (a message starting "*ASC-…*" in a ticket's thread), when Michael answers, allows, refuses or wants to tell one of his coding agents something (at the desk, by voice, or in Slack), or when he asks what his coding agents need from him or how they are doing ("how are the agents doing?", "what's in flight?", "what is the agent on X up to?"). Agent Works runs Claude agents on Michael's Linear tickets on his Mac and posts in #agent-works, one thread per ticket: status updates (started, progress, deploy, shipping) for your awareness, and posts when an agent asks a question, needs a permission, stops and waits, has work ready to review, or shipping stopped. Covers keeping track of every agent, whether to reach Michael and where, how to word it, and how to relay his answer back to the agent.
 ---
 
 # Agent Works: you manage the coding agents
 
-Michael's Mac runs **Agent Works**. It picks up Linear tickets, starts a Claude Code
+Michael's Mac runs **Agent Works**. It picks up Linear tickets, starts a Claude
 agent on each one, and takes it through pull request, deploy, review and merge. The
 agents work on their own: they plan, build, test and **deploy their own branch** (from
 the repo's CLAUDE.md) before review, so what Michael reviews is live. He is needed for
@@ -55,7 +55,7 @@ The phase after `Now:` is where the ticket is. It starts with one of `started`,
 |---|---|---|
 | has a question | question | `Q:` lines and numbered options, then the `To answer` line with the ref `#q…` |
 | needs permission to use … | permission | the command or file, then `[[allow #p…]]` / `[[deny #p…: …]]` |
-| was blocked by auto mode from using … | permission | a command auto mode refused, usually a deploy (`npm run deploy`, an `ssh` to the exe.dev VM), and `Auto mode's reason:`. Same `[[allow #p…]]` / `[[deny #p…]]`: his yes is typed into the agent as his explicit approval |
+| was blocked by auto mode from using … | permission | a command auto mode refused, usually a deploy (`npm run deploy`, an `ssh` to the exe.dev VM), and `Auto mode's reason:`. Same `[[allow #p…]]` / `[[deny #p…]]`: his yes goes to the agent as his explicit approval |
 | stopped and is waiting for Michael | waiting | `Agent's last message: "…"`. Often a question asked in prose |
 | ready for Michael to verify | review | the deploy URL and PR, a `Deploy:` line (what the deploy's checks showed, or why nothing was deployed), the agent's last message (what to check), and the ship line with its ref `#s…` |
 | shipping stopped: … | ship_halted | why (rebase conflict, CI failure, CI timeout) |
@@ -72,7 +72,7 @@ the reply instructions, not the "Status only" line. Go by the first line.
 You are also mentioned when something you relayed was refused (a line starting
 `✗`). Tell Michael what went wrong, in a sentence.
 
-The ref (`#q1a2b3`, `#p4c5d6`) names the exact prompt on the agent's screen. Your
+The ref (`#q1a2b3`, `#p4c5d6`) names the exact prompt the agent has open. Your
 relay must quote it. Agent Works refuses an answer meant for an older prompt. The
 ship ref (`#s7e8f9`) names the exact version in review: it changes with every new
 commit, so a yes to one version never ships the next.
@@ -127,11 +127,17 @@ python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py reply ASC-95 "[[
 |---|---|
 | picks an option ("two-way", "the second one") | `[[answer 2 #q1a2b3]]` |
 | answers in his own words | `[[answer #q1a2b3: his words]]` |
+| picks several options of a question marked "(pick several)" ("the first and third") | `[[answer 1,3 #q1a2b3]]`; option numbers only, each once |
 | several questions | one `[[answer …]]` per question, in order, in the same reply |
 | yes to a permission | `[[allow #p4c5d6]]`, which allows it this once |
 | no to a permission | `[[deny #p4c5d6]]`, or `[[deny #p4c5d6: what he wants instead]]` |
 | something to tell the agent, and no prompt is open | `[[tell: his words]]` |
 | yes to shipping a ticket in review ("ship it", "looks good, merge it") | `[[ship #s7e8f9]]`, alone in its reply |
+
+A question whose `Q:` line ends "(pick several)" takes more than one option: send
+the numbers comma-separated in one directive. A plain question takes one number; if
+Michael wants two, ask which. Only an answer takes a list: never `[[allow …]]` or
+`[[deny …]]`.
 
 While a question is open, the agent can only take an answer, so anything he says
 about it goes as `[[answer #ref: …]]`, not `[[tell: …]]`.
@@ -143,7 +149,7 @@ Rules:
   ("whatever you think", "whatever's simplest"), ask him again, naming the
   choices. A guess that reaches the agent is worse than a delay.
 - **Quote the ref** from the prompt he is answering. The script refuses a ref that
-  isn't the prompt on screen now. Then read the thread (`agent_works.py thread
+  isn't the open prompt now. Then read the thread (`agent_works.py thread
   ASC-95`), see what the agent asks now, and ask Michael again if his answer no
   longer fits.
 - **Ship only on his explicit yes to that ticket.** "Looks good" about the change
@@ -154,8 +160,9 @@ Rules:
   `[[tell: …]]`: the script refuses it. If his answer is "yes, and ship it" while a
   prompt is open, relay the answer first; the ship ref appears once it's back in review.
   Agent Works confirms with `✓ Shipping ASC-95 for Eva: …`, then posts the merge.
-- **Allow is always just this once.** There is no "always allow" over Slack. If he
-  asks for always, allow this once and tell him it will ask again next time.
+- **A permission is Yes or No, once.** Agent Works offers no "always allow", over
+  Slack or anywhere. If he asks for always, allow this once and tell him it will ask
+  again next time.
 - If he already answered in the thread with a directive himself, Agent Works has
   acted on it. Don't send it again.
 

@@ -182,6 +182,25 @@ class CheckReply(unittest.TestCase):
         self.assertEqual(self.ok("[[answer 2 #q1a2b3]]", self.q)[0]["option"], 2)
         self.assertEqual(self.ok("[[answer #q1a2b3: blue, but lighter]]", self.q)[0]["text"], "blue, but lighter")
 
+    def test_several_options_for_one_question(self):
+        d = self.ok("[[answer 1,3 #q1a2b3]]", self.q)[0]
+        self.assertEqual((d["options"], d["option"], d["text"]), ([1, 3], None, None))
+        self.assertEqual(self.ok("[[answer 3, 1 ,3 #q1a2b3]]", self.q)[0]["options"], [1, 3])
+        d = self.ok("[[answer 2 #q1a2b3]]", self.q)[0]
+        self.assertEqual((d["option"], "options" in d), (2, False))
+
+    def test_several_options_are_checked_against_the_prompt(self):
+        self.refused("[[answer 1,4 #q1a2b3]]", self.q, "no option 4")
+        ask = {"ref": "q9f8e7", "kind": "question", "questions": [2, 3]}
+        self.refused("[[answer 1,2 #q9f8e7]] [[answer 1,4 #q9f8e7]]", ask, "Question 2 has no option 4")
+
+    def test_a_list_is_for_answers_only(self):
+        self.refused("[[allow 1,2 #p4c5d6]]", self.p, "Can't read")
+        self.refused("[[deny 1,2 #p4c5d6]]", self.p, "Can't read")
+        self.refused("[[ship 1,2 #s7e8f9]]", None, "Can't read")
+        self.refused("[[answer 1,3 #q1a2b3: and words]]", self.q, "Can't read")
+        self.refused("[[answer 1, #q1a2b3]]", self.q, "Can't read")
+
     def test_one_answer_per_question_in_order(self):
         ask = {"ref": "q9f8e7", "kind": "question", "questions": [2, 3]}
         self.assertEqual(len(self.ok("[[answer 2 #q9f8e7]] [[answer 3 #q9f8e7]]", ask)), 2)
