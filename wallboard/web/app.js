@@ -24,7 +24,9 @@ import { EvaSpot, evaMessage, evaSig } from './eva.js';
 import { comingUp, shownAt } from './comingup.js';
 import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holiday.js';
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
-import { ANNOUNCE, ALARM, render as renderCue, wav, cueFor } from './chime.js';
+import { wav, cueFor } from './chime.js';
+import { LEVEL_STEP, renderAlarm, resolve as resolveSound, stageOf, typeOf, withChange } from './sounds.js';
+import { soundSheet } from './soundview.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
 import { formBody, formFor, mealsSheet, planPerson, todayCard } from './mealview.js';
 import { draftCard, togetherWho } from './plannerview.js';
@@ -1122,6 +1124,7 @@ function renderSheet(force = false) {
   const close = `<button type="button" class="round-btn sheet-x" data-action="sheet-close" aria-label="Close">${icon('close', 32, 2)}</button>`;
   const body = sheet.kind === 'month' ? monthSheet(sheet, monthEntries(), todayKey())
     : sheet.kind === 'meals' ? mealsSheet(sheet, server?.meals, todayKey(), mealBusy)
+    : sheet.kind === 'sound' ? soundSheet(sheet, server?.sound)
     : sheet.kind === 'detail' ? detailSheet() : browseSheet();
   const inner = `${body}${close}`;
   // Already open: swap only the card's contents, so the card stays put instead of
@@ -1130,6 +1133,53 @@ function renderSheet(force = false) {
   if (card) card.innerHTML = inner;
   else el.innerHTML = `<div class="sheet-back" data-action="sheet-close"></div><div class="sheet-card" role="dialog" aria-modal="true">${inner}</div>`;
   el.hidden = false;
+}
+
+// ---- alarm sounds (ASC-124): the Sound sheet (web/soundview.js) ------------------
+//
+// Every change is shown at once and saved whole to /api/sound; a failed save puts
+// the board's copy back. Picking a sound or a level plays it, so the family
+// hears what they chose without waiting for a countdown.
+
+let soundSaving = Promise.resolve();
+function changeSound(field, value) {
+  const before = server?.sound;
+  const next = withChange(before, sheet.type, sheet.stage, field, value);
+  if (server) server.sound = next;
+  renderSheet();
+  soundSaving = soundSaving.then(async () => {
+    try {
+      const res = await fetch('/api/sound', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sound: next }) });
+      if (!res.ok) throw new Error(String(res.status));
+    } catch {
+      if (server && server.sound === next) server.sound = before;
+      renderSheet();
+      showToast({ ok: false, title: 'Couldn’t save the sound', sub: 'Check the connection and tap again', undo: null });
+    }
+  });
+}
+
+function soundAction(action, el) {
+  if (sheet?.kind !== 'sound') return;
+  const now = () => resolveSound(server?.sound, sheet.type, sheet.stage);
+  switch (action) {
+    case 'snd-type': sheet.type = el.dataset.type; return renderSheet();
+    case 'snd-stage': sheet.stage = el.dataset.stage; return renderSheet();
+    case 'snd-play': { const r = now(); return playSound(r.sound, r.level); }
+    case 'snd-pick': changeSound('sound', el.dataset.sound); break;
+    case 'snd-level': changeSound('level', Number(el.dataset.level)); break;
+    case 'snd-step': changeSound('level', now().level + Number(el.dataset.dir) * LEVEL_STEP); break;
+    case 'snd-same': {
+      const r = now();
+      const field = el.dataset.field;
+      // On: follow every alarm again. Off: keep what it plays now, as its own.
+      changeSound(field, r.own[field] ? null : r[field]);
+      break;
+    }
+    default: return;
+  }
+  const r = now();
+  playSound(r.sound, r.level);
 }
 
 // ---- meal planner (ASC-69) --------------------------------------------------------
@@ -1891,22 +1941,43 @@ function renderAll() {
   chimeCheck();
 }
 
-// ---- countdown chimes (ASC-32, web/chime.js) ---------------------------------
+// ---- countdown chimes (ASC-32, web/chime.js; sounds ASC-124, web/sounds.js) -------
 //
-// A beep-boop when the Next-up card starts counting down, and a music-box alarm
-// at five minutes out. Each plays once per event per day; what has played is
-// kept in localStorage so a redeploy's reload doesn't replay it. Never at night.
+// A first warning when the Next-up card starts counting down, and a louder one
+// at five minutes out. Which sound and how loud is the family's choice, per
+// alarm type (the Sound sheet, `server.sound`). Each plays once per event per
+// day; what has played is kept in localStorage so a redeploy's reload doesn't
+// replay it. Never at night.
 // Silk only lets audio start after a tap, which the keep-alive's first tap
 // already gives the page; a cue the browser refuses is still marked played, so
 // it can't go off stale when someone finally touches the board.
 
-const CUES = {};
-function cueAudio(name) {
-  CUES[name] ??= URL.createObjectURL(new Blob([wav(renderCue(name === 'alarm' ? ALARM : ANNOUNCE))], { type: 'audio/wav' }));
-  return new Audio(CUES[name]);
+const CUES = new Map();   // "sound@level" → object URL; a handful at most
+function alarmUrl(sound, level) {
+  const key = `${sound}@${level}`;
+  let url = CUES.get(key);
+  if (!url) {
+    url = URL.createObjectURL(new Blob([wav(renderAlarm(sound, level))], { type: 'audio/wav' }));
+    CUES.set(key, url);
+    // Old previews from the Sound sheet: let them go.
+    if (CUES.size > 12) { const [k, u] = CUES.entries().next().value; CUES.delete(k); URL.revokeObjectURL(u); }
+  }
+  return url;
 }
-function playCue(name) {
-  try { cueAudio(name).play().catch(() => {}); } catch {}
+let playing = null;   // the sound now playing, stopped by the next one so previews never pile up
+function playSound(sound, level) {
+  try {
+    playing?.pause();
+    const a = new Audio(alarmUrl(sound, level));
+    a.volume = 1;
+    playing = a;
+    a.play().catch(() => {});
+  } catch {}
+}
+/** Play the cue ('announce' | 'alarm') an alarm of this type gets. */
+function playCue(name, type = 'event') {
+  const { sound, level } = resolveSound(server?.sound, type, stageOf(name));
+  playSound(sound, level);
 }
 
 function loadPlayed(day) {
@@ -1932,7 +2003,7 @@ function chimeCheck() {
   if (!cue) return;
   mark.forEach((m) => chimes.played.add(m));
   try { localStorage.setItem('wallboard.chimes', JSON.stringify({ day, played: [...chimes.played] })); } catch {}
-  playCue(cue);
+  playCue(cue, typeOf(up.id));
 }
 
 // ---- Eva (CLAUDE.md "Eva bubble") ----------------------------------------------
@@ -2153,6 +2224,7 @@ $('stage').addEventListener('click', (e) => {
     case 'undo': { const u = undoFn; hideToast(); if (u) u(); return; }
     case 'event': return openEvent(el.dataset.id);
     case 'month': return openMonth();
+    case 'sound': sheet = { kind: 'sound', type: 'default', stage: 'first' }; return renderSheet();
     case 'meals': {
       openMeals();
       // Eva's draft waiting: straight into it.
@@ -2168,6 +2240,7 @@ $('stage').addEventListener('click', (e) => {
     case 'plan-add': return askPlan(sheet.id, { want: 'add', day: el.dataset.day });
     case 'plan-remove': return askPlan(sheet.id, { want: 'remove' });
     default:
+      if (el.dataset.action.startsWith('snd-')) return soundAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('mp-')) return plannerAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('ml-')) return mealAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('mw-')) return weekAction(el.dataset.action, el);
@@ -2346,7 +2419,7 @@ applyTheme(false);
 applyHoliday();
 if (q.get('debug')) {
   setInterval(fit, 5000);   // keep the keep-alive status in the debug line fresh
-  window.wb = { nextPhoto, applyTheme, evaNew: evaReplay, chime: playCue,
+  window.wb = { nextPhoto, applyTheme, evaNew: evaReplay, chime: playCue, sound: playSound,
     party: (k) => party('count', KINDS[k][2], heroHtml(k, now().getFullYear() + 1)) };   // wb.party('christmas')   // step photos / themes / Eva from the console
 }
 fit();

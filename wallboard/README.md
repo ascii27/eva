@@ -38,8 +38,8 @@ npm run seed         # push the dummy chore list (WALLBOARD_URL, HERMES_TOKEN);
 
 Testing switches on the board URL: `?time=7:42` fakes the clock, `?mode=ambient|active|night`
 pins a view, `?theme=day|evening` pins a theme, `?eva=new` replays Eva's new-message arrival, `?week=1` shows Sunday's "This week" card on any day (`?week=demo` with sample numbers), `?sound=off` mutes the countdown chimes and
-`?sound=announce|alarm` plays one on every tap, `?debug=1` shows Silk's real viewport size and
-keep-alive status (and exposes `wb.nextPhoto()` and `wb.chime('announce'|'alarm')` in the console).
+`?sound=announce|alarm` plays one on every tap (a calendar event's, with the Sound sheet's settings), `?debug=1` shows Silk's real viewport size and
+keep-alive status (and exposes `wb.nextPhoto()`, `wb.chime('announce'|'alarm', 'leave'|'bedtime'|'event')` and `wb.sound('<sound id>', <level>)` in the console).
 
 ## Why hermes pushes and the board never pulls
 
@@ -76,6 +76,8 @@ Cadence user id: `CADENCE_PEOPLE=michael=<cadence user id>,nozomi=<cadence user 
 | `GET` | `/api/eva/activity?after=<seq>` | — | `{logId, seq, events}`: log events with `seq` greater than `after`, in order, plus the log's id and its highest `seq` so hermes can spot a reset board. |
 | `GET` | `/api/eva/balances` | — | `{balances: {who: {earned, paid, owed, lastPaidAt}}}`, computed from the log. |
 | `POST` | `/api/eva/payments` | `{"who", "amount", "note"?, "id"?}` | Record a payment (a negative amount is a credit). `amount` is a non-zero integer within ±1,000,000 yen. A repeated `id` is not recorded twice. |
+| `GET` | `/api/eva/sound` | — | `{sound}`: the countdown alarms' settings (ASC-124, `server/sound.ts`): `{default: {first, final}, leave, bedtime, event}`. `default`'s stages are `{sound, level}`; each type's stages are `{sound, level}` with null meaning "same as default". `first` plays when the Next-up card appears, `final` at 5 minutes. Sound ids are `web/sounds.js` `SOUNDS`; levels are 5–100 in steps of 5 (25 "Get my attention", 45 "Can't miss it", 65 "Drop everything", 85 "Create panic"). Also in every state as `sound`. |
+| `PUT` | `/api/eva/sound` | `{"sound": {...}}` | Replace them (the same shape; a type or stage left out is "same as default"). The family sets these on the board's Sound sheet, so only when asked. |
 | `GET` | `/api/eva/plans` | — | `{plans: [Plan]}`: the family's calendar requests, pending first (oldest request first). A `Plan` is `{id, title, url, day, time?, until?, venue?, place?, want: "add"\|"remove", status: "pending"\|"done"\|"failed", note?, ref?, requestedAt, updatedAt}` (`server/plans.ts`). |
 | `PUT` | `/api/eva/plans/<id>` | `{"want", "result": "done"\|"failed", "note"?, "ref"?}` | Report what you did for the `want` you read. `ref` is your calendar entry's id (kept for a later remove). A failure needs a `note` (≤200 chars, shown on the board). A done remove deletes the plan. `409` when the family changed the plan since you read it: read again. A repeated report is `{duplicate: true}`. |
 

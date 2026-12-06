@@ -20,6 +20,7 @@
 import { firstOnOrAfter, nextAfter, parseSchedule, tokyoDay, type Schedule } from './schedule.ts';
 import { weekReview, type WeekReview } from './week.ts';
 import { emptyMeals, mealsView, pruneMeals, reviveMeals, type MealsState, type MealsView } from './meals.ts';
+import { DEFAULT_SOUND, reviveSound, type SoundSettings } from './sound.ts';
 import { planList, prune, requestAdd, requestRemove, resolve, revivePlans, type EventSnapshot, type Plan, type Plans, type Report } from './plans.ts';
 
 export interface ChoreDef {
@@ -78,6 +79,8 @@ export interface BoardState {
   plans: Plans;
   /** The family's weekly meal planner (meals.ts, ASC-69). */
   meals: MealsState;
+  /** The countdown alarms' sounds and levels (sound.ts, ASC-124). */
+  sound: SoundSettings;
 }
 
 export type Action =
@@ -94,13 +97,15 @@ export type Action =
   | { type: 'plans.prune'; at: number }
   /** A meals change, already computed by meals.ts (the caller turns its errors into 400s). */
   | { type: 'meals.set'; meals: MealsState }
-  | { type: 'meals.prune'; at: number };
+  | { type: 'meals.prune'; at: number }
+  /** Already validated by sound.ts parseSound. */
+  | { type: 'sound.set'; sound: SoundSettings };
 
 /** Log `who` for a chore that belongs to nobody in particular. */
 const ANYONE = 'anyone';
 
 export function emptyState(logId: string): BoardState {
-  return { version: 0, logId, seq: 0, chores: [], log: [], panels: {}, plans: {}, meals: emptyMeals() };
+  return { version: 0, logId, seq: 0, chores: [], log: [], panels: {}, plans: {}, meals: emptyMeals(), sound: structuredClone(DEFAULT_SOUND) };
 }
 
 type NewEvent = LogEvent extends infer E ? (E extends LogEvent ? Omit<E, 'seq'> : never) : never;
@@ -268,6 +273,8 @@ export function apply(s: BoardState, a: Action): BoardState | null {
       const meals = pruneMeals(s.meals, tokyoDay(a.at));
       return meals ? { ...s, version: s.version + 1, meals } : null;
     }
+    case 'sound.set':
+      return JSON.stringify(a.sound) === JSON.stringify(s.sound) ? null : { ...s, version: s.version + 1, sound: a.sound };
   }
 }
 
@@ -323,7 +330,7 @@ export function view(
   s: BoardState,
   at: number,
   cadenceGoals: string[] = [],
-): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview; meals: MealsView } {
+): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview; meals: MealsView; sound: SoundSettings } {
   const today = tokyoDay(at);
   const chores = s.chores.flatMap((c): ViewChore[] => {
     const done = c.doneOn === today;
@@ -332,7 +339,7 @@ export function view(
   });
   // Days that have passed are pruned at midnight; this hides them in the minute before that runs.
   const plans = planList(s.plans).filter((p) => p.day >= today);
-  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today, cadenceGoals) };
+  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today, cadenceGoals), sound: s.sound };
 }
 
 /** Events with seq > after, oldest first, plus what hermes needs to spot a reset board. */
@@ -422,5 +429,6 @@ export function reviveState(raw: unknown, newLogId: string): BoardState {
     panels: s.panels as Record<string, Panel>,
     plans: revivePlans(s.plans),
     meals: reviveMeals(s.meals),
+    sound: reviveSound(s.sound),
   };
 }

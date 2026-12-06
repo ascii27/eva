@@ -14,6 +14,7 @@ import { parseReport, planList, type EventSnapshot } from './plans.ts';
 import { tokyoDay } from './schedule.ts';
 import { enrollCookie, isBoard, isCadence, isHermes, keyMatches } from './auth.ts';
 import { PhotoLibrary } from './photos.ts';
+import { parseSound } from './sound.ts';
 import { IKEJIRI, startWeather } from './weather.ts';
 import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
@@ -212,6 +213,15 @@ function validPayment(b: { who?: unknown; amount?: unknown; note?: unknown; id?:
   if (b.note !== undefined && (typeof b.note !== 'string' || b.note.length > 200)) return 'note must be a string of at most 200 characters';
   if (b.id !== undefined && (typeof b.id !== 'string' || !EVENT_ID.test(b.id))) return 'id must match ' + EVENT_ID;
   return null;
+}
+
+/** Replace the alarm sound settings with `{"sound": {...}}` (server/sound.ts). */
+async function soundPut(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const b = (await body(req)) as { sound?: unknown } | null;
+  const sound = parseSound(b?.sound);
+  if (typeof sound === 'string') return json(res, 400, { error: sound });
+  const changed = !!dispatch({ type: 'sound.set', sound });
+  json(res, 200, { ok: true, changed, sound: state.sound });
 }
 
 /** Answer a meals change: 400 for a refused one, else store it (null changes nothing). */
@@ -500,6 +510,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
     // Plans (ASC-35): the family's add/remove requests for the calendar. The
     // eva-events skill reads them and reports what it did (server/plans.ts).
+    if (pathname === '/api/eva/sound') {
+      if (method === 'GET') return json(res, 200, { sound: state.sound });
+      if (method === 'PUT') return soundPut(req, res);
+    }
     if (pathname === '/api/eva/plans' && method === 'GET') return json(res, 200, { plans: planList(state.plans) });
     const plan = pathname.match(/^\/api\/eva\/plans\/([^/]+)$/);
     if (plan && method === 'PUT') {
@@ -615,6 +629,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     dispatch(action);
     return json(res, 200, { ok: true, plan: state.plans[id] });
   }
+
+  // The alarms' sounds and levels, from the board's Sound sheet (ASC-124).
+  if (pathname === '/api/sound' && method === 'PUT') return soundPut(req, res);
 
   // The meal planner from the wall (ASC-69): touch only.
   if (pathname.startsWith('/api/meals/') && await mealsRoute(pathname.slice('/api/meals'.length), method, req, res, 'board')) return;
