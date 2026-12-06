@@ -67,7 +67,7 @@ API = "https://slack.com/api/"
 PARENT_RE = re.compile(r"^\*([A-Z][A-Z0-9]*-\d+)\*\s*·\s*(.*?)(?:\s*·\s*<[^>]*>)?\s*$", re.S)
 # Same grammar as Agent Works' parseDirectives (src/eva.ts). Change both together.
 DIRECTIVE_RE = re.compile(r"\[\[\s*(answer|allow|deny|tell|status|ship)\b([\s\S]*?)\]\]", re.I)
-ARGS_RE = re.compile(r"^(\d+)?\s*(?:#([a-z0-9]+))?\s*(?::\s*([\s\S]*))?$", re.I)
+ARGS_RE = re.compile(r"^(\d+(?:\s*,\s*\d+)*)?\s*(?:#([a-z0-9]+))?\s*(?::\s*([\s\S]*))?$", re.I)
 SHIP_WORDS = re.compile(r"\bship\b|\bharness\s+ship\b|\bsquash-?merge\b", re.I)
 # The "To answer, reply in this thread: `[[answer N #q1a2b3]]` ..." line of a prompt.
 ASK_LINE_RE = re.compile(r"^To answer, reply in this thread:.*?#([qp][0-9a-f]+)", re.M)
@@ -357,7 +357,7 @@ def thread_phase(thread: list, waiting_at: str | None) -> tuple | None:
 
 def parse_directives(text: str) -> list:
     """As Agent Works reads them. Each is a dict with "kind" and, where given,
-    "option", "ref", "text"; a token it can't read is {"kind": "malformed"}."""
+    "option" (or "options", for several picks), "ref", "text"; a token it can't read is {"kind": "malformed"}."""
     out = []
     for m in DIRECTIVE_RE.finditer(text):
         kind = m.group(1).lower()
@@ -374,18 +374,26 @@ def parse_directives(text: str) -> list:
         if not a:
             out.append(bad)
             continue
-        option = int(a.group(1)) if a.group(1) else None
+        # "1,3" picks several (answer only): each once, in order, as Agent Works reads it.
+        picks = sorted({int(n) for n in a.group(1).split(",")}) if a.group(1) else []
+        option = picks[0] if len(picks) == 1 else None
         ref = a.group(2).lower() if a.group(2) else None
         words = (a.group(3) or "").strip() or None
         if kind == "ship":
-            ok = option is None and words is None
+            ok = not picks and words is None
         elif kind == "answer":
-            ok = (option is None) != (words is None)
+            ok = (not picks) != (words is None)
         elif kind == "allow":
-            ok = option is None and words is None
+            ok = not picks and words is None
         else:
-            ok = option is None
-        out.append({"kind": kind, "option": option, "ref": ref, "text": words} if ok else bad)
+            ok = not picks
+        if not ok:
+            out.append(bad)
+            continue
+        d = {"kind": kind, "option": option, "ref": ref, "text": words}
+        if len(picks) > 1:
+            d["options"] = picks
+        out.append(d)
     return out
 
 
@@ -428,7 +436,7 @@ def check_reply(text: str, ask: dict | None, ship: str | None = None) -> list:
         if not d["ref"]:
             raise Refused(f"Quote the prompt's ref: #{ask['ref']}.")
         if d["ref"] != ask["ref"]:
-            raise Refused(f"#{d['ref']} isn't the prompt on screen; the agent is now asking #{ask['ref']}. Check his answer still fits it.")
+            raise Refused(f"#{d['ref']} isn't the open prompt; the agent is now asking #{ask['ref']}. Check his answer still fits it.")
     if answers and ask["kind"] != "question":
         raise Refused(f"#{ask['ref']} is a permission prompt: use [[allow #{ask['ref']}]] or [[deny #{ask['ref']}: ...]].")
     if perms and ask["kind"] != "permission":
@@ -438,8 +446,9 @@ def check_reply(text: str, ask: dict | None, ship: str | None = None) -> list:
         if qs and len(answers) != len(qs):
             raise Refused(f"The agent asked {len(qs)} question(s) and this answers {len(answers)}. One [[answer]] per question, in order.")
         for i, d in enumerate(answers):
-            if d["option"] is not None and qs and not 1 <= d["option"] <= qs[i]:
-                raise Refused(f"Question {i + 1} has no option {d['option']}.")
+            for n in d.get("options") or ([d["option"]] if d["option"] is not None else []):
+                if qs and not 1 <= n <= qs[i]:
+                    raise Refused(f"Question {i + 1} has no option {n}.")
     return ds
 
 
