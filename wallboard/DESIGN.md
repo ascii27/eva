@@ -104,6 +104,7 @@ Layout is chosen per photo by aspect ratio (width ÷ height), checked once when 
 - At **5 minutes** out it plays a cute music-box **alarm**: a rising C-major arpeggio twice, ending on a held high C (~2.8 s). A card that first appears inside 5 minutes plays the alarm alone.
 - Each cue plays **once per event per day**, remembered across reloads. Never in night mode, and never for dummy content.
 - Synthesized in the page (no audio files). Silk only allows sound after the board has been tapped once, which the keep-alive's first tap already does; after a reload, sound resumes on the next tap.
+- **Chosen by the family (ASC-124, 2026-12-06).** The kids found the chimes easy to miss, so the sound and loudness of each alarm are settings: a default for the first warning and the 5-minute warning, each overridable per alarm type (school run, bedtime, calendar). The defaults are louder than before: beep boop at "Can't miss it" (plays twice), music box at "Drop everything". See wallboard/CLAUDE.md "Alarm sounds".
 
 ## Always-on / burn-in
 - Memory photo crossfades every 3–5 min (CSS opacity transition, pre-sized JPEGs ≤ 1920 px, dimmed with a flat 62% overlay — no blur filters).
