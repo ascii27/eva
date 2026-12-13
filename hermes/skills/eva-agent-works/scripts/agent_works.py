@@ -14,9 +14,22 @@ Configuration (all optional):
   AGENT_WORKS_CHANNEL   default C0CNTL9FN8L (#agent-works)
   AGENT_WORKS_BOT       the Agent Works app's bot user, default U0CNTL6K3KN
   MICHAEL_SLACK_USER    default U0B8PG51C5N
+  EVA_TZ                Michael's time zone, default Asia/Tokyo. The hermes
+                        host's clock is UTC: never judge the hour from it.
 
 Commands:
 
+  now
+        Michael's local time, and whether it is night there, one JSON object:
+        {"time": "Sun 2026-12-13 09:53", "tz": "Asia/Tokyo", "hour": 9,
+         "night": false}
+        night is 22:00 to 06:00, the desk's own night (it dims and sleeps then).
+        Decide "is it late?" from this, never from your own clock (ASC-169).
+  ping ASC-NN TEXT
+        tell Michael in the ticket's thread: posts TEXT there starting with his
+        mention, so Slack notifies him (his phone's Do Not Disturb holds it at
+        night). Refuses any [[...]]: directives go only through `reply`.
+        Prints {"ticket", "thread", "ts"} on success.
   waiting [--hours H]
         tickets whose latest Agent Works message is still waiting on Michael,
         newest first, one JSON object per line:
@@ -25,7 +38,8 @@ Commands:
         where every active ticket is, newest first, one JSON object per line:
         {"ticket", "title", "phase", "since", "minutes_ago", "last", "thread"}
         phase starts with one of: started, working, waiting on Michael,
-        needs attention, in review, shipping, shipped, stopped. Threads whose
+        needs attention, in review, shipping, shipped, stopped. since is in
+        Michael's time zone (EVA_TZ). Threads whose
         newest post is a merge more than a day old are left out.
   thread ASC-NN [--limit N]
         the ticket's thread, oldest first, one JSON object per line:
@@ -55,12 +69,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 CHANNEL = os.environ.get("AGENT_WORKS_CHANNEL", "C0CNTL9FN8L")
 AGENT_WORKS = os.environ.get("AGENT_WORKS_BOT", "U0CNTL6K3KN")
 MICHAEL = os.environ.get("MICHAEL_SLACK_USER", "U0B8PG51C5N")
+TZ = os.environ.get("EVA_TZ", "Asia/Tokyo")
 API = "https://slack.com/api/"
+# Michael's night, as the desk's (src/face/sleep.ts SLEEPY_START/END_HOUR): 22:00 to 06:00.
+NIGHT_START, NIGHT_END = 22, 6
 
 # The thread parent Agent Works opens per ticket (eva.ts threadParent):
 #   *ASC-95* · title (project) · <url|Linear>
@@ -464,6 +483,31 @@ def confirmation(replies: list, after_ts: str) -> dict | None:
     return None
 
 
+# ---- Michael's clock and pings (pure) -------------------------------------
+
+def local(at: float, tz: str = TZ) -> datetime:
+    """A Unix time in Michael's time zone. The host runs on UTC."""
+    return datetime.fromtimestamp(at, timezone.utc).astimezone(ZoneInfo(tz))
+
+
+def clock(at: float, tz: str = TZ) -> dict:
+    """The `now` line: his local time and whether it is night there."""
+    t = local(at, tz)
+    return {"time": t.strftime("%a %Y-%m-%d %H:%M"), "tz": tz, "hour": t.hour,
+            "night": t.hour >= NIGHT_START or t.hour < NIGHT_END}
+
+
+def ping_text(text: str) -> str:
+    """TEXT as a thread post that notifies Michael. Refused if it carries a directive:
+    Agent Works acts on any [[...]] Eva posts in a ticket's thread."""
+    if "[[" in text or "]]" in text:
+        raise Refused("a ping can't carry [[...]]: Agent Works would read it as a directive. Relay directives with `reply`")
+    body = strip_mentions(text).strip()
+    if not body:
+        raise Refused("nothing to say")
+    return f"<@{MICHAEL}> {body}"
+
+
 # ---- Slack reads -----------------------------------------------------------
 
 def top_level(oldest: str | None = None, max_messages: int = 600) -> list:
@@ -528,7 +572,7 @@ def status_row(parent: dict, thread: list, now: float) -> dict | None:
         return None  # shipped a while ago: no longer in flight
     at = float(msg.get("ts", 0))
     return {"ticket": p[0], "title": p[1], "phase": phase,
-            "since": time.strftime("%Y-%m-%d %H:%M", time.localtime(at)),
+            "since": local(at).strftime("%Y-%m-%d %H:%M"),
             "minutes_ago": int(max(0, now - at) // 60),
             "last": first_line(decode(msg.get("text", ""))), "thread": parent["ts"]}
 
@@ -551,6 +595,20 @@ def cmd_thread(args) -> None:
     me = my_user_id()
     for msg in replies(parent["ts"])[-args.limit:]:
         print(json.dumps({"ts": msg.get("ts"), "from": who(msg, me), "text": decode(msg.get("text", ""))}, ensure_ascii=False))
+
+
+def cmd_now(args) -> None:
+    print(json.dumps(clock(time.time()), ensure_ascii=False))
+
+
+def cmd_ping(args) -> None:
+    try:
+        text = ping_text(args.text)
+    except Refused as e:
+        die(f"not sent: {e}", 4)
+    parent = thread_of(args.ticket)
+    posted = call("chat.postMessage", {"channel": CHANNEL, "thread_ts": parent["ts"], "text": text}, post=True)
+    print(json.dumps({"ticket": args.ticket.upper(), "thread": parent["ts"], "ts": posted.get("ts")}))
 
 
 def cmd_reply(args) -> None:
@@ -582,12 +640,17 @@ def main(argv=None) -> None:
     t = sub.add_parser("thread")
     t.add_argument("ticket")
     t.add_argument("--limit", type=int, default=30)
+    sub.add_parser("now")
+    g = sub.add_parser("ping")
+    g.add_argument("ticket")
+    g.add_argument("text")
     r = sub.add_parser("reply")
     r.add_argument("ticket")
     r.add_argument("text")
     r.add_argument("--wait", type=int, default=30)
     args = p.parse_args(argv)
-    {"waiting": cmd_waiting, "status": cmd_status, "thread": cmd_thread, "reply": cmd_reply}[args.cmd](args)
+    {"waiting": cmd_waiting, "status": cmd_status, "thread": cmd_thread, "reply": cmd_reply,
+     "now": cmd_now, "ping": cmd_ping}[args.cmd](args)
 
 
 if __name__ == "__main__":

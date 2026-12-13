@@ -79,22 +79,42 @@ commit, so a yes to one version never ships the next.
 
 ## Whether to reach Michael
 
+Everything below that needs Michael is told to him **now, every time, at any hour
+and on any day**. There is no "hold it for later": you were woken in this ticket's
+thread, and that conversation is not the one he talks to at the desk, so anything
+you hold here is never said at all. (That is how the ASC-166 and ASC-167 reviews
+went unannounced on a Sunday morning, ASC-169.) What the hour changes is only
+*where* you tell him, below.
+
+Michael lives in Tokyo. Your own clock is the hermes host's, which is **UTC**: a
+review at 00:53 UTC is 09:53 in Tokyo, not the middle of the night. Never judge
+the hour from it. Ask:
+
+```bash
+python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py now
+# {"time": "Sun 2026-12-13 09:53", "tz": "Asia/Tokyo", "hour": 9, "night": false}
+```
+
+`night` is 22:00 to 06:00 in Tokyo. Weekends and evenings are not night: he works
+on these tickets then too.
+
 | Situation | Do |
 |---|---|
 | A status post ("Status only: nothing needed from Michael") | Nothing. Never relay it or ping him about it; it's what you answer from when he asks how things are going. |
-| A question or permission, during his working hours | Reach him now. Give him the question and the options, so he can decide before he even sits down. |
+| A question or permission | Reach him now. Give him the question and the options, so he can decide before he even sits down. |
 | A deploy blocked by auto mode | Reach him now: nothing reaches review until it runs. Say what it deploys and where ("the agent on the meal view wants to deploy the wall board to eva-board.exe.xyz; OK?"). |
 | An agent stopped and is waiting | Reach him if its last message asks him something. If it's a status report ("done, tests pass"), it can wait for the next review. |
 | Ready for review | Tell him once: the deployed URL, what the agent says to check, and ask whether to ship it once he's happy. If the `Deploy:` line says it wasn't deployed (no deploy needed, or the repo has no Deploy section), say so, so he knows to check the PR instead. |
 | Deploy failed | Tell him why, in a sentence. If it's access he can grant (a key, a login), say what he needs to do. Otherwise the agent is on it; no need to ask him anything. |
 | Shipping stopped | Tell him. The agent is already fixing it; when it's back in review, he says yes to shipping again. |
-| Late night, or he's clearly away | Don't wake him for anything. Hold it, and lead with it the next time you talk. |
+| `now` says night | Don't speak at the desk. Ping him in Slack all the same: his phone's Do Not Disturb holds it until morning, and the thread keeps it. |
 | The ticket is still blocked an hour later | One short nudge ("the agent on connecting me to the workers is still waiting on you"). Not more often. |
 
 ## Where: the desk or Slack
 
-- **At the desk**, when you have reason to think he's at it (a conversation there in
-  the last few minutes; `eva_slack.py read` shows what the desk posted). Post in
+- **At the desk**, when it isn't night and you have reason to think he's at it (a
+  conversation there in the last few minutes; `eva_slack.py read` shows what the
+  desk posted). Post in
   `#eva-direct` with the desk's mention, and the desk reads it **aloud**. Write it
   for the ear: the ticket's title (from the thread's first message, or `waiting`'s
   `title`), not its ID, one question at a time, the options in words, and no links
@@ -104,14 +124,23 @@ commit, so a yes to one version never ships the next.
   python3 ~/.hermes/skills/eva-desk-slack/scripts/eva_slack.py post "<@U0BNNMQS9CM> Michael, the agent connecting me to the workers has a question: notify-only first, or two-way?"
   ```
 
-- **In Slack**, when you can't tell where he is. Your reply in the ticket's thread is
-  the message: mention him (`<@U0B8PG51C5N>`) so it notifies him, and say in one or
-  two lines what the agent needs. The question, options and links are already right
-  above, so don't copy them. He can answer in the thread, in words or with the
-  directive itself.
+- **In Slack**, when you can't tell where he is, and always at night. Ping him in
+  the ticket's thread with the script, which starts the post with his mention so
+  Slack notifies him:
+
+  ```bash
+  python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py ping ASC-167 "the two-stage alarms are live on the wall board: check that the 15-minute warning chimes before the alarm. Ship it once you're happy?"
+  ```
+
+  Say in one or two lines what the agent needs. The question, options and links are
+  already right above, so don't copy them. No `[[…]]` in it: the script refuses
+  one. Exit 0 prints the post's `ts`; anything else means he was **not** told, so
+  say so in your reply in the thread. He can answer in the thread, in words or with
+  the directive itself.
 
 If you can't tell, use Slack: a spoken line in an empty room is lost, and the
-thread waits for him.
+thread waits for him. Every post that needs him ends with one of the two (a desk
+`post` or a `ping`), never with only a reply in the thread.
 
 ## Relaying his answer
 
@@ -197,9 +226,9 @@ to the workers, or the wallboard one?").
 ## Your own replies in the thread
 
 When Agent Works wakes you, the gateway posts your reply in the ticket's thread. Keep
-it to one line saying what you did: `pinged Michael at the desk`, `holding until
-morning`, `nothing, FYI only`, or the Slack ping itself. For a status post it is
-just `noted`.
+it to one line saying what you did: `told Michael at the desk`, `pinged Michael in
+Slack`, or `couldn't reach Michael: <why>`. For a status post it is just `noted`.
+It is a record, not the message to him: don't count on it to notify him.
 
 **Never write a `[[…]]` token in it**, not even as an example. Agent Works takes
 your messages in a thread as directives. The gateway can also edit its post as it
