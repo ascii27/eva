@@ -22,18 +22,9 @@ Commands:
                              you couldn't; the board shows the note and offers
                              a retry
 
-  edits                      calendar edits the family made on the board's
-                             month sheet (ASC-168), each with the entry to find
-                             and what to change it to, as JSON
-  edit-done KEY --version N  the calendar entry now matches the edit
-  edit-failed KEY --version N --note 'why'
-                             you couldn't; the board shows the note
-
 `--want` is the want you read from `pending`. If the family changed their mind
 since (tapped "Take it off" while an add was waiting), the board refuses the
-report (exit 3): run `pending` again and act on what it says now. Edits work
-the same way with `--version`: exit 3 means the family edited it again, so
-run `edits` again.
+report (exit 3): run `pending` again and act on what it says now.
 """
 
 import argparse
@@ -173,66 +164,6 @@ def cmd_failed(args) -> None:
     report(args.id, {"want": args.want, "result": "failed", "note": note})
 
 
-def when(f: dict) -> dict:
-    """An edit's side (`from` or `to`) as calendar fields: timed in Tokyo, or all-day."""
-    out = {"title": f["title"], "weekday": dt.date.fromisoformat(f["date"]).strftime("%A")}
-    if f.get("start") is None:
-        out.update(allDay=True, date=f["date"])
-        return out
-    start = hm(f["date"], f["start"])
-    out.update(allDay=False, start=start.isoformat())
-    if f.get("end"):
-        out["end"] = hm(f["date"], f["end"]).isoformat()
-    return out
-
-
-def edit_view(e: dict) -> dict:
-    """What `edits` prints for one edit: the entry as it was, what it should become."""
-    key = e["key"]
-    uid, _, occ = key.partition("@")
-    out = {
-        "key": key,
-        "version": e["requestedAt"],
-        "uid": uid,
-        "find": when(e["from"]),
-        "change_to": when(e["to"]),
-        "status": e["status"],
-    }
-    if occ.isdigit():
-        out["occurrence_start"] = dt.datetime.fromtimestamp(int(occ) / 1000, TOKYO).isoformat()
-    if e["from"].get("repeats"):
-        out["repeating"] = "change this one occurrence only, never the whole series"
-    if e.get("note"):
-        out["last_note"] = e["note"]
-    return out
-
-
-def cmd_edits(_args) -> None:
-    edits = call("GET", "/api/eva/edits").get("edits") or []
-    print(json.dumps([edit_view(e) for e in edits if e.get("status") == "pending"], ensure_ascii=False, indent=2))
-
-
-def report_edit(key: str, body: dict) -> None:
-    try:
-        r = call("PUT", "/api/eva/edits", {"key": key, **body})
-    except Stale:
-        die("the family changed this edit since you read it. Nothing was recorded; run `edits` again and act on what it says now.", 3)
-    print(json.dumps({"ok": True, "recorded": body, "duplicate": bool(r.get("duplicate"))}, ensure_ascii=False))
-
-
-def cmd_edit_done(args) -> None:
-    report_edit(args.key, {"version": args.version, "result": "done"})
-
-
-def cmd_edit_failed(args) -> None:
-    note = " ".join((args.note or "").split())
-    if not note:
-        die("--note is required: say in a few words why, for the family to read on the board", 2)
-    if len(note) > NOTE_MAX:
-        die(f"--note is {len(note)} characters; the limit is {NOTE_MAX}. Shorten it; nothing was sent.", 2)
-    report_edit(args.key, {"version": args.version, "result": "failed", "note": note})
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -248,16 +179,6 @@ def main() -> None:
     f.add_argument("--want", choices=["add", "remove"], required=True)
     f.add_argument("--note", required=True)
     f.set_defaults(fn=cmd_failed)
-    sp.add_parser("edits").set_defaults(fn=cmd_edits)
-    ed = sp.add_parser("edit-done")
-    ed.add_argument("key")
-    ed.add_argument("--version", type=int, required=True)
-    ed.set_defaults(fn=cmd_edit_done)
-    ef = sp.add_parser("edit-failed")
-    ef.add_argument("key")
-    ef.add_argument("--version", type=int, required=True)
-    ef.add_argument("--note", required=True)
-    ef.set_defaults(fn=cmd_edit_failed)
     args = ap.parse_args()
     args.fn(args)
 

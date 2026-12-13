@@ -16,7 +16,8 @@ import { enrollCookie, isBoard, isCadence, isHermes, keyMatches } from './auth.t
 import { PhotoLibrary } from './photos.ts';
 import { parseSound } from './sound.ts';
 import { parseAlarm } from './alarms.ts';
-import { editList, editsMessage, parseEdit, parseEditReport, type FeedEntry } from './edits.ts';
+import { parseEdit, type FeedEntry } from './edits.ts';
+import { CalDav, writeEdit } from './caldav.ts';
 import { IKEJIRI, startWeather } from './weather.ts';
 import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
@@ -180,8 +181,9 @@ if (process.env.WEATHER !== 'off') {
 // The family's day — calendar (CALENDAR_URL, the iCloud published webcal link;
 // a secret, never log it) plus the fixed routine — published as `schedule`,
 // `tomorrow`, `leave-by` and `bedtime`. Without a URL, the routine alone. DAY=off: dummy.
+let calendar: { refresh: () => void } | null = null;
 if (process.env.DAY !== 'off') {
-  startCalendar(process.env.CALENDAR_URL || undefined, 15 * 60_000, (name, data) => {
+  calendar = startCalendar(process.env.CALENDAR_URL || undefined, 15 * 60_000, (name, data) => {
     dispatch({ type: 'panel.set', name, data, at: Date.now() });
     // A done edit stops being laid over the feed once the feed shows it (ASC-168).
     if (name === 'month') dispatch({ type: 'edits.settle', feed: monthFeed(), at: Date.now() });
@@ -194,24 +196,35 @@ function monthFeed(): FeedEntry[] | null {
   return Array.isArray(d) ? (d as FeedEntry[]) : null;
 }
 
-// Calendar edits (ASC-168): a change on the month sheet wakes hermes, a minute
-// after the last one so a burst of taps is one message for everything pending.
-// Without hermes' API server the edits wait for a run of the eva-events skill.
-let editsTimer: NodeJS.Timeout | null = null;
-const EDITS_WAKE_MS = 60_000;
-function wakeForEdits(): void {
-  if (!hermesApi) return;
-  if (editsTimer) clearTimeout(editsTimer);
-  editsTimer = setTimeout(() => {
-    editsTimer = null;
-    const pending = editList(state.edits).filter((e) => e.status === 'pending');
-    if (!pending.length) return;
-    sendToHermes(hermesApi, editsMessage(pending), Date.now(), fetch, 'calendar')
-      .then(() => console.log(`[edits] asked hermes to make ${pending.length} calendar edit(s)`))
-      .catch((e) => console.error('[edits] asking hermes failed:', e instanceof Error ? e.message : e));
-  }, EDITS_WAKE_MS);
-  editsTimer.unref();
+// Calendar edits (ASC-168): the board writes the family calendar itself, over
+// CalDAV as Eva (server/caldav.ts; ICLOUD_CALDAV_USER / ICLOUD_CALDAV_PASSWORD).
+// Each request is written as soon as it's made, one at a time per event, and
+// reported on the edit; without the credentials an edit fails with a note
+// saying so, and "Try again" works once they are set.
+const CALDAV_USER = process.env.ICLOUD_CALDAV_USER?.trim() || undefined;
+const CALDAV_PASSWORD = process.env.ICLOUD_CALDAV_PASSWORD?.trim() || undefined;
+const caldav = CALDAV_USER && CALDAV_PASSWORD ? new CalDav({ user: CALDAV_USER, password: CALDAV_PASSWORD, base: process.env.ICLOUD_CALDAV_URL?.trim() || undefined }) : null;
+const editRuns = new Map<string, Promise<void>>();
+function writeCalendar(key: string): void {
+  const run = async () => {
+    const e = state.edits[key];
+    if (!e || e.status !== 'pending') return;
+    const version = e.requestedAt;
+    const r = caldav
+      ? await writeEdit(caldav, key, e.to, [e.from.date, e.to.date])
+      : { ok: false as const, note: 'The board isn’t signed in to the family calendar yet.', detail: 'ICLOUD_CALDAV_USER/PASSWORD unset' };
+    if (r.ok) console.log(`[edits] wrote ${e.to.date} ${e.to.start ?? 'all day'} to the calendar`);
+    else console.error(`[edits] calendar write failed: ${r.detail}`);
+    // A newer request since this one started is refused here and runs next.
+    dispatch({ type: 'edit.resolve', key, report: r.ok ? { version, result: 'done' } : { version, result: 'failed', note: r.note }, at: Date.now() });
+    if (r.ok) calendar?.refresh();
+  };
+  const next = (editRuns.get(key) ?? Promise.resolve()).then(run).catch((err) => console.error('[edits] write crashed:', err));
+  editRuns.set(key, next);
+  void next.finally(() => { if (editRuns.get(key) === next) editRuns.delete(key); });
 }
+// Edits still pending from before a restart (credentials just added, say).
+for (const e of Object.values(state.edits)) if (e.status === 'pending') writeCalendar(e.key);
 
 // What's on in Tokyo (Tokyo Cheapo's events feed + each event's page), published
 // as `tokyo-events` (ASC-35): family-friendly, in Tokyo, within EVENTS_MAX_KM of
@@ -564,22 +577,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return json(res, 200, { ok: true, duplicate: !changed });
     }
 
-    // Calendar edits (ASC-168): the family's changes from the month sheet. The
-    // eva-events skill makes the calendar match and reports (server/edits.ts).
-    if (pathname === '/api/eva/edits' && method === 'GET') return json(res, 200, { edits: editList(state.edits) });
-    if (pathname === '/api/eva/edits' && method === 'PUT') {
-      const b = (await body(req)) as { key?: unknown } | null;
-      const report = parseEditReport(b);
-      if (typeof report === 'string') return json(res, 400, { error: report });
-      if (typeof b?.key !== 'string') return json(res, 400, { error: 'key must be the edit\'s key' });
-      const action = { type: 'edit.resolve' as const, key: b.key, report, at };
-      const refused = editCheck(state, action);
-      if (refused === 'missing') return json(res, 404, { error: 'no such edit' });
-      if (refused === 'stale') return json(res, 409, { error: 'the family changed this edit since you read it; read the edits again', edit: state.edits[b.key] ?? null });
-      const changed = dispatch(action);
-      return json(res, 200, { ok: true, duplicate: !changed });
-    }
-
     // Meals (ASC-69): the planner, read and changed by the eva-meals skill.
     if ((pathname === '/api/eva/meals' || pathname.startsWith('/api/eva/meals/')) && await mealsRoute(pathname.slice('/api/eva/meals'.length), method, req, res, 'eva')) return;
 
@@ -693,7 +690,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return json(res, 200, { ok: true, changed, alarms: state.alarms });
   }
 
-  // Change an event, from the month sheet (ASC-168): {key, from, to}. hermes makes the calendar match.
+  // Change an event, from the month sheet (ASC-168): {key, from, to}. Written to the calendar at once.
   if (pathname === '/api/edits' && method === 'POST') {
     const request = parseEdit(await body(req));
     if (typeof request === 'string') return json(res, 400, { error: request });
@@ -701,7 +698,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const refused = editCheck(state, action);
     if (refused) return json(res, 400, { error: refused });
     const changed = dispatch(action);
-    if (changed) wakeForEdits();
+    if (changed) writeCalendar(request.key);
     return json(res, 200, { ok: true, changed, edit: state.edits[request.key] ?? null });
   }
 

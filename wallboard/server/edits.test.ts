@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editList, editsMessage, parseEdit, parseEditReport, requestEdit, resolveEdit, reviveEdits, settleEdits, type EditRequest } from './edits.ts';
+import { editList, parseEdit, requestEdit, resolveEdit, reviveEdits, settleEdits, type EditRequest } from './edits.ts';
 
 const FROM = { date: '2026-12-14', start: '17:00', end: '18:00', title: 'Swim', who: ['sarina'], icon: 'swim', repeats: true as const };
 const req = (to: Partial<EditRequest['to']>, key = 'w@1'): EditRequest => ({ key, from: FROM, to: { date: FROM.date, start: FROM.start, end: FROM.end, title: FROM.title, ...to } });
@@ -27,13 +27,13 @@ test('edits: a request is pending, keeps the first original, and a no-op is noth
   const b = requestEdit(a, { ...req({ title: 'Swim (pool B)' }), from: { ...FROM, start: '16:00', end: '17:00' } }, '2026-12-13', 200) as ReturnType<typeof reviveEdits>;
   assert.equal(b['w@1'].from.start, '17:00');
   assert.equal(b['w@1'].requestedAt, 200);
-  // Putting it back is a request too: hermes may already have moved it.
+  // Putting it back is a request too: the first change may already be on the calendar.
   const done = resolveEdit(b, 'w@1', { version: 200, result: 'done' }, 250) as ReturnType<typeof reviveEdits>;
   const back = requestEdit(done, req({}), '2026-12-13', 300) as ReturnType<typeof reviveEdits>;
   assert.deepEqual([back['w@1'].status, back['w@1'].to.start], ['pending', '17:00']);
 });
 
-test('edits: hermes reports with the version it read', () => {
+test('edits: a write reports with the version it wrote', () => {
   const a = requestEdit({}, req({ start: '16:00', end: '17:00' }), '2026-12-13', 100) as ReturnType<typeof reviveEdits>;
   assert.equal(resolveEdit(a, 'nope', { version: 100, result: 'done' }, 150), 'missing');
   assert.equal(resolveEdit(a, 'w@1', { version: 99, result: 'done' }, 150), 'stale');
@@ -44,8 +44,6 @@ test('edits: hermes reports with the version it read', () => {
   // A retry after a failure is a fresh request, even with the same `to`.
   const retry = requestEdit(failed, req({ start: '16:00', end: '17:00' }), '2026-12-13', 200) as ReturnType<typeof reviveEdits>;
   assert.deepEqual([retry['w@1'].status, retry['w@1'].note], ['pending', undefined]);
-  assert.equal(typeof parseEditReport({ version: 1, result: 'failed' }), 'string');
-  assert.deepEqual(parseEditReport({ version: 1, result: 'done', key: 'x' }), { version: 1, result: 'done' });
 });
 
 test('edits: a done edit settles when the feed shows it; past ones go; pending stay', () => {
@@ -62,13 +60,10 @@ test('edits: a done edit settles when the feed shows it; past ones go; pending s
   assert.deepEqual(settleEdits(e, stale, '2026-12-15'), {});
 });
 
-test('edits: hermes reads pending first; the wake message says what changed', () => {
+test('edits: pending first; revive round-trips', () => {
   let e = requestEdit({}, req({ title: 'Piano' }, 'p'), '2026-12-13', 300) as ReturnType<typeof reviveEdits>;
   e = requestEdit(e, req({ start: '16:00', end: '17:00' }), '2026-12-13', 100) as ReturnType<typeof reviveEdits>;
   assert.deepEqual(editList(e).map((x) => x.key), ['w@1', 'p']);
-  const msg = editsMessage(editList(e));
-  assert.match(msg, /^From the kitchen board:/);
-  assert.match(msg, /"Swim" on Monday 2026-12-14 17:00–18:00 \(one day of a repeating event: change only that day\) → "Swim" on Monday 2026-12-14 16:00–17:00/);
   assert.deepEqual(reviveEdits(JSON.parse(JSON.stringify(e))), e);
   assert.deepEqual(reviveEdits({ x: { key: 'y' } }), {});
 });

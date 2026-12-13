@@ -1,22 +1,20 @@
 // Calendar edits (ASC-168): the family changes an event's title, day or time
-// on the month sheet, and Eva makes the family calendar match. Pure, like
-// plans.ts, whose shape this follows: the board only reads the published
-// iCloud link and can't write it, so an edit is a request plus its outcome,
-// and hermes' eva-events skill does the writing and reports back.
+// on the month sheet, and the board writes the family calendar over CalDAV as
+// Eva (caldav.ts). Pure: an edit is a request plus the write's outcome.
 //
-//   status: 'pending'  — hermes hasn't done it yet
+//   status: 'pending'  — being written
 //           'done'     — the calendar has the change; kept until the feed shows it
-//           'failed'   — hermes couldn't; `note` says why, the board offers a retry
+//           'failed'   — the write failed; `note` says why, the board offers a retry
 //
 // The board shows the change at once (web/alarms.js `withEdits` lays `to` over
-// the feed), so nothing jumps back while hermes works or while the feed is up
-// to 15 minutes behind. Like a plan, an edit is "make the event look like `to`",
-// so editing again while one is pending just replaces `to`; hermes reports with
-// the `version` it read and a superseded report is refused (409).
+// the feed), so nothing jumps back while the published feed, read every 15
+// minutes, catches up. An edit is "make the event look like `to`", so editing
+// again while one is pending just replaces `to`; each write reports with the
+// `version` it wrote and a superseded report is refused.
 //
 // Edits are keyed by the event's key (calendar.ts Entry.key), and `from` is the
-// event as the feed had it before the first change, so hermes can find it and
-// "put it back" is just an edit back to `from`.
+// event as the feed had it before the first change, so "Put it back" is just an
+// edit back to `from`.
 
 export interface EventFields {
   /** "YYYY-MM-DD", Tokyo. */
@@ -40,7 +38,7 @@ export interface Edit {
   to: EventFields;
   status: 'pending' | 'done' | 'failed';
   note?: string;
-  /** The request's version: hermes reports with the one it read. */
+  /** The request's version: a write reports with the one it wrote. */
   requestedAt: number;
   updatedAt: number;
 }
@@ -100,34 +98,24 @@ export const sameFields = (a: EventFields, b: EventFields) =>
 /**
  * The family asks for `to`. Returns the new edits, null when nothing changes,
  * or an error string. A first edit that changes nothing is nothing; once one
- * exists, going back to `from` is itself a request (hermes may already have
- * made the first change).
+ * exists, going back to `from` is itself a request (the first change may
+ * already be on the calendar).
  */
 export function requestEdit(edits: Edits, r: EditRequest, today: string, at: number): Edits | null | string {
   if (r.to.date < today) return 'that day has passed';
   const old = edits[r.key];
   if (!old && sameFields(r.from, r.to)) return null;
   if (old && sameFields(old.to, r.to) && old.status !== 'failed') return null;
-  // The original stays the first one the board saw: that is the entry hermes looks for.
+  // The original stays the first one the board saw.
   const edit: Edit = { key: r.key, from: old?.from ?? r.from, to: r.to, status: 'pending', requestedAt: Math.max(at, (old?.requestedAt ?? 0) + 1), updatedAt: at };
   return { ...edits, [r.key]: edit };
 }
 
 export interface EditReport { version: number; result: 'done' | 'failed'; note?: string }
 
-export function parseEditReport(body: unknown): EditReport | string {
-  const b = body as Record<string, unknown> | null;
-  if (!b || typeof b !== 'object') return 'expected a JSON body';
-  if (typeof b.version !== 'number' || !Number.isFinite(b.version)) return 'version must be the number you read from the edit';
-  if (b.result !== 'done' && b.result !== 'failed') return 'result must be "done" or "failed"';
-  if (b.note !== undefined && (typeof b.note !== 'string' || b.note.length > 200)) return 'note must be a string of at most 200 characters';
-  if (b.result === 'failed' && !b.note) return 'a failed report needs a note saying why';
-  return { version: b.version, result: b.result, ...(b.note ? { note: b.note as string } : {}) };
-}
-
 /**
- * hermes reports what it did for the version it read. 'missing' and 'stale'
- * (the family edited again since) are refusals; null is a repeat.
+ * The calendar write's outcome for the version it wrote. 'missing' and
+ * 'stale' (the family edited again since) are refusals; null is a repeat.
  */
 export function resolveEdit(edits: Edits, key: string, r: EditReport, at: number): Edits | null | 'missing' | 'stale' {
   const old = edits[key];
@@ -147,7 +135,7 @@ export interface FeedEntry { date: string; start: string | null; end?: string; t
 /**
  * Drop what no longer needs to be laid over the feed: a done edit once the feed
  * shows the event as `to` (by its key, or a same-day same-time same-title entry
- * when hermes had to re-create it), and any edit whose days have both passed.
+ * when someone re-created it), and any edit whose days have both passed.
  * `feed` is the month panel; null (no calendar yet) settles nothing but the past.
  */
 export function settleEdits(edits: Edits, feed: FeedEntry[] | null, today: string): Edits | null {
@@ -161,7 +149,7 @@ export function settleEdits(edits: Edits, feed: FeedEntry[] | null, today: strin
   return keep.length === Object.keys(edits).length ? null : Object.fromEntries(keep.map((e) => [e.key, e]));
 }
 
-/** Pending first (oldest request first), then by day. What hermes and the board read. */
+/** Pending first (oldest request first), then by day. What the board reads. */
 export function editList(edits: Edits): Edit[] {
   const rank = (e: Edit) => (e.status === 'pending' ? 0 : 1);
   return Object.values(edits).sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.requestedAt - b.requestedAt : a.to.date.localeCompare(b.to.date)));
@@ -186,18 +174,4 @@ export function reviveEdits(raw: unknown): Edits {
     out[key] = edit;
   }
   return out;
-}
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const when = (f: EventFields) => {
-  const wd = WEEKDAYS[new Date(`${f.date}T12:00:00+09:00`).getUTCDay()];
-  return `${wd} ${f.date}${f.start ? ` ${f.start}${f.end ? `–${f.end}` : ''}` : ' (all day)'}`;
-};
-
-/** What the board tells hermes when edits are waiting (one message for all of them). */
-export function editsMessage(list: Edit[]): string {
-  const lines = list.map((e) => `- "${e.from.title}" on ${when(e.from)}${e.from.repeats ? ' (one day of a repeating event: change only that day)' : ''} → "${e.to.title}" on ${when(e.to)}`);
-  return 'From the kitchen board: the family changed events on the family calendar from the board. '
-    + 'Use your eva-events skill: run `eva_events.py edits`, make each calendar entry match, and report each with `edit-done` or `edit-failed`.\n'
-    + lines.join('\n');
 }

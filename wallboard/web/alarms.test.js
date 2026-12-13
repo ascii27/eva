@@ -46,10 +46,13 @@ test('withEditsOn: one day\'s list, routine kept, event moved away or in', () =>
   assert.deepEqual(into.map((e) => e.title), ['Piano', 'Bedtime', 'Swim']);
 });
 
-test('editor drafts: steps keep the length, stay in the day, never before today', () => {
+test('editor drafts: start and end step independently, stay in the day, never before today', () => {
   const d = draftOf(swim);
   assert.deepEqual(d, { date: '2026-12-14', start: '17:00', end: '18:00', title: 'Swim' });
-  assert.deepEqual(shiftStart(d, -15), { ...d, start: '16:45', end: '17:45' });
+  // The start moves on its own, never to the end (ASC-168 review: independent times).
+  assert.deepEqual(shiftStart(d, -15), { ...d, start: '16:45' });
+  assert.deepEqual(shiftStart(d, 15), { ...d, start: '17:15' });
+  assert.deepEqual(shiftStart({ ...d, start: '17:45' }, 15), { ...d, start: '17:45' });
   assert.deepEqual(shiftStart({ ...d, start: '0:00', end: '1:00' }, -15), { ...d, start: '0:00', end: '1:00' });
   assert.deepEqual(shiftStart({ ...d, start: '23:00', end: null }, 60), { ...d, start: '23:45', end: null });
   assert.deepEqual(shiftEnd(d, -15), { ...d, end: '17:45' });
@@ -70,6 +73,6 @@ test('editor: a change is told apart from none, and the body carries the origina
     to: { date: '2026-12-14', start: '17:00', title: 'Swim B' },
   });
   assert.equal(editStatus(null), null);
-  assert.equal(editStatus({ status: 'failed', note: 'no access' }).text, 'Eva couldn’t: no access');
+  assert.equal(editStatus({ status: 'failed', note: 'no access' }).text, 'Couldn’t save: no access');
   assert.equal(editStatus({ status: 'pending' }).cls, 'pending');
 });

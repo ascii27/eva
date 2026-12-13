@@ -78,8 +78,6 @@ Cadence user id: `CADENCE_PEOPLE=michael=<cadence user id>,nozomi=<cadence user 
 | `POST` | `/api/eva/payments` | `{"who", "amount", "note"?, "id"?}` | Record a payment (a negative amount is a credit). `amount` is a non-zero integer within ±1,000,000 yen. A repeated `id` is not recorded twice. |
 | `GET` | `/api/eva/sound` | — | `{sound}`: the countdown alarms' settings (ASC-124, `server/sound.ts`): `{default: {first, final}, leave, bedtime, event}`. `default`'s stages are `{sound, level}`; each type's stages are `{sound, level}` with null meaning "same as default". `first` is the warning 15 minutes before, `final` the alarm at the start time (ASC-167). Sound ids are `web/sounds.js` `SOUNDS`; levels are 5–100 in steps of 5 (25 "Get my attention", 45 "Can't miss it", 65 "Drop everything", 85 "Create panic"). Also in every state as `sound`. |
 | `PUT` | `/api/eva/sound` | `{"sound": {...}}` | Replace them (the same shape; a type or stage left out is "same as default"). The family sets these on the board's Sound sheet, so only when asked. |
-| `GET` | `/api/eva/edits` | — | `{edits: [Edit]}`: changes the family made to calendar events on the month sheet (ASC-168), pending first. An `Edit` is `{key, from: {date, start, end?, title, who, icon, repeats?}, to: {date, start, end?, title}, status: "pending"\|"done"\|"failed", note?, requestedAt, updatedAt}` (`server/edits.ts`). `key` is the event's UID, plus `@<ms of the original start>` for one occurrence of a repeating event; `start` null is all day. `requestedAt` is the edit's version. |
-| `PUT` | `/api/eva/edits` | `{"key", "version", "result": "done"\|"failed", "note"?}` | Report that the calendar entry now matches `to`, or why not (a `note`, ≤200 chars, shown on the board). `version` is the `requestedAt` you read; `409` when the family edited it again since: read again. A done edit stays laid over the feed until the feed shows it. Owned by the `eva-events` skill. |
 | `GET` | `/api/eva/plans` | — | `{plans: [Plan]}`: the family's calendar requests, pending first (oldest request first). A `Plan` is `{id, title, url, day, time?, until?, venue?, place?, want: "add"\|"remove", status: "pending"\|"done"\|"failed", note?, ref?, requestedAt, updatedAt}` (`server/plans.ts`). |
 | `PUT` | `/api/eva/plans/<id>` | `{"want", "result": "done"\|"failed", "note"?, "ref"?}` | Report what you did for the `want` you read. `ref` is your calendar entry's id (kept for a later remove). A failure needs a `note` (≤200 chars, shown on the board). A done remove deletes the plan. `409` when the family changed the plan since you read it: read again. A repeated report is `{duplicate: true}`. |
 
@@ -207,8 +205,12 @@ settings that differ from the default: `{<key>: {date, warning, alarm}}`, with
 null for none) and `alarm` whether the alarm rings at the start. Keys are the
 event's `key`, or `leave@YYYY-MM-DD` / `bedtime@YYYY-MM-DD`. Without an entry
 an event gets the 15-minute warning and the alarm. Pruned when the day passes.
-`edits` in every state is the list `GET /api/eva/edits` returns; the board lays
-them over `month`, `schedule` and `tomorrow` at once (`web/alarms.js`).
+`edits` in every state (ASC-168, `server/edits.ts`) is the family's changes to
+calendar events from the month sheet, pending first: `{key, from: {date, start,
+end?, title, who, icon, repeats?}, to: {date, start, end?, title}, status:
+"pending"|"done"|"failed", note?, requestedAt, updatedAt}`. The board lays them
+over `month`, `schedule` and `tomorrow` at once (`web/alarms.js`); a done edit
+is dropped once the feed shows it.
 
 `occasions` is the server's too: the nearest birthday in the calendar, the
 nearest major JP/US holiday and the nearest school event in the calendar, if
@@ -236,7 +238,25 @@ merged with the family's iCloud calendar when
 (`server/calendar.ts`): fetched every 15 min, recomputed every minute so the day
 rolls over at midnight, all times in Tokyo time. The link is a secret — anyone
 holding it can read the calendar — so it lives only on the VM, never in git or
-logs. `who` is everyone **invited** to the event (its attendees, minus the
+logs.
+
+**Writing the calendar (ASC-168).** Edits from the month sheet are written by
+the server itself, over CalDAV, signed in as Eva's Apple ID
+(`server/caldav.ts`, `server/icsedit.ts`). It needs two lines in
+`/etc/wallboard.env`, then `sudo systemctl restart wallboard`:
+`ICLOUD_CALDAV_USER=<Eva's Apple ID>` and `ICLOUD_CALDAV_PASSWORD=<an
+app-specific password>` (made at account.apple.com → Sign-In and Security →
+App-Specific Passwords while signed in as Eva; needs 2FA on that Apple ID). The
+family calendar must be shared with Eva with **View & Edit**. Without them an
+edit fails with "The board isn't signed in to the family calendar yet", and
+"Try again" works once they are set (edits still pending at a restart are
+written then). Each write finds the event by UID (a GET of `<UID>.ics`, then a
+time-range query), changes only that event (one occurrence of a repeating one
+becomes an override for that day), PUTs it with `If-Match`, retries once on a
+conflict, and fetches the feed straight after. `ICLOUD_CALDAV_URL` points it at
+another server (a local fake, for testing). The password is never logged; it
+also opens Eva's iCloud mail and contacts, so treat it like `CALENDAR_URL`, and
+revoke it at account.apple.com if it leaks. `who` is everyone **invited** to the event (its attendees, minus the
 organizer and anyone who declined), matched to the household by name or
 address, plus anyone the title names (まりこ/さりな/のぞみ/マイケル or romaji;
 キッズ = both girls). An invitee whose name and address don't say who they are
@@ -310,10 +330,11 @@ the weekend list to suggest one now and then.
 - `PUT /api/alarms` `{key, date, warning, alarm}`: one event's alarms, from the
   month sheet's editor (ASC-168). Back to the default (15, true) forgets it.
 - `POST /api/edits` `{key, from: {date, start, end?, title, who, icon, repeats?}, to: {date, start, end?, title}}`:
-  ask Eva to change a calendar event (ASC-168). `from` is the event as the feed
-  had it (the server keeps the first one it saw); an all-day event stays all-day.
-  `400` with the reason for a past day or a bad time. Wakes hermes a minute after
-  the last edit, one message for everything pending.
+  change a calendar event (ASC-168). `from` is the event as the feed had it (the
+  server keeps the first one it saw); an all-day event stays all-day. `400` with
+  the reason for a past day or a bad time. The server writes it to the family
+  calendar straight away (see "Writing the calendar"); the edit's `status` and
+  `note` in the next state say how that went.
 - `GET /event-photos/<id>.jpg`: an event's photo (the panel's `image`).
 - Meals (ASC-69), touch only: `PUT /api/meals/days/<day>/<slot>` `{items}`,
   `POST /api/meals/library` `{name, slot?, nutrition?, ingredients?, note?}` (a meal typed on the board; returns its `id`.

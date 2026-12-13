@@ -1799,8 +1799,8 @@ function monthAction(action, el) {
 //
 // A row in the month sheet's day list opens the editor. Alarms save at once to
 // /api/alarms (shown straight away; a failed save puts them back). An event's
-// title, day and time go to /api/edits as a request for Eva, who changes the
-// family calendar; the board lays the change over the calendar until it has.
+// title, day and time go to /api/edits, and the server writes them to the
+// family calendar; the board lays the change over the feed until it shows it.
 
 let editBusy = false;
 
@@ -1847,9 +1847,9 @@ async function sendEdit(e, draft, toast) {
     const b = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(b.error ?? String(r.status));
     if (b.edit && server) server.edits = [...(server.edits ?? []).filter((x) => x.key !== b.edit.key), b.edit];
-    showToast({ ok: true, title: toast, sub: 'She updates the family calendar in a few minutes', undo: null });
+    showToast({ ok: true, title: toast, sub: 'Saving it to the family calendar', undo: null });
   } catch (err) {
-    showToast({ ok: false, title: 'Couldn’t ask Eva', sub: err.message && err.message.length < 60 ? err.message : 'Check the connection and tap again', undo: null });
+    showToast({ ok: false, title: 'Couldn’t save the change', sub: err.message && err.message.length < 60 ? err.message : 'Check the connection and tap again', undo: null });
   } finally {
     editBusy = false;
     renderSheet(true);
@@ -1868,8 +1868,8 @@ function editorAction(action, el) {
     case 'mce-time': ed.draft = el.dataset.field === 'end' ? shiftEnd(ed.draft, dir * TIME_STEP) : shiftStart(ed.draft, dir * TIME_STEP); break;
     case 'mce-warn': return saveAlarm(e, { warning: el.dataset.w === '' ? null : Number(el.dataset.w) });
     case 'mce-alarm': return saveAlarm(e, { alarm: el.dataset.on === '1' });
-    case 'mce-save': return sendEdit(e, ed.draft, `Asked Eva to change ${ed.draft.title.trim() || e.title}`);
-    case 'mce-revert': ed.draft = { ...ed.original }; return sendEdit(e, ed.original, `Asked Eva to put back ${ed.original.title}`);
+    case 'mce-save': return sendEdit(e, ed.draft, `Changed ${ed.draft.title.trim() || e.title}`);
+    case 'mce-revert': ed.draft = { ...ed.original }; return sendEdit(e, ed.original, `Put back ${ed.original.title}`);
   }
   renderSheet(true);
 }

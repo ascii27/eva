@@ -1,6 +1,6 @@
 ---
 name: eva-events
-description: Use when the kitchen board asks you to run the board events sync (putting Tokyo events the family picked on the kitchen board onto the family calendar, or taking them off), or to make calendar edits the family made on the board's month calendar (title, day or time of an event), and when anyone asks what's on in Tokyo, what to do this weekend, or about an event they added from the board. Reads the board's requests through the script; the calendar is yours, through your own calendar tools.
+description: Use when the kitchen board asks you to run the board events sync (putting Tokyo events the family picked on the kitchen board onto the family calendar, or taking them off), and when anyone asks what's on in Tokyo, what to do this weekend, or about an event they added from the board. Reads the board's requests through the script; the calendar is yours, through your own calendar tools.
 ---
 
 # Tokyo events from the kitchen board
@@ -79,42 +79,6 @@ When woken, or asked to "run the board events sync":
 
 Each step is safe to repeat. Checking the day before adding is what stops a
 retried run from adding the event twice.
-
-## Edits from the month calendar (ASC-168)
-
-The board's month calendar also lets the family change an event that is
-already on the family calendar: its title, its day, or its start and end time.
-The board shows the change at once and waits for you to make the real calendar
-match. The board wakes you with *"From the kitchen board: the family changed
-events on the family calendar…"*, a minute after the last change.
-
-```bash
-python3 eva_events.py edits                                     # pending edits, each with `find` and `change_to`
-python3 eva_events.py edit-done 'swim-1@1797235200000' --version 1797124880557
-python3 eva_events.py edit-failed 'swim-1@1797235200000' --version 1797124880557 --note 'I can'\''t write to the family calendar yet'
-```
-
-For each pending edit:
-
-1. **Find the entry.** `uid` is the calendar entry's UID. For a repeating event
-   `occurrence_start` says which occurrence (its original start). If your tools
-   can't look up by UID, find the entry on `find`'s day with `find`'s title and
-   start.
-2. **Change it to `change_to`**: title, and the start/end (Tokyo time), or the
-   day for an all-day event. For a repeating event (`repeating` is set), change
-   **only that occurrence**, never the series. Keep everything else (invitees,
-   location, notes) as it is.
-3. Run `edit-done <key> --version <version>`, with the `version` you read.
-4. **If you can't**, run `edit-failed <key> --version <version> --note '<why>'`
-   with a few plain words for the family. Never leave an edit pending.
-
-If the entry already looks like `change_to`, it's done: report `edit-done`.
-**Exit 3** means the family edited it again while you worked: run `edits` again
-and make the entry match what it says now. An edit whose `change_to` equals
-the original is the family's "Put it back": make the entry look like that.
-
-Alarms (the warning before an event and the alarm at its start) are the
-board's own, set on the board. They are not on the calendar; leave them alone.
 
 ## When someone asks
 

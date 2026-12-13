@@ -89,7 +89,7 @@ function dayPanel(day, list, today, extra) {
     const a = alarmOf(extra.alarms, e.key);
     const al = e.allDay || past ? '' : `<span class="mc-al${a.warning == null && !a.alarm ? ' off' : ''}">${icon('sound', 20, 2)}${esc(alarmLine(e.start, a))}</span>`;
     const st = editStatus(e.edit);
-    const badge = st && st.cls !== 'done' ? `<span class="mc-edit ${st.cls}">${st.cls === 'pending' ? 'Asking Eva…' : 'Eva couldn’t change it'}</span>` : '';
+    const badge = st && st.cls !== 'done' ? `<span class="mc-edit ${st.cls}">${st.cls === 'pending' ? 'Saving…' : 'Couldn’t save'}</span>` : '';
     const meta = chips || al ? `<div class="meta">${chips}${al}</div>` : '';
     const tap = e.key && !past ? ` data-action="mc-ev" data-key="${esc(e.key)}" data-day="${day}"` : '';
     return `<${tap ? 'button type="button"' : 'div'} class="ev${e.routine ? ' routine' : ''}${past ? ' past' : ''}"${tap}><span class="t${e.allDay ? ' allday' : ''}">${e.allDay ? 'All day' : esc(e.start)}</span>
@@ -114,8 +114,8 @@ const timeStep = (field, label, value) => `<div class="mce-step"><span class="ev
   <button type="button" class="round-btn" data-action="mce-time" data-field="${field}" data-dir="1" aria-label="${label} later">${icon('plus', 30, 2.2)}</button></div></div>`;
 
 /**
- * The editor (ASC-168): the event on the left (title, day, times; sent to Eva,
- * who changes the family calendar), its alarms on the right (saved on the board
+ * The editor (ASC-168): the event on the left (title, day, times; saved to the
+ * family calendar by the server), its alarms on the right (saved on the board
  * at once). The routine and all-day events show only what applies to them.
  */
 function editorSheet(view, grouped, today, extra) {
@@ -153,9 +153,9 @@ function editorSheet(view, grouped, today, extra) {
       ${e.repeats ? '<p class="mce-note">This repeats: a change here is for this day only.</p>' : ''}
       <div class="mce-foot">
         ${st ? `<span class="evd-status mce-st ${st.cls}">${esc(st.text)}</span>` : ''}
-        <div class="evd-actions"><button type="button" class="pill-btn evd-go" data-action="mce-save" ${canSave ? '' : 'disabled'}>${icon('check', 28, 2.4)}${failed && !differs ? 'Try again' : 'Ask Eva to change it'}</button>
+        <div class="evd-actions"><button type="button" class="pill-btn evd-go" data-action="mce-save" ${canSave ? '' : 'disabled'}>${icon('check', 28, 2.4)}${failed && !differs ? 'Try again' : 'Save to the calendar'}</button>
         ${canRevert ? '<button type="button" class="pill-btn pill-neutral" data-action="mce-revert">Put it back</button>' : ''}</div>
-        <span class="evd-note">Eva updates the family calendar in a few minutes.</span>
+        <span class="evd-note">Changes the family calendar, for everyone’s phones too.</span>
       </div>`;
   }
 
@@ -167,7 +167,8 @@ function editorSheet(view, grouped, today, extra) {
     right = '<p class="mce-note">This has started, so its alarms are done for today.</p>';
   } else {
     const a = alarmOf(extra.alarms, e.key);
-    const t = alarmTimes(e.start, a);
+    // When they go off follows the times being edited, saved or not.
+    const t = alarmTimes(d.start ?? e.start, a);
     const chips = [null, ...WARNING_CHOICES].map((w) => `<button type="button" class="evd-day ${a.warning === w ? 'on' : ''}" data-action="mce-warn" data-w="${w ?? ''}">${esc(warningLabel(w))}</button>`).join('');
     right = `<div class="mce-al"><span class="evd-k">Warning before</span><div class="evd-days">${chips}</div>
         <span class="mce-when">${t.warning ? `A gentle sound and a banner at ${esc(t.warning)}` : 'No warning'}</span></div>
@@ -175,7 +176,7 @@ function editorSheet(view, grouped, today, extra) {
         <button type="button" class="evd-day ${a.alarm ? 'on' : ''}" data-action="mce-alarm" data-on="1">On</button>
         <button type="button" class="evd-day ${a.alarm ? '' : 'on'}" data-action="mce-alarm" data-on="0">Off</button></div>
         <span class="mce-when">${t.alarm ? `The alarm and a red card at ${esc(t.alarm)}` : 'No alarm'}</span></div>
-      <p class="mce-note">Sounds and loudness are on the Alarm sounds sheet. These are just for ${esc(e.date === today ? 'today' : `${weekday} ${date}`)}.</p>`;
+      <p class="mce-note">Sounds and loudness are on the Alarm sounds sheet. These are just for ${esc(d.date === today ? 'today' : `${weekday} ${date}`)}.</p>`;
   }
   return `<div class="mc">${head}<div class="mc-body mce"><div class="mce-ev">${left}</div><div class="mce-alarms"><span class="eyebrow">${icon('sound', 24, 2)}Alarms</span>${right}</div></div></div>`;
 }

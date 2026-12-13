@@ -5,8 +5,8 @@
 // the warning some minutes before (or none) and the alarm at the start (or not).
 //
 // Edits: a change the family made on the board is laid over the calendar feed
-// at once (`withEdits`), while hermes makes the real calendar match
-// (server/edits.ts). Entries are matched by `key`, the event's stable identity.
+// at once (`withEdits`), while the server writes it to the family calendar and
+// the published feed catches up (server/edits.ts, server/caldav.ts). Entries are matched by `key`, the event's stable identity.
 
 import { addDays } from './month.js';
 
@@ -65,7 +65,7 @@ function edited(base, edit) {
 /**
  * Lay the board's edits over dated entries (the `month` panel): the edited
  * event leaves its old day and shows as `to`, flagged with `edit` so the sheet
- * can say Eva is on it. An edit whose `to` the feed already shows (hermes
+ * can say it is being saved. An edit whose `to` the feed already shows (someone
  * re-created the event under a new key) adds nothing, so nothing doubles.
  */
 export function withEdits(entries, edits) {
@@ -105,14 +105,13 @@ export function draftOf(e) {
   return { date: e.date, start: e.allDay ? null : e.start, end: e.allDay ? null : (e.end ?? null), title: e.title };
 }
 
-/** Move a draft's start by `delta` minutes, the end with it, inside the day. */
+/** Move a draft's start by `delta` minutes, on its own: never to or past the end, inside the day. */
 export function shiftStart(d, delta) {
   const s = toMin(d.start);
   if (s == null) return d;
-  const dur = toMin(d.end) != null ? toMin(d.end) - s : null;
-  const latest = 24 * 60 - TIME_STEP - (dur ?? 0);
-  const ns = Math.max(0, Math.min(latest, s + delta));
-  return { ...d, start: toHM(ns), end: dur == null ? d.end : toHM(ns + dur) };
+  const e = toMin(d.end);
+  const latest = e != null ? e - TIME_STEP : 24 * 60 - TIME_STEP;
+  return { ...d, start: toHM(Math.max(0, Math.min(latest, s + delta))) };
 }
 
 /** Move a draft's end by `delta`, never to or before the start; with no end, from start + 1 h. */
@@ -148,7 +147,7 @@ export function editBody(entry, original, draft) {
 /** What the editor says about the event's edit, if any. */
 export function editStatus(edit) {
   if (!edit) return null;
-  if (edit.status === 'pending') return { cls: 'pending', text: 'Asking Eva to change the family calendar' };
-  if (edit.status === 'done') return { cls: 'done', text: 'Changed on the family calendar' };
-  return { cls: 'failed', text: edit.note ? `Eva couldn’t: ${edit.note}` : 'Eva couldn’t change it' };
+  if (edit.status === 'pending') return { cls: 'pending', text: 'Saving to the family calendar…' };
+  if (edit.status === 'done') return { cls: 'done', text: 'Saved on the family calendar' };
+  return { cls: 'failed', text: edit.note ? `Couldn’t save: ${edit.note}` : 'Couldn’t save it to the calendar' };
 }

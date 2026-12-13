@@ -410,7 +410,7 @@ export const httpsUrl = (url: string) => url.replace(/^webcals?:\/\//i, 'https:/
  * the day rolls over at midnight without waiting for a fetch. A failed fetch
  * keeps the last copy: an absent panel would fall back to dummy events.
  */
-export function startCalendar(url: string | undefined, fetchMs: number, publish: (name: keyof CalendarPanels, data: unknown) => void, people?: Map<string, string>): void {
+export function startCalendar(url: string | undefined, fetchMs: number, publish: (name: keyof CalendarPanels, data: unknown) => void, people?: Map<string, string>): { refresh: () => void } {
   let ics: string | null = null;
   const last: Record<string, string> = {};
   const recompute = () => {
@@ -441,7 +441,10 @@ export function startCalendar(url: string | undefined, fetchMs: number, publish:
     }
   };
   setInterval(recompute, 60_000).unref();
-  if (!url) { recompute(); return; }
+  if (!url) { recompute(); return { refresh: recompute }; }
   void fetchIcs(url);
   setInterval(() => fetchIcs(url), fetchMs).unref();
+  // After the board writes the calendar (ASC-168): fetch now, then again in a
+  // minute, since the published feed can lag the change.
+  return { refresh: () => { void fetchIcs(url); setTimeout(() => void fetchIcs(url), 60_000).unref(); } };
 }
