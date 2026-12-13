@@ -186,10 +186,31 @@ calm card's tap-to-rotate faces).
 
 `month` is the server's too (ASC-41): every event in the family calendar from
 the 1st of last month to the end of next month, Tokyo days, for the month
-sheet. Each is `{date, start, end?, allDay?, title, who, icon}` (`start` is
-`H:MM`, or null all day); a multi-day all-day event repeats on each of its
-days. Calendar only: no school run or bedtime. Without `CALENDAR_URL` it is
+sheet. Each is `{date, start, end?, allDay?, title, who, icon, key, repeats?, span?}` (`start` is
+`H:MM`, or null all day; `key` the event's stable identity, its UID plus the
+original start for an occurrence; `repeats` for an occurrence of a repeating
+event; `span` for a multi-day all-day event, which repeats on each of its
+days). Calendar only: no school run or bedtime. Without `CALENDAR_URL` it is
 empty; with `DAY=off` the board shows a sample month (`dummyMonth`).
+`schedule` and `tomorrow` entries carry the same `key`.
+
+`routine` is the server's too (ASC-168): the school run and bedtime of every
+day from today to the end of next month, `{date, id: "leave"|"bedtime", key,
+start, title, who, icon}`, listed under each day on the month sheet (never as
+chips) so their alarms can be seen and changed there.
+
+`alarms` in every state (ASC-168, `server/alarms.ts`) is the per-event alarm
+settings that differ from the default: `{<key>: {date, warning, alarm}}`, with
+`warning` the minutes before the start for the warning (5, 10, 15, 30 or 60;
+null for none) and `alarm` whether the alarm rings at the start. Keys are the
+event's `key`, or `leave@YYYY-MM-DD` / `bedtime@YYYY-MM-DD`. Without an entry
+an event gets the 15-minute warning and the alarm. Pruned when the day passes.
+`edits` in every state (ASC-168, `server/edits.ts`) is the family's changes to
+calendar events from the month sheet, pending first: `{key, from: {date, start,
+end?, title, who, icon, repeats?}, to: {date, start, end?, title}, status:
+"pending"|"done"|"failed", note?, requestedAt, updatedAt}`. The board lays them
+over `month`, `schedule` and `tomorrow` at once (`web/alarms.js`); a done edit
+is dropped once the feed shows it.
 
 `occasions` is the server's too: the nearest birthday in the calendar, the
 nearest major JP/US holiday and the nearest school event in the calendar, if
@@ -217,7 +238,25 @@ merged with the family's iCloud calendar when
 (`server/calendar.ts`): fetched every 15 min, recomputed every minute so the day
 rolls over at midnight, all times in Tokyo time. The link is a secret — anyone
 holding it can read the calendar — so it lives only on the VM, never in git or
-logs. `who` is everyone **invited** to the event (its attendees, minus the
+logs.
+
+**Writing the calendar (ASC-168).** Edits from the month sheet are written by
+the server itself, over CalDAV, signed in as Eva's Apple ID
+(`server/caldav.ts`, `server/icsedit.ts`). It needs two lines in
+`/etc/wallboard.env`, then `sudo systemctl restart wallboard`:
+`ICLOUD_CALDAV_USER=<Eva's Apple ID>` and `ICLOUD_CALDAV_PASSWORD=<an
+app-specific password>` (made at account.apple.com → Sign-In and Security →
+App-Specific Passwords while signed in as Eva; needs 2FA on that Apple ID). The
+family calendar must be shared with Eva with **View & Edit**. Without them an
+edit fails with "The board isn't signed in to the family calendar yet", and
+"Try again" works once they are set (edits still pending at a restart are
+written then). Each write finds the event by UID (a GET of `<UID>.ics`, then a
+time-range query), changes only that event (one occurrence of a repeating one
+becomes an override for that day), PUTs it with `If-Match`, retries once on a
+conflict, and fetches the feed straight after. `ICLOUD_CALDAV_URL` points it at
+another server (a local fake, for testing). The password is never logged; it
+also opens Eva's iCloud mail and contacts, so treat it like `CALENDAR_URL`, and
+revoke it at account.apple.com if it leaks. `who` is everyone **invited** to the event (its attendees, minus the
 organizer and anyone who declined), matched to the household by name or
 address, plus anyone the title names (まりこ/さりな/のぞみ/マイケル or romaji;
 キッズ = both girls). An invitee whose name and address don't say who they are
@@ -288,6 +327,14 @@ the weekend list to suggest one now and then.
   ask Eva to put a `tokyo-events` event on the family calendar on that day (one the
   event is on, not past), or take it off. Last tap wins; a different day for an
   added event is a move. `400` with the reason for a bad day, `404` for an unknown event.
+- `PUT /api/alarms` `{key, date, warning, alarm}`: one event's alarms, from the
+  month sheet's editor (ASC-168). Back to the default (15, true) forgets it.
+- `POST /api/edits` `{key, from: {date, start, end?, title, who, icon, repeats?}, to: {date, start, end?, title}}`:
+  change a calendar event (ASC-168). `from` is the event as the feed had it (the
+  server keeps the first one it saw); an all-day event stays all-day. `400` with
+  the reason for a past day or a bad time. The server writes it to the family
+  calendar straight away (see "Writing the calendar"); the edit's `status` and
+  `note` in the next state say how that went.
 - `GET /event-photos/<id>.jpg`: an event's photo (the panel's `image`).
 - Meals (ASC-69), touch only: `PUT /api/meals/days/<day>/<slot>` `{items}`,
   `POST /api/meals/library` `{name, slot?, nutrition?, ingredients?, note?}` (a meal typed on the board; returns its `id`.

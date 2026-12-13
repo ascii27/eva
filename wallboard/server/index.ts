@@ -9,12 +9,15 @@ import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
-import { activityAfter, apply, balances, boardPayConflict, emptyState, isYen, parseChores, planCheck, reviveState, view, MAX_YEN, PANEL_NAME, type Action, type BoardState } from './state.ts';
+import { activityAfter, apply, balances, boardPayConflict, editCheck, emptyState, isYen, parseChores, planCheck, reviveState, view, MAX_YEN, PANEL_NAME, type Action, type BoardState } from './state.ts';
 import { parseReport, planList, type EventSnapshot } from './plans.ts';
 import { tokyoDay } from './schedule.ts';
 import { enrollCookie, isBoard, isCadence, isHermes, keyMatches } from './auth.ts';
 import { PhotoLibrary } from './photos.ts';
 import { parseSound } from './sound.ts';
+import { parseAlarm } from './alarms.ts';
+import { parseEdit, type FeedEntry } from './edits.ts';
+import { CalDav, writeEdit } from './caldav.ts';
 import { IKEJIRI, startWeather } from './weather.ts';
 import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
@@ -106,8 +109,13 @@ function broadcast(): void {
 // Plans for days that have passed go at the same moment.
 setInterval(() => {
   if (tokyoDay(Date.now()) === broadcastDay) return;
-  const pruned = dispatch({ type: 'meals.prune', at: Date.now() });
-  if (!dispatch({ type: 'plans.prune', at: Date.now() }) && !pruned) broadcast();
+  const at = Date.now();
+  const pruned = [
+    dispatch({ type: 'meals.prune', at }),
+    dispatch({ type: 'alarms.prune', at }),
+    dispatch({ type: 'edits.settle', feed: monthFeed(), at }),
+  ].some(Boolean);
+  if (!dispatch({ type: 'plans.prune', at }) && !pruned) broadcast();
 }, 60_000).unref();
 
 // Eva reacts to chores (ASC-29): a tick on the board is told to hermes, which
@@ -173,9 +181,50 @@ if (process.env.WEATHER !== 'off') {
 // The family's day — calendar (CALENDAR_URL, the iCloud published webcal link;
 // a secret, never log it) plus the fixed routine — published as `schedule`,
 // `tomorrow`, `leave-by` and `bedtime`. Without a URL, the routine alone. DAY=off: dummy.
+let calendar: { refresh: () => void } | null = null;
 if (process.env.DAY !== 'off') {
-  startCalendar(process.env.CALENDAR_URL || undefined, 15 * 60_000, (name, data) => dispatch({ type: 'panel.set', name, data, at: Date.now() }), parsePeople(process.env.CALENDAR_PEOPLE));
+  calendar = startCalendar(process.env.CALENDAR_URL || undefined, 15 * 60_000, (name, data) => {
+    dispatch({ type: 'panel.set', name, data, at: Date.now() });
+    // A done edit stops being laid over the feed once the feed shows it (ASC-168).
+    if (name === 'month') dispatch({ type: 'edits.settle', feed: monthFeed(), at: Date.now() });
+  }, parsePeople(process.env.CALENDAR_PEOPLE));
 }
+
+/** The month panel as edits.ts reads it, or null before the calendar's first fetch. */
+function monthFeed(): FeedEntry[] | null {
+  const d = state.panels.month?.data;
+  return Array.isArray(d) ? (d as FeedEntry[]) : null;
+}
+
+// Calendar edits (ASC-168): the board writes the family calendar itself, over
+// CalDAV as Eva (server/caldav.ts; ICLOUD_CALDAV_USER / ICLOUD_CALDAV_PASSWORD).
+// Each request is written as soon as it's made, one at a time per event, and
+// reported on the edit; without the credentials an edit fails with a note
+// saying so, and "Try again" works once they are set.
+const CALDAV_USER = process.env.ICLOUD_CALDAV_USER?.trim() || undefined;
+const CALDAV_PASSWORD = process.env.ICLOUD_CALDAV_PASSWORD?.trim() || undefined;
+const caldav = CALDAV_USER && CALDAV_PASSWORD ? new CalDav({ user: CALDAV_USER, password: CALDAV_PASSWORD, base: process.env.ICLOUD_CALDAV_URL?.trim() || undefined }) : null;
+const editRuns = new Map<string, Promise<void>>();
+function writeCalendar(key: string): void {
+  const run = async () => {
+    const e = state.edits[key];
+    if (!e || e.status !== 'pending') return;
+    const version = e.requestedAt;
+    const r = caldav
+      ? await writeEdit(caldav, key, e.to, [e.from.date, e.to.date])
+      : { ok: false as const, note: 'The board isn’t signed in to the family calendar yet.', detail: 'ICLOUD_CALDAV_USER/PASSWORD unset' };
+    if (r.ok) console.log(`[edits] wrote ${e.to.date} ${e.to.start ?? 'all day'} to the calendar`);
+    else console.error(`[edits] calendar write failed: ${r.detail}`);
+    // A newer request since this one started is refused here and runs next.
+    dispatch({ type: 'edit.resolve', key, report: r.ok ? { version, result: 'done' } : { version, result: 'failed', note: r.note }, at: Date.now() });
+    if (r.ok) calendar?.refresh();
+  };
+  const next = (editRuns.get(key) ?? Promise.resolve()).then(run).catch((err) => console.error('[edits] write crashed:', err));
+  editRuns.set(key, next);
+  void next.finally(() => { if (editRuns.get(key) === next) editRuns.delete(key); });
+}
+// Edits still pending from before a restart (credentials just added, say).
+for (const e of Object.values(state.edits)) if (e.status === 'pending') writeCalendar(e.key);
 
 // What's on in Tokyo (Tokyo Cheapo's events feed + each event's page), published
 // as `tokyo-events` (ASC-35): family-friendly, in Tokyo, within EVENTS_MAX_KM of
@@ -632,6 +681,26 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   // The alarms' sounds and levels, from the board's Sound sheet (ASC-124).
   if (pathname === '/api/sound' && method === 'PUT') return soundPut(req, res);
+
+  // One event's alarms, from the month sheet (ASC-168): {key, date, warning, alarm}.
+  if (pathname === '/api/alarms' && method === 'PUT') {
+    const change = parseAlarm(await body(req));
+    if (typeof change === 'string') return json(res, 400, { error: change });
+    const changed = dispatch({ type: 'alarm.set', change });
+    return json(res, 200, { ok: true, changed, alarms: state.alarms });
+  }
+
+  // Change an event, from the month sheet (ASC-168): {key, from, to}. Written to the calendar at once.
+  if (pathname === '/api/edits' && method === 'POST') {
+    const request = parseEdit(await body(req));
+    if (typeof request === 'string') return json(res, 400, { error: request });
+    const action = { type: 'edit.request' as const, request, at: Date.now() };
+    const refused = editCheck(state, action);
+    if (refused) return json(res, 400, { error: refused });
+    const changed = dispatch(action);
+    if (changed) writeCalendar(request.key);
+    return json(res, 200, { ok: true, changed, edit: state.edits[request.key] ?? null });
+  }
 
   // The meal planner from the wall (ASC-69): touch only.
   if (pathname.startsWith('/api/meals/') && await mealsRoute(pathname.slice('/api/meals'.length), method, req, res, 'board')) return;

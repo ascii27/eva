@@ -25,6 +25,7 @@ import { comingUp, shownAt } from './comingup.js';
 import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holiday.js';
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { WARN_MIN, wav, cueFor } from './chime.js';
+import { alarmOf, draftOf, editBody, isDefaultAlarm, shiftDay, shiftEnd, shiftStart, withEdits, withEditsOn, TIME_STEP } from './alarms.js';
 import { ALARM_SHOW_MS, WARNING_SHOW_MS, alertHtml, alertText } from './eventalert.js';
 import { HANAMARU_MS, hanamaruHtml, isHanamaru, renderJingle } from './hanamaru.js';
 import { LEVEL_STEP, renderAlarm, resolve as resolveSound, stageOf, typeOf, withChange } from './sounds.js';
@@ -320,7 +321,9 @@ function normEvent(e, i) {
 
 /** `schedule` / `tomorrow` as events, or null when it isn't a list (absent, or the old shape). */
 function events(key) {
-  const list = content(key);
+  let list = content(key);
+  // The family's edits from the month sheet show at once (ASC-168), real calendar days only.
+  if (server?.panels?.[key] && server.edits?.length) list = withEditsOn(list, server.edits, key === 'tomorrow' ? addDays(todayKey(), 1) : todayKey());
   return Array.isArray(list) ? list.map(normEvent).filter((e) => e.allDay || e.start != null) : null;
 }
 
@@ -355,15 +358,16 @@ function timedItems() {
   const lb = content('leave-by');
   const ls = parseHM(lb?.at);
   if (ls != null) {
-    c.push({ id: 'leave', source: 'leave-by', window: LEAVE_WINDOW_MIN, start: ls, end: 24 * 60, who: lb.who ?? [], icon: 'bag', label: lb.label ?? 'Leave for school', title: `by ${lb.at}`, bring: lb.bring ?? [] });
+    c.push({ id: 'leave', akey: `leave@${todayKey()}`, source: 'leave-by', window: LEAVE_WINDOW_MIN, start: ls, end: 24 * 60, who: lb.who ?? [], icon: 'bag', label: lb.label ?? 'Leave for school', title: `by ${lb.at}`, bring: lb.bring ?? [] });
   }
   const bt = content('bedtime');
   const bs = parseHM(bt?.at);
   if (bs != null) {
-    c.push({ id: 'bedtime', source: 'bedtime', window: BED_WINDOW_MIN, start: bs, end: bs, who: bt.who ?? [], icon: 'moon', label: bt.label ?? 'Bedtime', title: `by ${bt.at}`, bring: [] });
+    c.push({ id: 'bedtime', akey: `bedtime@${todayKey()}`, source: 'bedtime', window: BED_WINDOW_MIN, start: bs, end: bs, who: bt.who ?? [], icon: 'moon', label: bt.label ?? 'Bedtime', title: `by ${bt.at}`, bring: [] });
   }
-  for (const e of todayEvents()) if (!e.allDay && e.start != null) c.push({ ...e, source: 'schedule', window: SOON_MIN, label: 'Next up' });
-  return c;
+  for (const e of todayEvents()) if (!e.allDay && e.start != null) c.push({ ...e, akey: e.key ?? e.id, source: 'schedule', window: SOON_MIN, label: 'Next up' });
+  // Each one's own alarms (ASC-168): the warning's lead (null: none) and whether the alarm rings.
+  return c.map((e) => { const a = alarmOf(server?.alarms, e.akey); return { ...e, warn: a.warning, alarm: a.alarm }; });
 }
 
 /**
@@ -571,7 +575,7 @@ function rightColumn(level = 0) {
   const out = [weatherCard()];
   if (up) {
     const avs = up.who.length ? `<span class="rc-avs">${up.who.map((id) => avatar(id, 44, 16)).join('')}</span>` : '';
-    out.push(`<div class="rc-card rc-next${up.mins <= WARN_MIN ? ' is-soon' : ''}">${rcHead(up.icon, up.label, avs)}
+    out.push(`<div class="rc-card rc-next${up.warn != null && up.mins <= up.warn ? ' is-soon' : ''}">${rcHead(up.icon, up.label, avs)}
       <div class="rc-count"><span class="big">${up.mins}</span><span class="unit">min</span><span class="what">${esc(up.title)}</span></div>
       ${up.bring.length ? `<div class="rc-bring"><span class="rc-k">Bring</span>${bringPills(up.bring)}</div>` : ''}</div>`);
   }
@@ -1134,8 +1138,10 @@ function renderSheet(force = false) {
   if (!sheet || view !== 'active') { el.hidden = true; el.innerHTML = ''; return; }
   // Someone is typing a meal: a broadcast must not redraw the fields under them.
   if (!force && sheet.kind === 'meals' && sheet.form && el.querySelector('.ml-form')) return;
+  // …or an event's title (ASC-168).
+  if (!force && sheet.kind === 'month' && sheet.edit && document.activeElement?.dataset?.f === 'mce-title') return;
   const close = `<button type="button" class="round-btn sheet-x" data-action="sheet-close" aria-label="Close">${icon('close', 32, 2)}</button>`;
-  const body = sheet.kind === 'month' ? monthSheet(sheet, monthEntries(), todayKey())
+  const body = sheet.kind === 'month' ? monthSheet(sheet, monthEntries(), todayKey(), { routine: server?.panels?.routine?.data ?? [], alarms: server?.alarms, nowMin: minutesOfDay(now()), busy: editBusy })
     : sheet.kind === 'meals' ? mealsSheet(sheet, server?.meals, todayKey(), mealBusy)
     : sheet.kind === 'sound' ? soundSheet(sheet, server?.sound)
     : sheet.kind === 'detail' ? detailSheet() : browseSheet();
@@ -1717,6 +1723,12 @@ async function saveMealForm() {
 // The form's fields write straight into its state, so a redraw (adding an
 // ingredient row) keeps what was typed. Typing counts as using the board.
 $('sheet').addEventListener('input', (e) => {
+  if (sheet?.kind === 'month' && sheet.edit && e.target?.dataset?.f === 'mce-title') {
+    sheet.edit.draft.title = e.target.value;
+    // Only the buttons depend on it: redraw on the next tap or blur, not under the fingers.
+    armIdle();
+    return;
+  }
   const f = sheet?.form;
   const k = e.target?.dataset?.f;
   if (!f || !k) return;
@@ -1737,7 +1749,7 @@ $('sheet').addEventListener('focusin', () => armIdle());
 /** The `month` panel (the family calendar, server/calendar.ts); the sample month until the server has one. */
 function monthEntries() {
   const p = server?.panels?.month;
-  if (p) return Array.isArray(p.data) ? p.data : [];
+  if (p) return withEdits(Array.isArray(p.data) ? p.data : [], server?.edits);
   return dummyMonth(todayKey());
 }
 
@@ -1781,6 +1793,85 @@ function monthAction(action, el) {
   renderSheet();
   // A new month, week or mode fades in under the head row; picking a day in the shown month just updates.
   if (shown() !== before) $('sheet').querySelector('.mc-body')?.classList.add('is-in');
+}
+
+// ---- editing an event and its alarms (ASC-168, web/alarms.js) ---------------------
+//
+// A row in the month sheet's day list opens the editor. Alarms save at once to
+// /api/alarms (shown straight away; a failed save puts them back). An event's
+// title, day and time go to /api/edits, and the server writes them to the
+// family calendar; the board lays the change over the feed until it shows it.
+
+let editBusy = false;
+
+/** The entry a key names, as the sheet shows it (edits laid over), else the routine's. */
+function editorTarget(key) {
+  return monthEntries().find((e) => e.key === key)
+    ?? (server?.panels?.routine?.data ?? []).find((r) => r?.key === key) ?? null;
+}
+
+function openEditor(key, day) {
+  if (sheet?.kind !== 'month' || !key) return;
+  const e = editorTarget(key);
+  if (!e) return;
+  const draft = draftOf({ ...e, date: e.date ?? day });
+  const ed = server?.edits?.find((x) => x.key === key);
+  const original = ed ? { date: ed.from.date, start: ed.from.start, end: ed.from.end ?? null, title: ed.from.title } : { ...draft };
+  sheet.edit = { key, date: day, draft, original };
+  renderSheet(true);
+}
+
+async function saveAlarm(e, change) {
+  const before = server.alarms ?? {};
+  const a = { ...alarmOf(before, e.key), ...change };
+  const next = { ...before };
+  if (isDefaultAlarm(a)) delete next[e.key]; else next[e.key] = { date: e.date, ...a };
+  server.alarms = next;
+  renderSheet(true);
+  try {
+    const r = await fetch('/api/alarms', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: e.key, date: e.date, ...a }) });
+    if (!r.ok) throw new Error(String(r.status));
+  } catch {
+    server.alarms = before;
+    renderSheet(true);
+    showToast({ ok: false, title: 'Couldn’t save the alarm', sub: 'Check the connection and tap again', undo: null });
+  }
+}
+
+async function sendEdit(e, draft, toast) {
+  if (editBusy) return;
+  editBusy = true;
+  renderSheet(true);
+  try {
+    const r = await fetch('/api/edits', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(editBody(e, sheet.edit.original, draft)) });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.error ?? String(r.status));
+    if (b.edit && server) server.edits = [...(server.edits ?? []).filter((x) => x.key !== b.edit.key), b.edit];
+    showToast({ ok: true, title: toast, sub: 'Saving it to the family calendar', undo: null });
+  } catch (err) {
+    showToast({ ok: false, title: 'Couldn’t save the change', sub: err.message && err.message.length < 60 ? err.message : 'Check the connection and tap again', undo: null });
+  } finally {
+    editBusy = false;
+    renderSheet(true);
+  }
+}
+
+function editorAction(action, el) {
+  const ed = sheet?.kind === 'month' ? sheet.edit : null;
+  if (!ed) return;
+  const e = editorTarget(ed.key);
+  const today = todayKey();
+  if (action === 'mce-back' || !e) { sheet.edit = null; return renderSheet(true); }
+  const dir = Number(el.dataset.dir);
+  switch (action) {
+    case 'mce-day': ed.draft = shiftDay(ed.draft, dir, today); break;
+    case 'mce-time': ed.draft = el.dataset.field === 'end' ? shiftEnd(ed.draft, dir * TIME_STEP) : shiftStart(ed.draft, dir * TIME_STEP); break;
+    case 'mce-warn': return saveAlarm(e, { warning: el.dataset.w === '' ? null : Number(el.dataset.w) });
+    case 'mce-alarm': return saveAlarm(e, { alarm: el.dataset.on === '1' });
+    case 'mce-save': return sendEdit(e, ed.draft, `Changed ${ed.draft.title.trim() || e.title}`);
+    case 'mce-revert': ed.draft = { ...ed.original }; return sendEdit(e, ed.original, `Put back ${ed.original.title}`);
+  }
+  renderSheet(true);
 }
 
 function detailSheet() {
@@ -2316,6 +2407,7 @@ $('stage').addEventListener('click', (e) => {
       return;
     }
     case 'mc-mode': case 'mc-day': case 'mc-step': return monthAction(el.dataset.action, el);
+    case 'mc-ev': return openEditor(el.dataset.key, el.dataset.day);
     case 'events': sheet = { kind: 'browse', page: 0 }; return renderSheet();
     case 'browse-page': sheet.page += Number(el.dataset.dir); return renderSheet();
     case 'sheet-back': sheet = sheet?.from ?? null; return renderSheet();
@@ -2325,6 +2417,7 @@ $('stage').addEventListener('click', (e) => {
     case 'plan-remove': return askPlan(sheet.id, { want: 'remove' });
     default:
       if (el.dataset.action.startsWith('snd-')) return soundAction(el.dataset.action, el);
+      if (el.dataset.action.startsWith('mce-')) return editorAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('mp-')) return plannerAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('ml-')) return mealAction(el.dataset.action, el);
       if (el.dataset.action.startsWith('mw-')) return weekAction(el.dataset.action, el);
