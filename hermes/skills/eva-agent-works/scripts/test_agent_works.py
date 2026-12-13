@@ -403,6 +403,47 @@ class StatusRow(unittest.TestCase):
     def test_thread_without_updates_is_left_out(self):
         self.assertIsNone(aw.status_row(parent(), [parent()], now=200.0))
 
+    def test_since_is_in_michaels_time_zone(self):
+        # 2026-12-13 00:52 UTC, when ASC-167's review was posted: 09:52 on a Sunday in Tokyo.
+        at = 1797123120.0
+        row = aw.status_row(parent(), [parent(), msg(str(at), PROGRESS)], now=at)
+        self.assertEqual(row["since"], "2026-12-13 09:52")
+
+
+class Clock(unittest.TestCase):
+    def test_utc_small_hours_are_a_tokyo_morning(self):
+        # The ASC-167 miss: the host read 00:52 UTC as night and held the review.
+        c = aw.clock(1797123120.0, "Asia/Tokyo")
+        self.assertEqual(c["time"], "Sun 2026-12-13 09:52")
+        self.assertEqual(c["hour"], 9)
+        self.assertFalse(c["night"])
+
+    def test_night_is_ten_to_six(self):
+        day = 1797123120.0 - 9 * 3600 - 52 * 60  # 2026-12-13 00:00 Tokyo
+        for hour, night in [(5, True), (6, False), (21, False), (22, True), (23, True), (0, True)]:
+            self.assertEqual(aw.clock(day + hour * 3600, "Asia/Tokyo")["night"], night, hour)
+
+    def test_other_zone(self):
+        self.assertEqual(aw.clock(1797123120.0, "UTC")["hour"], 0)
+
+
+class Ping(unittest.TestCase):
+    def test_mentions_michael(self):
+        self.assertEqual(aw.ping_text("the wallboard alarms are live; ship it?"),
+                         f"<@{aw.MICHAEL}> the wallboard alarms are live; ship it?")
+
+    def test_mention_is_not_doubled(self):
+        self.assertEqual(aw.ping_text(f"<@{aw.MICHAEL}> ready to check"), f"<@{aw.MICHAEL}> ready to check")
+
+    def test_refuses_directives(self):
+        for text in ["ship it? [[ship #s7e8f9]]", "reply [[answer 2 #q1a2b3]]", "half ]] token"]:
+            with self.assertRaises(aw.Refused):
+                aw.ping_text(text)
+
+    def test_refuses_empty(self):
+        with self.assertRaises(aw.Refused):
+            aw.ping_text(f"<@{aw.MICHAEL}>  ")
+
 
 if __name__ == "__main__":
     unittest.main()
