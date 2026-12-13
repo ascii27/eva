@@ -15,12 +15,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // The meter's colour climbs with the band: teal, then amber, then alert red.
 const TONE = ['accent', 'accent', 'accent', 'warm', 'alert'];
 
-/** One line under the stage chips: when this alarm goes off. */
+/** One line under the stage chips: when this alarm goes off (ASC-167). */
 export function whenLine(type, stage) {
-  if (stage === 'final') return type === 'default' ? 'When 5 minutes are left, for every countdown.' : 'When 5 minutes are left.';
-  const t = TYPES.find((x) => x.id === type);
-  if (type === 'default') return 'When a countdown starts: school run 45 min before, bedtime 30, calendar 60.';
-  return `When its countdown starts, ${t.starts} minutes before.`;
+  const every = type === 'default' ? ', for every countdown' : '';
+  return stage === 'final' ? `At the start time${every}.` : `15 minutes before the start${every}.`;
 }
 
 export function soundSheet(view, settings) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ANNOUNCE, ALARM, ALARM_MIN, RATE, render, wav, cueFor } from './chime.js';
+import { ANNOUNCE, ALARM, LATE_MIN, RATE, WARN_MIN, render, wav, cueFor } from './chime.js';
 
 const peak = (pcm) => pcm.reduce((m, s) => Math.max(m, Math.abs(s)), 0);
 const ms = (cue) => cue.reduce((n, c) => n + c.ms + (c.gap ?? 0), 0);
@@ -44,35 +44,68 @@ test('wav: a valid 16-bit mono header and the samples after it', () => {
   assert.equal(v.getInt16(50, true), 32767);    // clamped, not wrapped
 });
 
-test('cueFor: nothing when there is no card or it has passed', () => {
-  assert.deepEqual(cueFor(null, new Set()), { cue: null, mark: [] });
-  assert.equal(cueFor({ key: 'k', mins: 0 }, new Set()).cue, null);
-});
-
-test('cueFor: announce once when the card appears, then the alarm once at five minutes', () => {
+// Minutes of the day: 10:00.
+const T = 600;
+const run = (items) => {
   const played = new Set();
-  const step = (mins) => {
-    const r = cueFor({ key: 'k', mins }, played);
+  return (t) => {
+    const r = cueFor(items, t, played);
     r.mark.forEach((m) => played.add(m));
     return r.cue;
   };
-  assert.equal(step(45), 'announce');
-  assert.equal(step(44), null);
-  assert.equal(step(ALARM_MIN + 1), null);
-  assert.equal(step(ALARM_MIN), 'alarm');
-  assert.equal(step(ALARM_MIN - 1), null);
-  assert.equal(step(1), null);
+};
+
+test('cueFor: nothing with no items, or none near', () => {
+  assert.deepEqual(cueFor([], T, new Set()), { cue: null, items: [], mark: [] });
+  assert.equal(cueFor(null, T, new Set()).cue, null);
+  assert.equal(cueFor([{ key: 'k', start: T + WARN_MIN + 1 }], T, new Set()).cue, null);
+  assert.equal(cueFor([{ key: 'k', start: T - LATE_MIN }], T, new Set()).cue, null);
 });
 
-test('cueFor: a card that first shows inside five minutes gets the alarm alone', () => {
-  const played = new Set();
-  const r = cueFor({ key: 'k', mins: 3 }, played);
+test('cueFor: the warning once at fifteen minutes, then the alarm once at the start', () => {
+  const step = run([{ key: 'k', start: T }]);
+  const heard = [];
+  for (let m = 60; m >= -10; m--) { const c = step(T - m); if (c) heard.push([m, c]); }
+  assert.deepEqual(heard, [[WARN_MIN, 'warning'], [0, 'alarm']]);
+});
+
+test('cueFor: a thing first seen inside the window still gets its warning, then its alarm', () => {
+  const step = run([{ key: 'k', start: T }]);
+  assert.equal(step(T - 4), 'warning');
+  assert.equal(step(T - 3), null);
+  assert.equal(step(T), 'alarm');
+});
+
+test('cueFor: a missed start minute still rings, for LATE_MIN minutes, and never warns after', () => {
+  const step = run([{ key: 'k', start: T }]);
+  assert.equal(step(T + LATE_MIN - 1), 'alarm');
+  assert.equal(step(T + LATE_MIN - 1), null);
+  const r = cueFor([{ key: 'k', start: T }], T + 1, new Set());
+  assert.deepEqual(r.mark.sort(), ['k:alarm', 'k:warning']);
+});
+
+test('cueFor: things starting the same minute share one cue', () => {
+  const items = [{ key: 'swim', start: T }, { key: 'pickup', start: T }, { key: 'later', start: T + 30 }];
+  const r = cueFor(items, T - 10, new Set());
+  assert.equal(r.cue, 'warning');
+  assert.deepEqual(r.items.map((i) => i.key), ['swim', 'pickup']);
+  assert.deepEqual(r.mark, ['swim:warning', 'pickup:warning']);
+});
+
+test('cueFor: an alarm beats a warning; the other plays on the next check', () => {
+  const items = [{ key: 'a', start: T }, { key: 'b', start: T + 10 }];
+  const played = new Set(['a:warning']);
+  const r = cueFor(items, T, played);
   assert.equal(r.cue, 'alarm');
+  assert.deepEqual(r.items.map((i) => i.key), ['a']);
   r.mark.forEach((m) => played.add(m));
-  assert.equal(cueFor({ key: 'k', mins: 2 }, played).cue, null);
+  const n = cueFor(items, T, played);
+  assert.equal(n.cue, 'warning');
+  assert.deepEqual(n.items.map((i) => i.key), ['b']);
 });
 
-test('cueFor: each event gets its own cues', () => {
-  const played = new Set(['a:announce', 'a:alarm']);
-  assert.equal(cueFor({ key: 'b', mins: 30 }, played).cue, 'announce');
+test('cueFor: each item has its own cues, and a moved one rings again', () => {
+  const played = new Set(['swim@600:warning', 'swim@600:alarm']);
+  assert.equal(cueFor([{ key: 'swim@600', start: T }], T, played).cue, null);
+  assert.equal(cueFor([{ key: 'swim@630', start: T + 30 }], T + 15, played).cue, 'warning');
 });

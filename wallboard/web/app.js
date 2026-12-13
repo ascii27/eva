@@ -8,8 +8,8 @@
 //   ?debug=1                     show Silk's viewport size — DESIGN.md asks to confirm it
 //   ?eva=new                     replay Eva's new-message arrival a moment after load
 //                                (with the dummy message if nothing was pushed)
-//   ?sound=off                   no countdown chimes or hanamaru jingle; ?sound=announce|alarm plays that
-//                                cue on every tap (to hear it on the Echo's speaker)
+//   ?sound=off                   no event alarms or hanamaru jingle; ?sound=warning|alarm plays that
+//                                cue, with its banner or card, on every tap (to hear it on the Echo's speaker)
 //   ?week=1                      show the Sunday "This week" card on any day (ASC-36);
 //                                ?week=demo with sample numbers instead of the board's
 
@@ -24,7 +24,8 @@ import { EvaSpot, evaMessage, evaSig } from './eva.js';
 import { comingUp, shownAt } from './comingup.js';
 import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holiday.js';
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
-import { wav, cueFor } from './chime.js';
+import { WARN_MIN, wav, cueFor } from './chime.js';
+import { ALARM_SHOW_MS, WARNING_SHOW_MS, alertHtml, alertText } from './eventalert.js';
 import { HANAMARU_MS, hanamaruHtml, isHanamaru, renderJingle } from './hanamaru.js';
 import { LEVEL_STEP, renderAlarm, resolve as resolveSound, stageOf, typeOf, withChange } from './sounds.js';
 import { soundSheet } from './soundview.js';
@@ -345,6 +346,27 @@ function unionBring(lists) {
 }
 
 /**
+ * Every timed thing today that can have a Next-up card and an alarm: the school
+ * run, bedtime and each timed calendar event, each with its card's window and
+ * the panel it comes from (`source`, so dummy content never rings).
+ */
+function timedItems() {
+  const c = [];
+  const lb = content('leave-by');
+  const ls = parseHM(lb?.at);
+  if (ls != null) {
+    c.push({ id: 'leave', source: 'leave-by', window: LEAVE_WINDOW_MIN, start: ls, end: 24 * 60, who: lb.who ?? [], icon: 'bag', label: lb.label ?? 'Leave for school', title: `by ${lb.at}`, bring: lb.bring ?? [] });
+  }
+  const bt = content('bedtime');
+  const bs = parseHM(bt?.at);
+  if (bs != null) {
+    c.push({ id: 'bedtime', source: 'bedtime', window: BED_WINDOW_MIN, start: bs, end: bs, who: bt.who ?? [], icon: 'moon', label: bt.label ?? 'Bedtime', title: `by ${bt.at}`, bring: [] });
+  }
+  for (const e of todayEvents()) if (!e.allDay && e.start != null) c.push({ ...e, source: 'schedule', window: SOON_MIN, label: 'Next up' });
+  return c;
+}
+
+/**
  * The soonest thing starting within its window, or null: an event within the
  * hour, the school run inside its 45 min, bedtime inside its 30. Events that
  * start at the same minute share the card (Swim + Nozomi's pickup), so its
@@ -353,24 +375,14 @@ function unionBring(lists) {
  */
 function nextUp() {
   const t = minutesOfDay(now());
-  const within = (m, w) => m != null && m - t > 0 && m - t <= w;
-  const c = [];
-  const lb = content('leave-by');
-  // The girls are out until evening, so any rain later today means an umbrella now.
-  if (within(parseHM(lb?.at), LEAVE_WINDOW_MIN)) {
-    c.push({ id: 'leave', start: parseHM(lb.at), end: 24 * 60, who: lb.who ?? [], icon: 'bag', label: lb.label ?? 'Leave for school', title: `by ${lb.at}`, bring: lb.bring ?? [] });
-  }
-  const bt = content('bedtime');
-  if (within(parseHM(bt?.at), BED_WINDOW_MIN)) {
-    c.push({ id: 'bedtime', start: parseHM(bt.at), end: parseHM(bt.at), who: bt.who ?? [], icon: 'moon', label: bt.label ?? 'Bedtime', title: `by ${bt.at}`, bring: [] });
-  }
-  for (const e of todayEvents()) if (!e.allDay && within(e.start, SOON_MIN)) c.push({ ...e, label: 'Next up' });
+  const c = timedItems().filter((e) => e.start - t > 0 && e.start - t <= e.window);
   if (!c.length) return null;
   c.sort((a, b) => a.start - b.start);
   const group = c.filter((e) => e.start === c[0].start);
   const who = ORDER.filter((id) => group.some((e) => e.who.includes(id)));
   for (const e of group) for (const id of e.who) if (!who.includes(id)) who.push(id);
   const bring = unionBring(group.map((e) => e.bring));
+  // The girls are out until evening, so any rain later today means an umbrella now.
   if (rainBefore(Math.max(...group.map((e) => e.end))) && !bring.some((b) => b.icon === 'umbrella')) bring.push({ icon: 'umbrella', label: 'Umbrella' });
   return { ...group[0], who, bring, mins: c[0].start - t, ids: new Set(group.map((e) => e.id)) };
 }
@@ -559,7 +571,7 @@ function rightColumn(level = 0) {
   const out = [weatherCard()];
   if (up) {
     const avs = up.who.length ? `<span class="rc-avs">${up.who.map((id) => avatar(id, 44, 16)).join('')}</span>` : '';
-    out.push(`<div class="rc-card rc-next">${rcHead(up.icon, up.label, avs)}
+    out.push(`<div class="rc-card rc-next${up.mins <= WARN_MIN ? ' is-soon' : ''}">${rcHead(up.icon, up.label, avs)}
       <div class="rc-count"><span class="big">${up.mins}</span><span class="unit">min</span><span class="what">${esc(up.title)}</span></div>
       ${up.bring.length ? `<div class="rc-bring"><span class="rc-k">Bring</span>${bringPills(up.bring)}</div>` : ''}</div>`);
   }
@@ -1942,13 +1954,16 @@ function renderAll() {
   chimeCheck();
 }
 
-// ---- countdown chimes (ASC-32, web/chime.js; sounds ASC-124, web/sounds.js) -------
+// ---- event alarms (ASC-32 chimes; two stages ASC-167, web/chime.js + web/eventalert.js;
+// sounds ASC-124, web/sounds.js) ----------------------------------------------------
 //
-// A first warning when the Next-up card starts counting down, and a louder one
-// at five minutes out. Which sound and how loud is the family's choice, per
-// alarm type (the Sound sheet, `server.sound`). Each plays once per event per
-// day; what has played is kept in localStorage so a redeploy's reload doesn't
-// replay it. Never at night.
+// For every timed thing on the board (school run, bedtime, each calendar event):
+// a gentle warning 15 minutes before, a sound plus a banner that slides in and
+// the Next-up card turning warm; then the alarm at its start, a louder sound and
+// a full-screen card until someone taps it. Which sound and how loud is the
+// family's, per alarm type (the Sound sheet, `server.sound`). Each plays once per
+// thing per day; what has played is kept in localStorage so a redeploy's reload
+// doesn't replay it. Never at night.
 // Silk only lets audio start after a tap, which the keep-alive's first tap
 // already gives the page; a cue the browser refuses is still marked played, so
 // it can't go off stale when someone finally touches the board.
@@ -1975,7 +1990,7 @@ function playSound(sound, level) {
     a.play().catch(() => {});
   } catch {}
 }
-/** Play the cue ('announce' | 'alarm') an alarm of this type gets. */
+/** Play the cue ('warning' | 'alarm') an alarm of this type gets. */
 function playCue(name, type = 'event') {
   const { sound, level } = resolveSound(server?.sound, type, stageOf(name));
   playSound(sound, level);
@@ -1996,15 +2011,44 @@ function chimeCheck() {
   const day = dayKey(d);
   if (chimes.day !== day) chimes = { day, played: loadPlayed(day) };
   if (isNight(d) || !server) return;
-  const up = nextUp();
   // Only real events ring: never one the dummy content is standing in for.
-  const source = up?.id === 'leave' ? 'leave-by' : up?.id === 'bedtime' ? 'bedtime' : 'schedule';
-  if (up && !server.panels?.[source]) return;
-  const { cue, mark } = cueFor(up && { key: `${up.id}@${up.start}`, mins: up.mins }, chimes.played);
+  const items = timedItems().filter((e) => server.panels?.[e.source]).map((e) => ({ ...e, key: `${e.id}@${e.start}` }));
+  const { cue, items: hit, mark } = cueFor(items, minutesOfDay(d), chimes.played);
   if (!cue) return;
   mark.forEach((m) => chimes.played.add(m));
   try { localStorage.setItem('wallboard.chimes', JSON.stringify({ day, played: [...chimes.played] })); } catch {}
-  playCue(cue, typeOf(up.id));
+  playCue(cue, typeOf(hit[0].id));
+  showAlert(cue, hit, hit[0].start - minutesOfDay(d));
+}
+
+// The visual half. The warning is a banner that never takes a tap and leaves by
+// itself; the alarm covers the board until it is tapped (or ALARM_SHOW_MS).
+let alertTimer = null;
+function showAlert(cue, items, mins) {
+  const el = $('ev-alert');
+  clearTimeout(alertTimer);
+  const who = ORDER.filter((id) => items.some((e) => e.who?.includes(id)));
+  for (const e of items) for (const id of e.who ?? []) if (!who.includes(id)) who.push(id);
+  const big = cue === 'alarm';
+  const avs = who.map((id) => avatar(id, big ? 72 : 52, big ? 30 : 20)).join('');
+  el.className = `ev-alert ev-${cue}`;
+  el.innerHTML = alertHtml(cue, alertText(items, Math.max(0, mins)), avs);   // fresh elements: the entrance replays
+  el.hidden = false;
+  alertTimer = setTimeout(hideAlert, big ? ALARM_SHOW_MS : WARNING_SHOW_MS);
+}
+function hideAlert() {
+  clearTimeout(alertTimer);
+  const el = $('ev-alert');
+  el.hidden = true;
+  el.innerHTML = '';
+}
+/** Try one from the console or the URL: the next timed thing (or a made-up one), as if it were time. */
+function testAlert(cue = 'alarm') {
+  const t = minutesOfDay(now());
+  const next = timedItems().filter((e) => e.start > t).sort((a, b) => a.start - b.start)[0]
+    ?? { id: 'test', start: t, who: ['mariko', 'sarina'], icon: 'clock', label: 'Next up', title: 'Swimming' };
+  playCue(cue, typeOf(next.id));
+  showAlert(cue, [next], cue === 'alarm' ? 0 : WARN_MIN);
 }
 
 // ---- Eva (CLAUDE.md "Eva bubble") ----------------------------------------------
@@ -2255,6 +2299,7 @@ $('stage').addEventListener('click', (e) => {
   switch (el.dataset.action) {
     case 'wake': return show('active', { dim: view === 'night' });
     case 'celebrate': return celebrate();
+    case 'alarm-off': return hideAlert();
     case 'week': return party('week', 'confetti');
     case 'weather': return rotateWeather();
     case 'home': return show(resting());
@@ -2449,7 +2494,7 @@ addEventListener('pointerup', () => {
   goFullscreen();
   armKeepAlive();
   const test = q.get('sound');
-  if (test === 'announce' || test === 'alarm') playCue(test);
+  if ((test === 'warning' || test === 'alarm') && $('ev-alert').hidden) testAlert(test);
 });
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon, 32);
@@ -2458,7 +2503,7 @@ applyTheme(false);
 applyHoliday();
 if (q.get('debug')) {
   setInterval(fit, 5000);   // keep the keep-alive status in the debug line fresh
-  window.wb = { nextPhoto, applyTheme, evaNew: evaReplay, chime: playCue, sound: playSound,
+  window.wb = { nextPhoto, applyTheme, evaNew: evaReplay, chime: playCue, alert: testAlert, sound: playSound,
     party: (k) => party('count', KINDS[k][2], heroHtml(k, now().getFullYear() + 1)),
     hanamaru: (who = 'mariko') => hanamaru(person(who).name) };   // wb.hanamaru('sarina')   // wb.party('christmas')   // step photos / themes / Eva from the console
 }
