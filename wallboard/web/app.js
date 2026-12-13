@@ -8,7 +8,7 @@
 //   ?debug=1                     show Silk's viewport size — DESIGN.md asks to confirm it
 //   ?eva=new                     replay Eva's new-message arrival a moment after load
 //                                (with the dummy message if nothing was pushed)
-//   ?sound=off                   no countdown chimes; ?sound=announce|alarm plays that
+//   ?sound=off                   no countdown chimes or hanamaru jingle; ?sound=announce|alarm plays that
 //                                cue on every tap (to hear it on the Echo's speaker)
 //   ?week=1                      show the Sunday "This week" card on any day (ASC-36);
 //                                ?week=demo with sample numbers instead of the board's
@@ -25,6 +25,7 @@ import { comingUp, shownAt } from './comingup.js';
 import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holiday.js';
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { wav, cueFor } from './chime.js';
+import { HANAMARU_MS, hanamaruHtml, isHanamaru, renderJingle } from './hanamaru.js';
 import { LEVEL_STEP, renderAlarm, resolve as resolveSound, stageOf, typeOf, withChange } from './sounds.js';
 import { soundSheet } from './soundview.js';
 import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel, showWeek, toCheer } from './week.js';
@@ -2034,7 +2035,7 @@ function evaCurrent() {
 }
 
 const evaExpr = (spot) => spot === EVA.night ? 'sleepy'
-  : evaArriving || Date.now() < partyUntil ? 'excited'
+  : evaArriving || Date.now() < partyUntil || Date.now() < hanamaruUntil ? 'excited'
   : evaMsg?.mood ?? 'happy';
 
 function evaFace() {
@@ -2162,13 +2163,51 @@ function tapChore(id) {
   const next = !c.done;
   fresh = next ? id : null;
   setChore(id, next);
+  if (isHanamaru(c)) { if (next) hanamaru(person(c.who).name); else endHanamaru(); }
   const g = choreGroups().find((x) => x.items.some((i) => i.id === id));
   showToast({
     ok: next,
     title: `${c.title} — ${next ? 'done' : 'back to to-do'}`,
     sub: `${g.p.name} · ${g.all ? 'all done for today' : `${g.n} of ${g.items.length}`}`,
-    undo: () => { fresh = null; setChore(id, !next); },
+    undo: () => { fresh = null; setChore(id, !next); if (next && isHanamaru(c)) endHanamaru(); },
   });
+}
+
+// ---- hanamaru (ASC-166, web/hanamaru.js) ---------------------------------------
+//
+// Ticking the hanamaru homework done draws a teacher's 花丸 over the whole
+// screen with a happy jingle. The overlay never takes a tap (pointer-events:
+// none), so the toast's Undo stays live under it; Undo, or un-ticking, ends it.
+
+let hanamaruUntil = 0;
+let hanamaruTimer = null;
+let jingleUrl = null;
+function hanamaru(name) {
+  const el = $('hm-party');
+  clearTimeout(hanamaruTimer);
+  hanamaruUntil = Date.now() + HANAMARU_MS;
+  el.innerHTML = hanamaruHtml(name);                    // fresh elements: a second tick replays from the start
+  el.hidden = false;
+  evaFace();
+  if (q.get('sound') !== 'off') {
+    try {
+      jingleUrl ??= URL.createObjectURL(new Blob([wav(renderJingle())], { type: 'audio/wav' }));
+      playing?.pause();
+      const a = new Audio(jingleUrl);
+      playing = a;
+      a.play().catch(() => {});
+    } catch {}
+  }
+  hanamaruTimer = setTimeout(endHanamaru, HANAMARU_MS);
+}
+function endHanamaru() {
+  if (!hanamaruUntil) return;
+  clearTimeout(hanamaruTimer);
+  hanamaruUntil = 0;
+  $('hm-party').hidden = true;
+  $('hm-party').innerHTML = '';
+  if (playing && jingleUrl && playing.src === jingleUrl) playing.pause();
+  evaFace();
 }
 
 // One Mark paid in flight per person: a second tap while the first is pending
@@ -2420,7 +2459,8 @@ applyHoliday();
 if (q.get('debug')) {
   setInterval(fit, 5000);   // keep the keep-alive status in the debug line fresh
   window.wb = { nextPhoto, applyTheme, evaNew: evaReplay, chime: playCue, sound: playSound,
-    party: (k) => party('count', KINDS[k][2], heroHtml(k, now().getFullYear() + 1)) };   // wb.party('christmas')   // step photos / themes / Eva from the console
+    party: (k) => party('count', KINDS[k][2], heroHtml(k, now().getFullYear() + 1)),
+    hanamaru: (who = 'mariko') => hanamaru(person(who).name) };   // wb.hanamaru('sarina')   // wb.party('christmas')   // step photos / themes / Eva from the console
 }
 fit();
 show(resting());

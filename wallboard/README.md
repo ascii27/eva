@@ -37,9 +37,9 @@ npm run seed         # push the dummy chore list (WALLBOARD_URL, HERMES_TOKEN);
 ```
 
 Testing switches on the board URL: `?time=7:42` fakes the clock, `?mode=ambient|active|night`
-pins a view, `?theme=day|evening` pins a theme, `?eva=new` replays Eva's new-message arrival, `?week=1` shows Sunday's "This week" card on any day (`?week=demo` with sample numbers), `?sound=off` mutes the countdown chimes and
+pins a view, `?theme=day|evening` pins a theme, `?eva=new` replays Eva's new-message arrival, `?week=1` shows Sunday's "This week" card on any day (`?week=demo` with sample numbers), `?sound=off` mutes the countdown chimes (and the hanamaru jingle) and
 `?sound=announce|alarm` plays one on every tap (a calendar event's, with the Sound sheet's settings), `?debug=1` shows Silk's real viewport size and
-keep-alive status (and exposes `wb.nextPhoto()`, `wb.chime('announce'|'alarm', 'leave'|'bedtime'|'event')` and `wb.sound('<sound id>', <level>)` in the console).
+keep-alive status (and exposes `wb.nextPhoto()`, `wb.chime('announce'|'alarm', 'leave'|'bedtime'|'event')` and `wb.sound('<sound id>', <level>)` and `wb.hanamaru('<who>')`, the hanamaru-homework celebration, in the console).
 
 ## Why hermes pushes and the board never pulls
 
