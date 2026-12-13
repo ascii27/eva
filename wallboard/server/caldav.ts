@@ -108,7 +108,7 @@ export class CalDav {
     const h = await this.propfind(hUrl, 1, '<d:resourcetype/><c:supported-calendar-component-set/>');
     const list = responses(h.text)
       .filter((x) => { const rt = inner(x.xml, 'resourcetype'); return rt != null && has(rt, 'calendar'); })
-      .filter((x) => { const s = inner(x.xml, 'supported-calendar-component-set'); return s == null || /name="VEVENT"/i.test(s); })
+      .filter((x) => { const s = inner(x.xml, 'supported-calendar-component-set'); return s == null || /name=["']VEVENT["']/i.test(s); })
       .map((x) => new URL(x.href, h.url).href);
     this.cals = { at: Date.now(), list };
     return list;

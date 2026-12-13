@@ -26,7 +26,8 @@ function fakeICloud(opts: { files: Record<string, { ics: string; etag: string }>
     if (method === 'PROPFIND' && url === `${H}/123/calendars/`) {
       return res(207, `<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><response><href>/123/calendars/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response>`
         + `<response><href>/123/calendars/tasks/</href><propstat><prop><resourcetype><collection/><C:calendar/></resourcetype><C:supported-calendar-component-set><C:comp name="VTODO"/></C:supported-calendar-component-set></prop></propstat></response>`
-        + `<response><href>/123/calendars/family/</href><propstat><prop><resourcetype><collection/><C:calendar/></resourcetype><C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set></prop></propstat></response></multistatus>`);
+        // As iCloud writes it (seen 2026-12-13): default namespaces on each element, single-quoted names.
+        + `<response xmlns="DAV:"><href>/123/calendars/family/</href><propstat><prop><resourcetype xmlns="DAV:"><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype><supported-calendar-component-set xmlns="urn:ietf:params:xml:ns:caldav"><comp name='VEVENT' xmlns='urn:ietf:params:xml:ns:caldav'/></supported-calendar-component-set></prop></propstat></response></multistatus>`);
     }
     const path = url.replace(H, '');
     if (method === 'GET') {
