@@ -1167,3 +1167,32 @@ p.mp-sn { margin: 4px 0 0; }
 .snd-tile:active { transform: scale(.97); }
 .snd-tile.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .snd-tile.inherit { border: 2px dashed var(--accent); color: var(--accent); }
+
+/* Hanamaru homework done (ASC-166). Drafted straight into web/ like the
+   holidays (no design file yet); the timeline matches web/hanamaru.js's
+   jingle: card pops in (0–.45 s), spiral drawn (.35–.95 s), petals drawn
+   (.95–1.95 s), lands with a wobble, a petal burst and the words (2 s), holds,
+   fades out by 4.8 s (HANAMARU_MS). The card stays clear of the toast, which
+   sits over it and keeps its Undo. Red is the teacher's pen. */
+.hm-party{position:absolute;inset:0;z-index:4;pointer-events:none;display:flex;align-items:center;justify-content:center;padding-bottom:170px;background:rgba(29,23,18,.32);animation:hm-veil 4.8s ease forwards}
+.hm-party[hidden]{display:none}
+@keyframes hm-veil{0%{opacity:0}6%{opacity:1}88%{opacity:1}100%{opacity:0}}
+.hm-card{position:relative;width:640px;padding:40px 0 44px;border-radius:48px;background:#fffaf1;border:1px solid #c9b89c;box-shadow:var(--toast-shadow);display:flex;flex-direction:column;align-items:center;gap:6px;color:#d8283a;animation:hm-pop .45s cubic-bezier(.3,.7,.2,1.3) both}
+@keyframes hm-pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+.hm-stamp{display:block;overflow:visible;animation:hm-land .7s ease-out 1.95s both}
+@keyframes hm-land{0%{transform:scale(1) rotate(0)}25%{transform:scale(1.1) rotate(-8deg)}50%{transform:scale(1.04) rotate(6deg)}75%{transform:scale(1.02) rotate(-3deg)}100%{transform:scale(1) rotate(0)}}
+.hm-spiral,.hm-petals{stroke-dasharray:1;stroke-dashoffset:1}
+.hm-spiral{animation:hm-draw .6s cubic-bezier(.4,0,.6,1) .35s forwards}
+.hm-petals{animation:hm-draw 1s linear .95s forwards}
+@keyframes hm-draw{to{stroke-dashoffset:0}}
+.hm-burst{position:absolute;left:50%;top:260px;width:0;height:0}
+.hm-bit{position:absolute;left:0;top:0;opacity:0;transform:translate(-50%,-50%);animation:hm-bit 1.4s cubic-bezier(.15,.7,.3,1) forwards}
+@keyframes hm-bit{0%{opacity:1;transform:translate(-50%,-50%) scale(.4) rotate(0)}70%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1) rotate(var(--r))}}
+.hm-word{font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",var(--font-sans);font-size:84px;line-height:96px;font-weight:700;color:#d8283a;animation:hm-word .45s cubic-bezier(.3,.7,.2,1.4) 1.95s both}
+.hm-who{font-size:34px;line-height:42px;font-weight:700;color:#1d1712;animation:hm-word .45s ease-out 2.1s both}
+@keyframes hm-word{from{opacity:0;transform:translateY(16px) scale(.85)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .hm-card,.hm-stamp,.hm-word,.hm-who,.hm-spiral,.hm-petals{animation:none}
+  .hm-spiral,.hm-petals{stroke-dashoffset:0}
+  .hm-bit{display:none}
+}
