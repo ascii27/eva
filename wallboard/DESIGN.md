@@ -99,12 +99,13 @@ Layout is chosen per photo by aspect ratio (width ÷ height), checked once when 
 - Faces: the clock sits over the portrait; if face boxes become available, prefer crops that keep the face below the clock.
 - Mockup: `design/PaperPortraitSingle.dc.html` (left half, right blank). `PaperPortraitPair.dc.html` is superseded — pairing was dropped. Placeholders `assets/portrait-a.svg`, `assets/portrait-b.svg`.
 
-## Countdown chimes (ASC-32, decided 2026-11-17, `web/chime.js`)
-- When the "Next up" card starts counting down (school run 45 min before, bedtime 30, a calendar event 60), the board plays a short robot **beep boop… bip!** (~0.5 s).
-- At **5 minutes** out it plays a cute music-box **alarm**: a rising C-major arpeggio twice, ending on a held high C (~2.8 s). A card that first appears inside 5 minutes plays the alarm alone.
+## Countdown chimes (ASC-32, decided 2026-11-17; two stages since ASC-167, 2026-12-13; `web/chime.js`)
+- **Two stages for every timed thing** (school run, bedtime, each timed calendar event; Michael via Eva, ASC-167): a gentle **warning 15 minutes before**, and the **alarm at the start time**. Each is a sound and a visual, and the two are told apart: the warning is amber and quiet, the alarm red and loud. (Before: a chime when the Next-up card appeared, and the alarm at 5 minutes out.)
+- **Warning:** the "15-minute warning" sound, a banner that slides in at the top of the stage for 30 s (never takes a tap), and the Next-up card turning amber until the start. A thing first seen inside the 15 minutes still gets its warning, late.
+- **Alarm:** the "Alarm" sound and a full-screen card ("Time to leave!", "Time for bed!", or "Starting now" with the event's name) that stays up until tapped, or 2 minutes. A missed start minute still rings for 3 minutes after. Things starting the same minute share one cue and one card.
 - Each cue plays **once per event per day**, remembered across reloads. Never in night mode, and never for dummy content.
 - Synthesized in the page (no audio files). Silk only allows sound after the board has been tapped once, which the keep-alive's first tap already does; after a reload, sound resumes on the next tap.
-- **Chosen by the family (ASC-124, 2026-12-06).** The kids found the chimes easy to miss, so the sound and loudness of each alarm are settings: a default for the first warning and the 5-minute warning, each overridable per alarm type (school run, bedtime, calendar). The defaults are louder than before: beep boop at "Can't miss it" (plays twice), music box at "Drop everything". See wallboard/CLAUDE.md "Alarm sounds".
+- **Chosen by the family (ASC-124, 2026-12-06).** The kids found the chimes easy to miss, so the sound and loudness of each alarm are settings: a default for the first warning and the 5-minute warning (since ASC-167: the 15-minute warning and the alarm), each overridable per alarm type (school run, bedtime, calendar). The defaults are louder than before: beep boop at "Can't miss it" (plays twice), music box at "Drop everything". See wallboard/CLAUDE.md "Alarm sounds".
 
 ## Always-on / burn-in
 - Memory photo crossfades every 3–5 min (CSS opacity transition, pre-sized JPEGs ≤ 1920 px, dimmed with a flat 62% overlay — no blur filters).

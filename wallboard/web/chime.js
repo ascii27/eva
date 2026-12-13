@@ -1,5 +1,5 @@
-// Countdown sounds (ASC-32): a cute robot "beep boop" when the Next-up card
-// starts counting down, and a little music-box alarm at five minutes out.
+// Countdown sounds (ASC-32; two stages since ASC-167): a gentle warning 15
+// minutes before every timed thing on the board, and the alarm at its start.
 //
 // Generated, not recorded, like the desk's wake earcons (src/speech/earcon.ts):
 // no asset, no loader, nothing for Silk to fetch or decode. Pure PCM maths plus
@@ -7,7 +7,8 @@
 // only owns the Audio element and the clock.
 
 export const RATE = 22050;
-export const ALARM_MIN = 5;          // the alarm fires at this many minutes out
+export const WARN_MIN = 15;          // the warning fires this many minutes before the start
+export const LATE_MIN = 3;           // an alarm still rings this many minutes after it (a missed tick, a late wake)
 
 /**
  * A cue is a list of notes played back to back. `shape` picks the voice:
@@ -121,20 +122,31 @@ export function wav(pcm, rate = RATE) {
 }
 
 /**
- * Which cue to play now, if any, for the Next-up card `up` (`{key, mins}` or
- * null), given the set of cues already played today (`"<key>:announce"`,
- * `"<key>:alarm"`). Returns `{cue, mark}`: the cue to play (or null) and the
- * entries to add to the set.
+ * Which cue to play now, if any (ASC-167). `items` are today's timed things,
+ * `{key, start}` with `start` in minutes of the day, `t` is now in minutes of the
+ * day, and `played` the cues already played today (`"<key>:warning"`,
+ * `"<key>:alarm"`). Returns `{cue, items, mark}`: the cue to play (or null), the
+ * items it is for (all starting the same minute, so they share one alarm), and
+ * every entry to add to the set.
  *
- * - The card appearing with more than ALARM_MIN to go: announce, once.
- * - ALARM_MIN or less to go: the alarm, once. If the card first shows up already
- *   that close (an event added late, a board switched on late), the alarm plays
- *   alone — the announce is marked as done so it can't follow it.
- * Played-ness is per event key, so two events in one window each get theirs.
+ * - WARN_MIN or less to go: the warning, once. A thing added (or a board woken)
+ *   inside the window still gets its warning, late.
+ * - At the start, and up to LATE_MIN after it: the alarm, once. It marks the
+ *   warning too, so a warning can never follow its own alarm.
+ * - An alarm beats a warning; between two of a kind, the sooner start wins. The
+ *   one not played this minute is not marked, so it plays on the next check.
+ * Played-ness is per item key (id and start), so a moved event rings again.
  */
-export function cueFor(up, played) {
-  if (!up || !(up.mins > 0)) return { cue: null, mark: [] };
-  const a = `${up.key}:announce`, z = `${up.key}:alarm`;
-  if (up.mins <= ALARM_MIN) return played.has(z) ? { cue: null, mark: [] } : { cue: 'alarm', mark: [a, z] };
-  return played.has(a) ? { cue: null, mark: [] } : { cue: 'announce', mark: [a] };
+export function cueFor(items, t, played) {
+  let best = null;
+  for (const it of items ?? []) {
+    const mins = it.start - t;
+    const cue = mins <= 0 && mins > -LATE_MIN ? 'alarm' : mins > 0 && mins <= WARN_MIN ? 'warning' : null;
+    if (!cue || played.has(`${it.key}:${cue}`)) continue;
+    if (!best || (cue === 'alarm' && best.cue !== 'alarm') || (cue === best.cue && it.start < best.start)) best = { cue, start: it.start };
+  }
+  if (!best) return { cue: null, items: [], mark: [] };
+  const hit = items.filter((it) => it.start === best.start && !played.has(`${it.key}:${best.cue}`));
+  const mark = hit.flatMap((it) => (best.cue === 'alarm' ? [`${it.key}:warning`, `${it.key}:alarm`] : [`${it.key}:warning`]));
+  return { cue: best.cue, items: hit, mark };
 }

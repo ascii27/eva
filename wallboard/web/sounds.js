@@ -155,13 +155,14 @@ export function renderAlarm(soundId, level, rate = RATE) {
 
 export const TYPES = [
   { id: 'default', name: 'Every alarm' },
-  { id: 'leave', name: 'School run', starts: 45 },
-  { id: 'bedtime', name: 'Bedtime', starts: 30 },
-  { id: 'event', name: 'Calendar', starts: 60 },
+  { id: 'leave', name: 'School run' },
+  { id: 'bedtime', name: 'Bedtime' },
+  { id: 'event', name: 'Calendar' },
 ];
 export const STAGES = [
-  { id: 'first', name: 'First warning' },
-  { id: 'final', name: '5 minutes to go' },
+  // Ids kept from ASC-124 (they are stored); the timing is ASC-167's.
+  { id: 'first', name: '15-minute warning' },
+  { id: 'final', name: 'Alarm' },
 ];
 
 /** Mirrors server/sound.ts DEFAULT_SOUND: what plays before the server says otherwise. */
