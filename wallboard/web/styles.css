@@ -624,6 +624,42 @@ button { font-family: var(--font-sans); color: inherit; border: 0; cursor: point
 .mc-date { font-family: var(--font-display); font-size: 36px; line-height: 44px; font-weight: 600; }
 .mc-list { min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
 
+/* Each row's alarms, and tapping a row to change it (ASC-168). */
+.mc-list .ev { padding: 10px 16px; }
+.mc-list button.ev { width: 100%; flex: none; background: none; text-align: left; align-items: flex-start; transition: transform .12s ease, background .12s ease; }
+.mc-list button.ev:active { transform: scale(.98); background: var(--surface-200); }
+.mc-list .ev.routine .title { color: var(--ink-muted); }
+.mc-list .ev .meta { flex-wrap: wrap; row-gap: 6px; }
+.mc-go { flex: none; align-self: center; display: flex; color: var(--ink-faint); }
+.mc-al { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; font-size: 18px; line-height: 24px; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc-al.off { color: var(--ink-faint); font-weight: 500; }
+.mc-edit { align-self: flex-start; padding: 0 12px; border-radius: 999px; font-size: 16px; line-height: 26px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.mc-edit.failed { background: var(--surface-200); color: var(--alert); }
+.mc-blk.edited { border-style: dashed; border-color: var(--accent); }
+
+/* The editor: the event left, its alarms right. */
+.mce { gap: 48px; }
+.mce-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mce-ev { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.mce-in { width: 100%; }
+.mce-step { display: flex; flex-direction: column; gap: 10px; }
+.mce-row { display: flex; align-items: center; gap: 20px; }
+.mce-val { min-width: 220px; text-align: center; font-family: var(--font-display); font-size: 36px; line-height: 44px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mce-times { display: flex; gap: 48px; }
+.mce-times .mce-val { min-width: 120px; }
+.mce-row .round-btn[disabled] { opacity: .4; }
+.mce-fact { display: flex; align-items: center; gap: 16px; font-size: 26px; line-height: 34px; }
+.mce-note { margin: 0; font-size: 22px; line-height: 30px; color: var(--ink-muted); }
+.mce-foot { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px; }
+.mce-st.pending, .mce-st.done { color: var(--accent); }
+.mce-st.failed { color: var(--alert); }
+.mce-alarms { width: 680px; flex: none; padding: 24px 28px; border-radius: 24px; background: var(--surface-200); display: flex; flex-direction: column; gap: 28px; }
+.mce-alarms .eyebrow { display: flex; align-items: center; gap: 10px; }
+.mce-al { display: flex; flex-direction: column; gap: 12px; }
+.mce-alarms .evd-day { background: var(--surface-100); }
+.mce-alarms .evd-day.on { background: var(--accent); }
+.mce-when { font-size: 22px; line-height: 28px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
 /* Week: seven columns, an all-day row, then the hours (7:00–21:00 unless an event is outside them). */
 .mc-week { flex: 1; min-width: 0; display: grid; grid-template-columns: 76px repeat(7, minmax(0, 1fr)); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 8px; row-gap: 10px; }
 .mc-wh { display: flex; align-items: center; gap: 8px; padding-left: 2px; }

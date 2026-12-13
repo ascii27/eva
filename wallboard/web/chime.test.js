@@ -109,3 +109,13 @@ test('cueFor: each item has its own cues, and a moved one rings again', () => {
   assert.equal(cueFor([{ key: 'swim@600', start: T }], T, played).cue, null);
   assert.equal(cueFor([{ key: 'swim@630', start: T + 30 }], T + 15, played).cue, 'warning');
 });
+
+test('cueFor (ASC-168): each item\'s own warning lead, no warning, or no alarm', () => {
+  const items = [{ key: 'a', start: 600, warn: 30 }, { key: 'b', start: 700, warn: null }, { key: 'c', start: 800, alarm: false }];
+  assert.equal(cueFor(items, 570, new Set()).cue, 'warning');
+  assert.equal(cueFor(items, 569, new Set()).cue, null);
+  assert.equal(cueFor(items, 690, new Set()).cue, null);
+  assert.equal(cueFor(items, 700, new Set()).cue, 'alarm');
+  assert.equal(cueFor(items, 790, new Set()).cue, 'warning');
+  assert.equal(cueFor(items, 800, new Set(['c:warning'])).cue, null);
+});

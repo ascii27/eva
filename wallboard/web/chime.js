@@ -129,8 +129,10 @@ export function wav(pcm, rate = RATE) {
  * items it is for (all starting the same minute, so they share one alarm), and
  * every entry to add to the set.
  *
- * - WARN_MIN or less to go: the warning, once. A thing added (or a board woken)
- *   inside the window still gets its warning, late.
+ * - WARN_MIN or less to go (or the item's own `warn`, ASC-168; null is no
+ *   warning): the warning, once. A thing added (or a board woken) inside the
+ *   window still gets its warning, late.
+ * - `alarm: false` on an item switches its alarm at the start off (ASC-168).
  * - At the start, and up to LATE_MIN after it: the alarm, once. It marks the
  *   warning too, so a warning can never follow its own alarm.
  * - An alarm beats a warning; between two of a kind, the sooner start wins. The
@@ -141,7 +143,8 @@ export function cueFor(items, t, played) {
   let best = null;
   for (const it of items ?? []) {
     const mins = it.start - t;
-    const cue = mins <= 0 && mins > -LATE_MIN ? 'alarm' : mins > 0 && mins <= WARN_MIN ? 'warning' : null;
+    const warn = it.warn === undefined ? WARN_MIN : it.warn;
+    const cue = mins <= 0 && mins > -LATE_MIN ? (it.alarm === false ? null : 'alarm') : warn != null && mins > 0 && mins <= warn ? 'warning' : null;
     if (!cue || played.has(`${it.key}:${cue}`)) continue;
     if (!best || (cue === 'alarm' && best.cue !== 'alarm') || (cue === best.cue && it.start < best.start)) best = { cue, start: it.start };
   }

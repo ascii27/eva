@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarPanels, httpsUrl, monthPanel, iconOf, parsePeople, personOf, whoFor, whoOf } from './calendar.ts';
+import { calendarPanels, httpsUrl, monthPanel, routinePanel, iconOf, parsePeople, personOf, whoFor, whoOf } from './calendar.ts';
 
 // Synthetic feed — never the family's real calendar.
 const LA = `BEGIN:VTIMEZONE
@@ -45,9 +45,9 @@ test('timed events today, in Tokyo time, sorted; all-day first', () => {
   );
   const p = calendarPanels(ics, at('2026-11-16T07:00:00'));
   assert.deepEqual(calOnly(p), [
-    { id: '2026-11-16-allday-キッズ振替休業', start: null, allDay: true, title: 'キッズ振替休業', who: ['mariko', 'sarina'], icon: 'calendar', sub: '' },
-    { id: '2026-11-16-9:30-Dentist', start: '9:30', end: '10:00', title: 'Dentist', who: [], icon: 'tooth', sub: '' },
-    { id: '2026-11-16-15:00-さりな ピアノ', start: '15:00', end: '16:00', title: 'さりな ピアノ', who: ['sarina'], icon: 'music', sub: 'Music school' },
+    { id: '2026-11-16-allday-キッズ振替休業', start: null, allDay: true, title: 'キッズ振替休業', who: ['mariko', 'sarina'], icon: 'calendar', sub: '', key: 'c' },
+    { id: '2026-11-16-9:30-Dentist', start: '9:30', end: '10:00', title: 'Dentist', who: [], icon: 'tooth', sub: '', key: 'a' },
+    { id: '2026-11-16-15:00-さりな ピアノ', start: '15:00', end: '16:00', title: 'さりな ピアノ', who: ['sarina'], icon: 'music', sub: 'Music school', key: 'b' },
   ]);
   // Tomorrow is a list: its events with the 7:55 school run among them, in order.
   assert.deepEqual(p.tomorrow.map((e) => `${e.start} ${e.title}`), ['7:30 Not today', '7:55 School']);
@@ -167,8 +167,8 @@ test('month panel (ASC-41): last month to next month, all-day repeated per day, 
     '2026-12-30 all-day Ski',
     '2026-12-31 all-day Ski',
   ]);
-  assert.deepEqual(m[1], { date: '2026-11-23', start: '17:00', end: '18:00', title: 'さりな スイミング', who: ['sarina'], icon: 'swim' });
-  assert.deepEqual(m[2], { date: '2026-11-30', start: null, allDay: true, title: 'まりこ trip', who: ['mariko'], icon: 'calendar' });
+  assert.deepEqual(m[1], { date: '2026-11-23', start: '17:00', end: '18:00', title: 'さりな スイミング', who: ['sarina'], icon: 'swim', key: `w@${Date.parse('2026-11-23T17:00:00+09:00')}`, repeats: true });
+  assert.deepEqual(m[2], { date: '2026-11-30', start: null, allDay: true, title: 'まりこ trip', who: ['mariko'], icon: 'calendar', key: 'trip', span: true });
   assert.ok(!m.some((e) => e.title === 'Bedtime' || e.title === 'School'));
   assert.deepEqual(monthPanel(null, at('2026-11-26T12:00:00')), []);
 });
@@ -177,4 +177,35 @@ test('month panel spans a year boundary', () => {
   const ics = cal(ev('UID:nov\nDTSTART;TZID=Asia/Tokyo:20261130T100000\nSUMMARY:Nov'), ev('UID:dec\nDTSTART;TZID=Asia/Tokyo:20261201T100000\nSUMMARY:Dec'),
     ev('UID:feb\nDTSTART;TZID=Asia/Tokyo:20270228T100000\nSUMMARY:Feb'), ev('UID:mar\nDTSTART;TZID=Asia/Tokyo:20270301T100000\nSUMMARY:Mar'));
   assert.deepEqual(monthPanel(ics, at('2027-01-15T12:00:00')).map((e) => e.title), ['Dec', 'Feb']);
+});
+
+test('keys (ASC-168): the UID, plus the original start for an occurrence; a moved occurrence keeps its key', () => {
+  const ics = cal(
+    ev('UID:w\nDTSTART;TZID=Asia/Tokyo:20261123T170000\nDTEND;TZID=Asia/Tokyo:20261123T180000\nRRULE:FREQ=WEEKLY;COUNT=3\nSUMMARY:Swim'),
+    // The second week's swim moved to Wednesday 16:00.
+    ev('UID:w\nRECURRENCE-ID;TZID=Asia/Tokyo:20261130T170000\nDTSTART;TZID=Asia/Tokyo:20261202T160000\nDTEND;TZID=Asia/Tokyo:20261202T170000\nSUMMARY:Swim'),
+    ev('UID:one\nDTSTART;TZID=Asia/Tokyo:20261125T090000\nSUMMARY:Dentist'),
+  );
+  const m = monthPanel(ics, at('2026-11-26T12:00:00'));
+  const ms = (iso: string) => Date.parse(`${iso}+09:00`);
+  assert.deepEqual(m.map((e) => [e.date, e.start, e.key]), [
+    ['2026-11-23', '17:00', `w@${ms('2026-11-23T17:00:00')}`],
+    ['2026-11-25', '9:00', 'one'],
+    ['2026-12-02', '16:00', `w@${ms('2026-11-30T17:00:00')}`],
+    ['2026-12-07', '17:00', `w@${ms('2026-12-07T17:00:00')}`],
+  ]);
+  assert.equal(new Set(m.map((e) => e.key)).size, m.length);
+  const today = calendarPanels(ics, at('2026-11-25T08:00:00'));
+  assert.equal(today.schedule.find((e) => e.title === 'Dentist')?.key, 'one');
+});
+
+test('routine panel (ASC-168): school runs on weekdays and every bedtime, today to the end of next month', () => {
+  const r = routinePanel(at('2026-12-13T08:00:00'));   // a Sunday
+  assert.deepEqual(r.slice(0, 3), [
+    { date: '2026-12-13', id: 'bedtime', key: 'bedtime@2026-12-13', start: '20:30', title: 'Bedtime', who: ['mariko', 'sarina'], icon: 'moon' },
+    { date: '2026-12-14', id: 'leave', key: 'leave@2026-12-14', start: '7:55', title: 'Leave for school', who: ['mariko', 'sarina'], icon: 'bag' },
+    { date: '2026-12-14', id: 'bedtime', key: 'bedtime@2026-12-14', start: '20:30', title: 'Bedtime', who: ['mariko', 'sarina'], icon: 'moon' },
+  ]);
+  assert.equal(r.at(-1)?.date, '2027-01-31');
+  assert.equal(r.filter((e) => e.id === 'bedtime').length, 19 + 31);
 });

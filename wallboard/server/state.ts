@@ -21,6 +21,8 @@ import { firstOnOrAfter, nextAfter, parseSchedule, tokyoDay, type Schedule } fro
 import { weekReview, type WeekReview } from './week.ts';
 import { emptyMeals, mealsView, pruneMeals, reviveMeals, type MealsState, type MealsView } from './meals.ts';
 import { DEFAULT_SOUND, reviveSound, type SoundSettings } from './sound.ts';
+import { pruneAlarms, reviveAlarms, setAlarm, type AlarmChange, type Alarms } from './alarms.ts';
+import { editList, requestEdit, resolveEdit, reviveEdits, settleEdits, type Edit, type EditReport, type EditRequest, type Edits, type FeedEntry } from './edits.ts';
 import { planList, prune, requestAdd, requestRemove, resolve, revivePlans, type EventSnapshot, type Plan, type Plans, type Report } from './plans.ts';
 
 export interface ChoreDef {
@@ -81,6 +83,10 @@ export interface BoardState {
   meals: MealsState;
   /** The countdown alarms' sounds and levels (sound.ts, ASC-124). */
   sound: SoundSettings;
+  /** Per-event alarm settings that differ from the default (alarms.ts, ASC-168). */
+  alarms: Alarms;
+  /** Calendar edits from the month sheet, for hermes to make (edits.ts, ASC-168). */
+  edits: Edits;
 }
 
 export type Action =
@@ -99,13 +105,21 @@ export type Action =
   | { type: 'meals.set'; meals: MealsState }
   | { type: 'meals.prune'; at: number }
   /** Already validated by sound.ts parseSound. */
-  | { type: 'sound.set'; sound: SoundSettings };
+  | { type: 'sound.set'; sound: SoundSettings }
+  /** Already validated by alarms.ts parseAlarm. */
+  | { type: 'alarm.set'; change: AlarmChange }
+  | { type: 'alarms.prune'; at: number }
+  /** Already validated by edits.ts parseEdit; the caller checks editCheck first. */
+  | { type: 'edit.request'; request: EditRequest; at: number }
+  | { type: 'edit.resolve'; key: string; report: EditReport; at: number }
+  /** Drop edits the feed has caught up with, or whose days have passed. `feed` is the month panel. */
+  | { type: 'edits.settle'; feed: FeedEntry[] | null; at: number };
 
 /** Log `who` for a chore that belongs to nobody in particular. */
 const ANYONE = 'anyone';
 
 export function emptyState(logId: string): BoardState {
-  return { version: 0, logId, seq: 0, chores: [], log: [], panels: {}, plans: {}, meals: emptyMeals(), sound: structuredClone(DEFAULT_SOUND) };
+  return { version: 0, logId, seq: 0, chores: [], log: [], panels: {}, plans: {}, meals: emptyMeals(), sound: structuredClone(DEFAULT_SOUND), alarms: {}, edits: {} };
 }
 
 type NewEvent = LogEvent extends infer E ? (E extends LogEvent ? Omit<E, 'seq'> : never) : never;
@@ -275,7 +289,33 @@ export function apply(s: BoardState, a: Action): BoardState | null {
     }
     case 'sound.set':
       return JSON.stringify(a.sound) === JSON.stringify(s.sound) ? null : { ...s, version: s.version + 1, sound: a.sound };
+    case 'alarm.set': {
+      const alarms = setAlarm(s.alarms, a.change);
+      return alarms ? { ...s, version: s.version + 1, alarms } : null;
+    }
+    case 'alarms.prune': {
+      const alarms = pruneAlarms(s.alarms, tokyoDay(a.at));
+      return alarms ? { ...s, version: s.version + 1, alarms } : null;
+    }
+    case 'edit.request': {
+      const edits = requestEdit(s.edits, a.request, tokyoDay(a.at), a.at);
+      return edits && typeof edits === 'object' ? { ...s, version: s.version + 1, edits } : null;
+    }
+    case 'edit.resolve': {
+      const edits = resolveEdit(s.edits, a.key, a.report, a.at);
+      return edits && typeof edits === 'object' ? { ...s, version: s.version + 1, edits } : null;
+    }
+    case 'edits.settle': {
+      const edits = settleEdits(s.edits, a.feed, tokyoDay(a.at));
+      return edits ? { ...s, version: s.version + 1, edits } : null;
+    }
   }
+}
+
+/** Why an edit action would be refused (an error string, 'missing' or 'stale'), or null if it can go. */
+export function editCheck(s: BoardState, a: Extract<Action, { type: 'edit.request' | 'edit.resolve' }>): string | null {
+  const r = a.type === 'edit.request' ? requestEdit(s.edits, a.request, tokyoDay(a.at), a.at) : resolveEdit(s.edits, a.key, a.report, a.at);
+  return typeof r === 'string' ? r : null;
 }
 
 /** Why a plan action would be refused (an error string, 'missing' or 'stale'), or null if it can go. */
@@ -330,7 +370,7 @@ export function view(
   s: BoardState,
   at: number,
   cadenceGoals: string[] = [],
-): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview; meals: MealsView; sound: SoundSettings } {
+): { version: number; chores: ViewChore[]; balances: Record<string, Balance>; panels: Record<string, Panel>; plans: Plan[]; week: WeekReview; meals: MealsView; sound: SoundSettings; alarms: Alarms; edits: Edit[] } {
   const today = tokyoDay(at);
   const chores = s.chores.flatMap((c): ViewChore[] => {
     const done = c.doneOn === today;
@@ -339,7 +379,7 @@ export function view(
   });
   // Days that have passed are pruned at midnight; this hides them in the minute before that runs.
   const plans = planList(s.plans).filter((p) => p.day >= today);
-  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today, cadenceGoals), sound: s.sound };
+  return { version: s.version, chores, balances: balances(s), panels: s.panels, plans, week: weekReview(s, at), meals: mealsView(s.meals, today, cadenceGoals), sound: s.sound, alarms: s.alarms, edits: editList(s.edits) };
 }
 
 /** Events with seq > after, oldest first, plus what hermes needs to spot a reset board. */
@@ -430,5 +470,7 @@ export function reviveState(raw: unknown, newLogId: string): BoardState {
     plans: revivePlans(s.plans),
     meals: reviveMeals(s.meals),
     sound: reviveSound(s.sound),
+    alarms: reviveAlarms(s.alarms),
+    edits: reviveEdits(s.edits),
   };
 }

@@ -28,6 +28,12 @@ export interface Entry {
   /** A key in web/icons.js, guessed from the title (iconOf). */
   icon: string;
   sub: string;
+  /**
+   * The calendar entry's stable identity (ASC-168): its UID, plus the
+   * occurrence's original start for a repeating one. Survives a change of
+   * title, time or day, so an alarm setting or an edit follows the event.
+   */
+  key?: string;
 }
 
 export interface CalendarPanels {
@@ -41,6 +47,19 @@ export interface CalendarPanels {
   occasions: Occasion[];
   /** The month sheet (ASC-41): every calendar event from the 1st of last month to the end of next month. */
   month: MonthEntry[];
+  /** The routine's timed things from today to the end of next month (ASC-168), for the month sheet's day list and its alarms. */
+  routine: RoutineItem[];
+}
+
+/** The school run or bedtime on one day. `key` is what its alarm setting is stored under. */
+export interface RoutineItem {
+  date: string;
+  id: 'leave' | 'bedtime';
+  key: string;
+  start: string;
+  title: string;
+  who: string[];
+  icon: string;
 }
 
 /** One day's event on the month sheet. A multi-day all-day event repeats on each of its days. */
@@ -54,6 +73,12 @@ export interface MonthEntry {
   title: string;
   who: string[];
   icon: string;
+  /** The event's stable identity (Entry.key). */
+  key: string;
+  /** One occurrence of a repeating event: an edit changes this day only. */
+  repeats?: true;
+  /** An all-day event over several days: shown on each, edited in the calendar app. */
+  span?: true;
 }
 
 const TZ = 'Asia/Tokyo';
@@ -181,7 +206,7 @@ function subOf(location: string | null): string {
   return first.length > 40 ? `${first.slice(0, 39)}…` : first;
 }
 
-interface Occurrence { start: number; end: number; allDay: boolean; startDate: string; endDate: string; title: string; location: string | null; recurring: boolean; attendees: Attendee[] }
+interface Occurrence { key: string; start: number; end: number; allDay: boolean; startDate: string; endDate: string; title: string; location: string | null; recurring: boolean; attendees: Attendee[] }
 
 /** Every occurrence overlapping [from, to), recurring events expanded. */
 function occurrences(ics: string, from: number, to: number): Occurrence[] {
@@ -201,7 +226,7 @@ function occurrences(ics: string, from: number, to: number): Occurrence[] {
   }
 
   const out: Occurrence[] = [];
-  const push = (item: ICAL.Event, s: ICAL.Time, e: ICAL.Time | null, recurring = false) => {
+  const push = (item: ICAL.Event, s: ICAL.Time, e: ICAL.Time | null, recurring = false, occurrence: ICAL.Time | null = null) => {
     if (String(item.component.getFirstPropertyValue('status') ?? '').toUpperCase() === 'CANCELLED') return;
     const allDay = s.isDate;
     const start = allDay ? midnight(s.toString()) : toMs(s);
@@ -209,7 +234,11 @@ function occurrences(ics: string, from: number, to: number): Occurrence[] {
     const end = e ? (allDay ? midnight(e.toString()) : toMs(e)) : allDay ? start + DAY : start;
     if (end <= from && !(end === start && start >= from)) return;
     if (start >= to) return;
+    // The occurrence's original start, for a repeating event or a detached override.
+    const rid = occurrence ?? item.component.getFirstPropertyValue('recurrence-id');
+    const uid = String(item.component.getFirstPropertyValue('uid') ?? '');
     out.push({
+      key: rid ? `${uid}@${toMs(rid as ICAL.Time)}` : uid,
       start,
       end,
       allDay,
@@ -229,7 +258,7 @@ function occurrences(ics: string, from: number, to: number): Occurrence[] {
     for (let n = 0, t = it.next(); t && n < 10_000; n++, t = it.next()) {
       if (toMs(t) >= to) break;
       const d = ev.getOccurrenceDetails(t);
-      push(d.item, d.startDate, d.endDate, true);
+      push(d.item, d.startDate, d.endDate, true, d.recurrenceId);
     }
   }
   return out;
@@ -242,7 +271,7 @@ const hmKey = (hm: string) => { const [h, m] = hm.split(':').map(Number); return
  * merged with the routine (routine.ts). The leave-by is its own panel — the
  * board folds it into the schedule itself, inside its window.
  */
-export function calendarPanels(ics: string | null, now: Date, people?: Map<string, string>): Omit<CalendarPanels, 'month'> {
+export function calendarPanels(ics: string | null, now: Date, people?: Map<string, string>): Omit<CalendarPanels, 'month' | 'routine'> {
   const today = tokyoDate(now);
   const t0 = midnight(today);
   const tomorrow = tokyoDate(new Date(t0 + DAY + 1));
@@ -251,7 +280,7 @@ export function calendarPanels(ics: string | null, now: Date, people?: Map<strin
 
   const entry = (o: Occurrence): Entry => {
     const start = o.allDay ? null : tokyoHM(new Date(o.start));
-    const e: Entry = { id: `${o.startDate}-${start ?? 'allday'}-${o.title}`, start, title: o.title, who: whoFor(o.title, o.attendees, people), icon: iconOf(o.title), sub: subOf(o.location) };
+    const e: Entry = { id: `${o.startDate}-${start ?? 'allday'}-${o.title}`, start, title: o.title, who: whoFor(o.title, o.attendees, people), icon: iconOf(o.title), sub: subOf(o.location), key: o.key };
     // A same-day end only; past midnight the default (start + 60) is the better guess.
     if (!o.allDay && o.end > o.start && tokyoDate(new Date(o.end - 1)) === o.startDate) e.end = tokyoHM(new Date(o.end));
     if (o.allDay) e.allDay = true;
@@ -313,10 +342,12 @@ export function monthPanel(ics: string | null, now: Date, people?: Map<string, s
   const occ = occurrences(ics, midnight(first), midnight(after));
   const out: (MonthEntry & { ms: number })[] = [];
   for (const o of occ) {
-    const base = { title: o.title, who: whoFor(o.title, o.attendees, people), icon: iconOf(o.title) };
+    const base: Pick<MonthEntry, 'title' | 'who' | 'icon' | 'key' | 'repeats'> = { title: o.title, who: whoFor(o.title, o.attendees, people), icon: iconOf(o.title), key: o.key };
+    if (o.recurring) base.repeats = true;
     if (o.allDay) {
+      const span = o.end - o.start > DAY ? { span: true as const } : {};
       for (let t = Math.max(o.start, midnight(first)); t < o.end && t < midnight(after); t += DAY) {
-        out.push({ date: tokyoDate(new Date(t)), start: null, allDay: true, ...base, ms: o.start });
+        out.push({ date: tokyoDate(new Date(t)), start: null, allDay: true, ...base, ...span, ms: o.start });
       }
       continue;
     }
@@ -327,6 +358,26 @@ export function monthPanel(ics: string | null, now: Date, people?: Map<string, s
   }
   out.sort((a, b) => a.date.localeCompare(b.date) || Number(!!b.allDay) - Number(!!a.allDay) || a.ms - b.ms || a.title.localeCompare(b.title));
   return out.map(({ ms: _, ...e }) => e);
+}
+
+/**
+ * The routine (school run, bedtime) from today to the end of next month: the
+ * month sheet lists it under each day so its alarms can be seen and changed
+ * there. Keys match the board's alarm keys ("leave@2026-12-14").
+ */
+export function routinePanel(now: Date): RoutineItem[] {
+  const today = tokyoDate(now);
+  const after = monthStart(today.slice(0, 7), 2);
+  const out: RoutineItem[] = [];
+  for (let t = midnight(today); ; t += DAY) {
+    const date = tokyoDate(new Date(t + 1));
+    if (date >= after) break;
+    const lb = leaveByFor(date);
+    if (lb) out.push({ date, id: 'leave', key: `leave@${date}`, start: lb.at, title: lb.label, who: lb.who, icon: 'bag' });
+    const bed = bedtimeFor(date);
+    out.push({ date, id: 'bedtime', key: `bedtime@${date}`, start: bed.at, title: bed.title, who: bed.who, icon: 'moon' });
+  }
+  return out;
 }
 
 /**
@@ -367,8 +418,8 @@ export function startCalendar(url: string | undefined, fetchMs: number, publish:
     if (url && ics == null) return;
     try {
       const t = new Date();
-      const p = { ...calendarPanels(ics, t, people), month: monthPanel(ics, t, people) };
-      for (const name of ['schedule', 'tomorrow', 'leave-by', 'bedtime', 'occasions', 'month'] as const) {
+      const p = { ...calendarPanels(ics, t, people), month: monthPanel(ics, t, people), routine: routinePanel(t) };
+      for (const name of ['schedule', 'tomorrow', 'leave-by', 'bedtime', 'occasions', 'month', 'routine'] as const) {
         const key = JSON.stringify(p[name]);
         if (key !== last[name]) { last[name] = key; publish(name, p[name]); }
       }

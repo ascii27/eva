@@ -9,12 +9,14 @@ import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
-import { activityAfter, apply, balances, boardPayConflict, emptyState, isYen, parseChores, planCheck, reviveState, view, MAX_YEN, PANEL_NAME, type Action, type BoardState } from './state.ts';
+import { activityAfter, apply, balances, boardPayConflict, editCheck, emptyState, isYen, parseChores, planCheck, reviveState, view, MAX_YEN, PANEL_NAME, type Action, type BoardState } from './state.ts';
 import { parseReport, planList, type EventSnapshot } from './plans.ts';
 import { tokyoDay } from './schedule.ts';
 import { enrollCookie, isBoard, isCadence, isHermes, keyMatches } from './auth.ts';
 import { PhotoLibrary } from './photos.ts';
 import { parseSound } from './sound.ts';
+import { parseAlarm } from './alarms.ts';
+import { editList, editsMessage, parseEdit, parseEditReport, type FeedEntry } from './edits.ts';
 import { IKEJIRI, startWeather } from './weather.ts';
 import { parsePeople, startCalendar } from './calendar.ts';
 import { MAX_KM, PHOTO_ID, startTokyoEvents } from './tokyoevents.ts';
@@ -106,8 +108,13 @@ function broadcast(): void {
 // Plans for days that have passed go at the same moment.
 setInterval(() => {
   if (tokyoDay(Date.now()) === broadcastDay) return;
-  const pruned = dispatch({ type: 'meals.prune', at: Date.now() });
-  if (!dispatch({ type: 'plans.prune', at: Date.now() }) && !pruned) broadcast();
+  const at = Date.now();
+  const pruned = [
+    dispatch({ type: 'meals.prune', at }),
+    dispatch({ type: 'alarms.prune', at }),
+    dispatch({ type: 'edits.settle', feed: monthFeed(), at }),
+  ].some(Boolean);
+  if (!dispatch({ type: 'plans.prune', at }) && !pruned) broadcast();
 }, 60_000).unref();
 
 // Eva reacts to chores (ASC-29): a tick on the board is told to hermes, which
@@ -174,7 +181,36 @@ if (process.env.WEATHER !== 'off') {
 // a secret, never log it) plus the fixed routine — published as `schedule`,
 // `tomorrow`, `leave-by` and `bedtime`. Without a URL, the routine alone. DAY=off: dummy.
 if (process.env.DAY !== 'off') {
-  startCalendar(process.env.CALENDAR_URL || undefined, 15 * 60_000, (name, data) => dispatch({ type: 'panel.set', name, data, at: Date.now() }), parsePeople(process.env.CALENDAR_PEOPLE));
+  startCalendar(process.env.CALENDAR_URL || undefined, 15 * 60_000, (name, data) => {
+    dispatch({ type: 'panel.set', name, data, at: Date.now() });
+    // A done edit stops being laid over the feed once the feed shows it (ASC-168).
+    if (name === 'month') dispatch({ type: 'edits.settle', feed: monthFeed(), at: Date.now() });
+  }, parsePeople(process.env.CALENDAR_PEOPLE));
+}
+
+/** The month panel as edits.ts reads it, or null before the calendar's first fetch. */
+function monthFeed(): FeedEntry[] | null {
+  const d = state.panels.month?.data;
+  return Array.isArray(d) ? (d as FeedEntry[]) : null;
+}
+
+// Calendar edits (ASC-168): a change on the month sheet wakes hermes, a minute
+// after the last one so a burst of taps is one message for everything pending.
+// Without hermes' API server the edits wait for a run of the eva-events skill.
+let editsTimer: NodeJS.Timeout | null = null;
+const EDITS_WAKE_MS = 60_000;
+function wakeForEdits(): void {
+  if (!hermesApi) return;
+  if (editsTimer) clearTimeout(editsTimer);
+  editsTimer = setTimeout(() => {
+    editsTimer = null;
+    const pending = editList(state.edits).filter((e) => e.status === 'pending');
+    if (!pending.length) return;
+    sendToHermes(hermesApi, editsMessage(pending), Date.now(), fetch, 'calendar')
+      .then(() => console.log(`[edits] asked hermes to make ${pending.length} calendar edit(s)`))
+      .catch((e) => console.error('[edits] asking hermes failed:', e instanceof Error ? e.message : e));
+  }, EDITS_WAKE_MS);
+  editsTimer.unref();
 }
 
 // What's on in Tokyo (Tokyo Cheapo's events feed + each event's page), published
@@ -528,6 +564,22 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return json(res, 200, { ok: true, duplicate: !changed });
     }
 
+    // Calendar edits (ASC-168): the family's changes from the month sheet. The
+    // eva-events skill makes the calendar match and reports (server/edits.ts).
+    if (pathname === '/api/eva/edits' && method === 'GET') return json(res, 200, { edits: editList(state.edits) });
+    if (pathname === '/api/eva/edits' && method === 'PUT') {
+      const b = (await body(req)) as { key?: unknown } | null;
+      const report = parseEditReport(b);
+      if (typeof report === 'string') return json(res, 400, { error: report });
+      if (typeof b?.key !== 'string') return json(res, 400, { error: 'key must be the edit\'s key' });
+      const action = { type: 'edit.resolve' as const, key: b.key, report, at };
+      const refused = editCheck(state, action);
+      if (refused === 'missing') return json(res, 404, { error: 'no such edit' });
+      if (refused === 'stale') return json(res, 409, { error: 'the family changed this edit since you read it; read the edits again', edit: state.edits[b.key] ?? null });
+      const changed = dispatch(action);
+      return json(res, 200, { ok: true, duplicate: !changed });
+    }
+
     // Meals (ASC-69): the planner, read and changed by the eva-meals skill.
     if ((pathname === '/api/eva/meals' || pathname.startsWith('/api/eva/meals/')) && await mealsRoute(pathname.slice('/api/eva/meals'.length), method, req, res, 'eva')) return;
 
@@ -632,6 +684,26 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   // The alarms' sounds and levels, from the board's Sound sheet (ASC-124).
   if (pathname === '/api/sound' && method === 'PUT') return soundPut(req, res);
+
+  // One event's alarms, from the month sheet (ASC-168): {key, date, warning, alarm}.
+  if (pathname === '/api/alarms' && method === 'PUT') {
+    const change = parseAlarm(await body(req));
+    if (typeof change === 'string') return json(res, 400, { error: change });
+    const changed = dispatch({ type: 'alarm.set', change });
+    return json(res, 200, { ok: true, changed, alarms: state.alarms });
+  }
+
+  // Change an event, from the month sheet (ASC-168): {key, from, to}. hermes makes the calendar match.
+  if (pathname === '/api/edits' && method === 'POST') {
+    const request = parseEdit(await body(req));
+    if (typeof request === 'string') return json(res, 400, { error: request });
+    const action = { type: 'edit.request' as const, request, at: Date.now() };
+    const refused = editCheck(state, action);
+    if (refused) return json(res, 400, { error: refused });
+    const changed = dispatch(action);
+    if (changed) wakeForEdits();
+    return json(res, 200, { ok: true, changed, edit: state.edits[request.key] ?? null });
+  }
 
   // The meal planner from the wall (ASC-69): touch only.
   if (pathname.startsWith('/api/meals/') && await mealsRoute(pathname.slice('/api/meals'.length), method, req, res, 'board')) return;

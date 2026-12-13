@@ -91,5 +91,35 @@ class Cli(unittest.TestCase):
         self.assertIn("run `pending` again", err)
 
 
+EDIT = {
+    "key": "swim-1@1797235200000", "status": "pending", "requestedAt": 1797124880557, "updatedAt": 1797124880557,
+    "from": {"date": "2026-12-14", "start": "17:00", "end": "18:00", "title": "Swim", "who": ["sarina"], "icon": "swim", "repeats": True},
+    "to": {"date": "2026-12-15", "start": "16:45", "end": "17:45", "title": "Swim (pool B)"},
+}
+
+
+class Edits(unittest.TestCase):
+    def test_view(self):
+        v = ee.edit_view(EDIT)
+        self.assertEqual((v["uid"], v["version"], v["occurrence_start"]), ("swim-1", 1797124880557, "2026-12-14T17:00:00+09:00"))
+        self.assertEqual(v["find"], {"title": "Swim", "weekday": "Monday", "allDay": False, "start": "2026-12-14T17:00:00+09:00", "end": "2026-12-14T18:00:00+09:00"})
+        self.assertEqual(v["change_to"]["start"], "2026-12-15T16:45:00+09:00")
+        self.assertIn("repeating", v)
+        allday = ee.edit_view({**EDIT, "key": "hol", "from": {"date": "2026-12-14", "start": None, "title": "Holiday"}, "to": {"date": "2026-12-15", "start": None, "title": "Holiday"}})
+        self.assertEqual(allday["change_to"], {"title": "Holiday", "weekday": "Tuesday", "allDay": True, "date": "2026-12-15"})
+        self.assertNotIn("occurrence_start", allday)
+
+    def test_cli(self):
+        code, out, _, _ = run(["edits"], [{"edits": [EDIT, {**EDIT, "key": "x", "status": "done"}]}])
+        self.assertEqual((code, [e["key"] for e in json.loads(out)]), (0, [EDIT["key"]]))
+        code, _, _, calls = run(["edit-done", EDIT["key"], "--version", "5"], [{"ok": True}])
+        self.assertEqual(calls, [("PUT", "/api/eva/edits", {"key": EDIT["key"], "version": 5, "result": "done"})])
+        code, _, _, calls = run(["edit-failed", "k", "--version", "5", "--note", " no  access "], [{"ok": True}])
+        self.assertEqual(calls[0][2], {"key": "k", "version": 5, "result": "failed", "note": "no access"})
+        code, _, err, _ = run(["edit-done", "k", "--version", "5"], [ee.Stale("changed")])
+        self.assertEqual(code, 3)
+        self.assertIn("run `edits` again", err)
+
+
 if __name__ == "__main__":
     unittest.main()
