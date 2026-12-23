@@ -79,6 +79,8 @@ import { LightMeter } from '../device/LightMeter';
 import { brightnessReport, changeLog, levelFromPercent, lightReport, percent, screenStatusLine, type BrightnessChange } from '../device/screen';
 import type { BrightnessToken } from '../round/directives';
 import { type Announced, announcedNote, remember, withAnnounced } from '../round/announced';
+import { canListenJapanese } from '../speech/stt';
+import { JAPANESE_UNAVAILABLE, LANGUAGE_LABEL, languageReply, readLanguageCommand, withLanguage, type ListenLang } from '../language/listen';
 import { hhmm } from '../util/time';
 
 const TRIPLE_TAP_WINDOW_MS = 800;
@@ -373,6 +375,31 @@ export function FaceScreen() {
     });
   }, []);
 
+  // The language she listens for (ASC-204): asked for out loud, and it lasts
+  // for the conversation. The ref is what the next mic reads, because the
+  // switch and the mic opening can land in the same render.
+  const [language, setLanguageState] = useState<ListenLang>('en');
+  const languageRef = useRef<ListenLang>('en');
+  /** What the last conversation was in, so "I wasn't done" resumes in it. */
+  const endedIn = useRef<ListenLang>('en');
+  const setLanguage = useCallback(
+    (next: ListenLang) => {
+      if (languageRef.current === next) return;
+      languageRef.current = next;
+      setLanguageState(next);
+      log(`language · ${LANGUAGE_LABEL[next]}`);
+    },
+    [log],
+  );
+  // Idle is exactly "the conversation is over" — follow-ups never reach it.
+  // With continuous conversation off every reply ends there, so reverting would
+  // undo the switch before he could use it: then it holds until he switches back.
+  useEffect(() => {
+    if (mode !== 'idle') return;
+    endedIn.current = languageRef.current;
+    if (convEnabled) setLanguage('en');
+  }, [mode, convEnabled, setLanguage]);
+
   // Apple's noise suppression on every listen, wake and command alike (ASC-37).
   // Persisted, default off until it has been tried in a noisy room — it may
   // lower speaker volume.
@@ -620,7 +647,7 @@ export function FaceScreen() {
       const available = isPresenceAvailable();
       if (available) setPresenceEnabled(cmd === 'start');
       log(`presence · ${cmd === 'stop' ? 'stopped watching' : 'watching again'} (asked)`);
-      const line = watchReply(cmd, available);
+      const line = watchReply(cmd, available, languageRef.current);
       const t = Date.now();
       return { kind: 'reply', raw: line, speakable: line, postedAt: t, replyAt: t };
     };
@@ -681,9 +708,28 @@ export function FaceScreen() {
       return ask(withAnnounced(text, note), opts);
     };
 
+  /**
+   * "Let's speak Japanese" (ASC-204), answered here for the same reason. When
+   * the phone can't recognize Japanese by itself she says so and stays in
+   * English: the alternative is audio going to Apple.
+   */
+  const withLanguageCommand =
+    (ask: (text: string, opts?: AskOptions) => Promise<AskResult>) =>
+    async (text: string, opts?: AskOptions): Promise<AskResult> => {
+      const next = readLanguageCommand(text);
+      // Every brain is told when he is speaking Japanese, turn by turn.
+      if (!next) return ask(withLanguage(text, languageRef.current), opts);
+      const able = next === 'en' || canListenJapanese();
+      if (able) setLanguage(next);
+      else log('language · no on-device Japanese recognition');
+      const line = able ? languageReply(next) : JAPANESE_UNAVAILABLE;
+      const t = Date.now();
+      return { kind: 'reply', raw: line, speakable: line, postedAt: t, replyAt: t };
+    };
+
   /** Everything the device answers or acts on around a brain, in one place. */
   const atDesk = (ask: (text: string, opts?: AskOptions) => Promise<AskResult>) =>
-    withWatchCommand(withPersonalityCommand(withFace(ask)));
+    withWatchCommand(withPersonalityCommand(withLanguageCommand(withFace(ask))));
 
   const echo = useEcho({
     setMode,
@@ -723,6 +769,8 @@ export function FaceScreen() {
     noiseFilter,
     onFace: face.express,
     onNote: log,
+    listenLang: () => languageRef.current,
+    onReopen: () => setLanguage(endedIn.current),
   });
 
   noteToolRef.current = echo.noteToolActivity;
@@ -1089,6 +1137,7 @@ export function FaceScreen() {
           lastSaid={lastSaid}
           entries={entries}
           watching={wake.status === 'watching'}
+          language={language}
           connection={slack.status}
           vision={
             vision.available

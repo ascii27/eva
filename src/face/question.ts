@@ -5,7 +5,7 @@
 // takes on as the mic opens. Not in the design file yet.
 
 /** Closing quotes and brackets that may trail the question mark. */
-const TRAILING = /["'”’)\]\s]+$/;
+const TRAILING = /["'”’)\]」』）\s]+$/;
 
 /**
  * Whether what she just said ends by asking something. Only the *last*
@@ -13,7 +13,7 @@ const TRAILING = /["'”’)\]\s]+$/;
  */
 export function endsWithQuestion(text: string | null | undefined): boolean {
   if (!text) return false;
-  return text.replace(TRAILING, '').endsWith('?');
+  return /[?？]$/.test(text.replace(TRAILING, ''));
 }
 
 /** How long the glyph is on screen, rising and fading. */

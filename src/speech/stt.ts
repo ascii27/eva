@@ -8,6 +8,8 @@
 // requiresOnDeviceRecognition and refuse to start when the device doesn't
 // support it — never silently fall back to Apple's servers.
 
+import { LOCALE, type ListenLang } from '../language/listen';
+
 export interface SttResult {
   transcript: string;
   /** 0..1, or -1 when the platform doesn't report confidence. */
@@ -60,14 +62,46 @@ function getStt(): SttModule | null {
   return mod;
 }
 
+interface ListeningModule {
+  supportsOnDevice(locale: string): boolean;
+}
+let listening: ListeningModule | null | undefined;
+
+/**
+ * Whether Japanese can be recognized without the network (ASC-204). The
+ * library must not be trusted with this: its own check only covers the phone's
+ * language, and it silently drops requiresOnDeviceRecognition for a language
+ * with no on-device model. A build without modules/eva-listening can't tell,
+ * which is a no.
+ */
+export function canListenJapanese(): boolean {
+  if (listening === undefined) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { requireOptionalNativeModule } = require('expo');
+      listening = requireOptionalNativeModule('EvaListening') as ListeningModule | null;
+    } catch {
+      listening = null;
+    }
+  }
+  try {
+    return listening?.supportsOnDevice(LOCALE.ja) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Returns null when ready to listen, otherwise a human-readable blocker. */
-export async function ensureReady(): Promise<string | null> {
+export async function ensureReady(lang: ListenLang = 'en'): Promise<string | null> {
   const stt = getStt();
   if (!stt) return 'Speech recognition needs the dev build (not available in Expo Go).';
   const m = stt.ExpoSpeechRecognitionModule;
   if (!m.isRecognitionAvailable()) return 'Speech recognition is not available on this device.';
   if (!m.supportsOnDeviceRecognition()) {
     return 'On-device recognition is not supported here — refusing to send audio to the network.';
+  }
+  if (lang === 'ja' && !canListenJapanese()) {
+    return 'On-device Japanese recognition is not available — refusing to send audio to the network.';
   }
   const perm = await m.requestPermissionsAsync();
   if (!perm.granted) return 'Microphone / speech recognition permission was denied.';
@@ -119,6 +153,8 @@ export interface ListenOptions {
    * lower speaker volume, which is only known by trying it at the desk.
    */
   noiseFilter?: boolean;
+  /** Command listens only; the wake phrase is always English. */
+  lang?: ListenLang;
 }
 
 export function startListening(profile: ListenProfile = 'command', opts: ListenOptions = {}): void {
@@ -127,7 +163,7 @@ export function startListening(profile: ListenProfile = 'command', opts: ListenO
   const stt = getStt();
   if (stt) micOpen = true;
   stt?.ExpoSpeechRecognitionModule.start({
-    lang: 'en-US',
+    lang: LOCALE[wake ? 'en' : (opts.lang ?? 'en')],
     interimResults: true,
     requiresOnDeviceRecognition: true,
     addsPunctuation: !wake,
