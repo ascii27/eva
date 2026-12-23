@@ -15,11 +15,19 @@ const native = {
   stopOnEmpty: false,
   /** Native loops currently alive. */
   loops: 0,
+  /** Every native loop that ran, with its mode and the text it read, in order. */
+  log: [] as { phonemize: boolean; text: string }[],
 };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function nativeStream(onAudio: (chunk: Float32Array) => void, stopAutomatically: boolean): Promise<void> {
+async function nativeStream(
+  onAudio: (chunk: Float32Array) => void,
+  stopAutomatically: boolean,
+  phonemize: boolean,
+): Promise<void> {
+  const entry = { phonemize, text: '' };
+  native.log.push(entry);
   native.loops += 1;
   native.isStreaming = true;
   native.stopOnEmpty = stopAutomatically;
@@ -28,6 +36,7 @@ async function nativeStream(onAudio: (chunk: Float32Array) => void, stopAutomati
     if (native.buffer) {
       const text = native.buffer;
       native.buffer = '';
+      entry.text += text;
       // One sample per character: a chunk's length says which text it came from.
       onAudio(new Float32Array(text.length));
     }
@@ -50,7 +59,13 @@ const fakeEngine = {
     } else native.stopOnEmpty = true;
   },
   // The library's generator, as written.
-  async *stream({ stopAutomatically = true }: { stopAutomatically?: boolean }): AsyncGenerator<Float32Array> {
+  async *stream({
+    stopAutomatically = true,
+    phonemize = true,
+  }: {
+    stopAutomatically?: boolean;
+    phonemize?: boolean;
+  }): AsyncGenerator<Float32Array> {
     const queue: Float32Array[] = [];
     let waiter: (() => void) | null = null;
     let finished = false;
@@ -62,7 +77,7 @@ const fakeEngine = {
     void nativeStream((chunk) => {
       queue.push(chunk);
       wake();
-    }, stopAutomatically).then(() => {
+    }, stopAutomatically, phonemize).then(() => {
       finished = true;
       wake();
     });
@@ -128,7 +143,7 @@ jest.mock('react-native-executorch-expo-resource-fetcher', () => ({ ExpoResource
 jest.mock('../kokoroConfig', () => ({ EVA_TTS_CONFIG: {} }));
 
 import { TurboModuleRegistry } from 'react-native';
-import { initKokoro, speakStreamWithKokoro, type KokoroSpeakHandlers } from '../kokoro';
+import { initKokoro, speakStreamWithKokoro, stopKokoro, type KokoroSpeakHandlers } from '../kokoro';
 
 function handlers(): KokoroSpeakHandlers & { done: boolean } {
   const h = {
@@ -160,6 +175,7 @@ afterEach(async () => {
   native.isStreaming = false;
   await until(() => native.loops === 0);
   sinks.length = 0;
+  native.log.length = 0;
 });
 
 describe('speakStreamWithKokoro', () => {
@@ -199,5 +215,74 @@ describe('speakStreamWithKokoro', () => {
     t.end();
     await until(() => b.done);
     expect(sinks[1].chunks).toEqual([6]);
+  });
+
+  // ASC-199: Kokoro decides per native loop whether it phonemizes, so a
+  // reply in two languages is one utterance read by one loop per run.
+  it('reads English and Japanese in separate loops of one utterance, in order', async () => {
+    const a = handlers();
+    const s = speakStreamWithKokoro(a);
+    s.push('Here it is.');
+    await until(() => sinks[0]?.chunks.length === 1);
+    // The English loop is live and still waiting for text when Japanese arrives.
+    s.push('こんにちは。');
+    s.push('ありがとう。');
+    s.push('That was Japanese.');
+    s.end();
+    // Generous: the first test to touch japanese/ pays for transforming it.
+    await until(() => a.done, 5000);
+    expect(sinks).toHaveLength(1);
+    expect(native.log).toEqual([
+      { phonemize: true, text: 'Here it is.' },
+      { phonemize: false, text: 'koɲɲiʨiβa.aɾʲiɡatoː.' },
+      { phonemize: true, text: 'That was Japanese.' },
+    ]);
+    expect(native.loops).toBe(0);
+  });
+
+  it('keeps English-only speech in a single phonemizing loop', async () => {
+    const a = handlers();
+    const s = speakStreamWithKokoro(a);
+    s.push('One.');
+    s.push('Two.');
+    s.end();
+    await until(() => a.done);
+    expect(native.log).toEqual([{ phonemize: true, text: 'One.Two.' }]);
+  });
+
+  it('cuts one mixed sentence into runs', async () => {
+    const a = handlers();
+    const s = speakStreamWithKokoro(a);
+    s.push('In Japanese, thank you is ありがとう, said warmly.');
+    s.end();
+    await until(() => a.done);
+    expect(native.log.map((l) => l.phonemize)).toEqual([true, false, true]);
+    expect(native.log[1].text).toBe('aɾʲiɡatoː,.');
+  });
+
+  it('says nothing for Japanese it has no phonemes for, rather than clicking', async () => {
+    const a = handlers();
+    const s = speakStreamWithKokoro(a);
+    s.push('「」。');
+    s.push('Done.');
+    s.end();
+    await until(() => a.done);
+    expect(native.log).toEqual([{ phonemize: true, text: 'Done.' }]);
+  });
+
+  it('stops a loop between runs when the stream is stopped', async () => {
+    const a = handlers();
+    const s = speakStreamWithKokoro(a);
+    s.push('First.');
+    await until(() => sinks[0]?.chunks.length === 1);
+    s.push('はい。');
+    stopKokoro();
+    await until(() => native.loops === 0, 500);
+    const b = handlers();
+    const t = speakStreamWithKokoro(b);
+    t.push('Next.');
+    t.end();
+    await until(() => b.done);
+    expect(sinks[1].chunks).toEqual([5]);
   });
 });

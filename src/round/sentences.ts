@@ -18,6 +18,17 @@ import { speakableFromMrkdwn } from './speakable';
 export const SENTENCE_END = '.?!;…';
 
 /**
+ * Japanese full stops (ASC-199). Japanese puts no space after a sentence, so
+ * these end one without waiting for whitespace — otherwise a whole Japanese
+ * reply would sit here until the ask resolved. The speaker never sees them:
+ * the Japanese path turns them into Kokoro's own punctuation (kana.ts).
+ */
+export const CJK_SENTENCE_END = '。！？';
+
+/** Closing brackets that belong to the sentence a full stop inside them ends. */
+const CJK_CLOSERS = '」』）】》';
+
+/**
  * Past this much unterminated text, speak it anyway at the last word boundary.
  * A model that forgets punctuation must not be able to stall the audio.
  */
@@ -67,6 +78,15 @@ function spanOpen(text: string): boolean {
  */
 function splitIndex(text: string): number {
   for (let i = 0; i < text.length - 1; i++) {
+    if (CJK_SENTENCE_END.includes(text[i])) {
+      let end = i + 1;
+      while (end < text.length && CJK_CLOSERS.includes(text[end])) end++;
+      // At the very end of the buffer, more could still follow (a closer, a
+      // second ！) — the same reason a final ASCII terminator is held.
+      if (end >= text.length) continue;
+      if (spanOpen(text.slice(0, end))) continue;
+      return end;
+    }
     if (!SENTENCE_END.includes(text[i])) continue;
     if (!/\s/.test(text[i + 1])) continue;
     // A terminator inside an open span is not a usable boundary — cutting there
@@ -88,7 +108,8 @@ export function pushText(state: SentenceState, text: string): { state: SentenceS
       // Deliberately not span-aware: a stray unmatched delimiter would hold a
       // span open forever, and stalling the audio is worse than one spoken
       // asterisk.
-      cut = pending.lastIndexOf(' ', MAX_PENDING_CHARS);
+      // Japanese has no spaces to break at; a 、 is its nearest equivalent.
+      cut = Math.max(pending.lastIndexOf(' ', MAX_PENDING_CHARS), pending.lastIndexOf('、', MAX_PENDING_CHARS - 1) + 1);
       if (cut <= 0) break; // one unbroken token; a mid-word fragment is worse
     }
     const speakable = speakableFromMrkdwn(pending.slice(0, cut));
@@ -122,7 +143,8 @@ export const SENTENCE_SETTLE_MS = 1000;
  */
 export function settled(state: SentenceState): boolean {
   const t = state.pending.trimEnd();
-  return t.length > 0 && SENTENCE_END.includes(t[t.length - 1]) && !spanOpen(t) && !!speakableFromMrkdwn(t).trim();
+  const last = t.replace(new RegExp(`[${CJK_CLOSERS}]+$`), '').slice(-1);
+  return t.length > 0 && (SENTENCE_END.includes(last) || CJK_SENTENCE_END.includes(last)) && !spanOpen(t) && !!speakableFromMrkdwn(t).trim();
 }
 
 /** Whatever is left when the stream ends, flattened. May be empty. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { DRAIN_FLOOR_MS, drainBoundMs } from '../drain';
+import { DRAIN_FLOOR_MS, drainBoundMs, spokenLength } from '../drain';
 
 describe('drainBoundMs', () => {
   it('keeps the old 10s floor for a one-sentence consent question', () => {
@@ -15,5 +15,16 @@ describe('drainBoundMs', () => {
 
   it('never goes below the floor', () => {
     expect(drainBoundMs(-5)).toBe(DRAIN_FLOOR_MS);
+  });
+});
+
+describe('spokenLength', () => {
+  it('is the plain length for English', () => {
+    expect(spokenLength('Hello there.')).toBe(12);
+  });
+
+  it('weighs kana and kanji by the time they take to say', () => {
+    // 東京 (4+4) は (2) 晴れ (4+2) です (2+2) 。 (1)
+    expect(spokenLength('東京は晴れです。')).toBe(21);
   });
 });

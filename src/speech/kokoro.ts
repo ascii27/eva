@@ -102,6 +102,8 @@ interface ActiveSpeech {
   stopped: boolean;
   audioStarted: boolean;
   sink: UtteranceSink | null;
+  /** Rouses runStream when it is waiting between runs for text (or a stop). */
+  wake: () => void;
 }
 
 let current: ActiveSpeech | null = null;
@@ -139,17 +141,16 @@ export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStre
     return { push: () => {}, hold: () => {}, end: () => {} };
   }
 
-  const s: ActiveSpeech = { stopped: false, audioStarted: false, sink: null };
+  const s: ActiveSpeech = { stopped: false, audioStarted: false, sink: null, wake: () => {} };
   current = s;
 
   // Pushes can arrive before the previous stream has wound down (see the wait
-  // below); hold them until the native stream is actually live.
-  let live = false;
+  // below); they wait in their run until a native loop is reading it.
   let ended = false;
-  const queued: string[] = [];
+  const runs: Run[] = [];
   // A hold can be asked for before the sink exists — the tool may resolve
   // faster than the previous stream winds down — so remember it and apply it
-  // alongside the queued text.
+  // once the sink exists.
   let held = false;
 
   const insert = (text: string) => {
@@ -162,6 +163,14 @@ export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStre
       // Best-effort, like every other native call here. A throw would propagate
       // out through the transport's delta loop.
     }
+  };
+
+  /** No more text for this run: let its native loop drain the buffer and exit. */
+  const close = (run: Run) => {
+    if (run.closed) return;
+    run.closed = true;
+    if (run.reading) stopWhenEmpty(e, run);
+    s.wake();
   };
 
   const prev = streamTail;
@@ -178,10 +187,10 @@ export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStre
       s,
       handlers,
       () => {
-        live = true;
         if (held) s.sink?.hold(true);
-        for (const text of queued.splice(0)) insert(text);
       },
+      runs,
+      insert,
       () => ended,
     );
   })();
@@ -190,11 +199,17 @@ export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStre
     push: (text) => {
       const trimmed = text.trim();
       if (s.stopped || ended || !trimmed) return;
-      if (!live) {
-        queued.push(trimmed);
-        return;
+      for (const piece of speakablePieces(trimmed)) {
+        const tail = runs[runs.length - 1];
+        if (tail && !tail.closed && tail.phonemize === piece.phonemize) {
+          if (tail.reading) insert(piece.text);
+          else tail.texts.push(piece.text);
+          continue;
+        }
+        if (tail) close(tail);
+        runs.push({ phonemize: piece.phonemize, texts: [piece.text], closed: false, reading: false });
+        s.wake();
       }
-      insert(trimmed);
     },
     hold: (on) => {
       if (s.stopped || ended) return;
@@ -204,12 +219,68 @@ export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStre
     end: () => {
       if (s.stopped || ended) return;
       ended = true;
-      // Before the stream is live, runStream reads `ended` when it prepares
-      // and starts with stopAutomatically: true instead — there is nothing to
-      // stop yet.
-      if (live) e.streamStop(false);
+      // A run whose loop hasn't started yet reads `closed` as it starts and
+      // goes with stopAutomatically: true instead — there is nothing to stop yet.
+      const tail = runs[runs.length - 1];
+      if (tail) close(tail);
+      s.wake();
     },
   };
+}
+
+/** One push's text, cut by language, as what each native loop takes (ASC-199). */
+function speakablePieces(text: string): { phonemize: boolean; text: string }[] {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { splitByLanguage } = require('./japanese/script') as typeof import('./japanese/script');
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const out: { phonemize: boolean; text: string }[] = [];
+  for (const run of splitByLanguage(text)) {
+    if (run.lang === 'en') {
+      if (run.text.trim()) out.push({ phonemize: true, text: run.text.trim() });
+      continue;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const ja = require('./japanese/speak') as typeof import('./japanese/speak');
+    const phonemes = ja.phonemesFor(run.text);
+    if (phonemes) out.push({ phonemize: false, text: phonemes });
+  }
+  return out;
+}
+
+/**
+ * Tell the native loop reading `run` to finish what it has and exit.
+ *
+ * Repeated because of the hazard runStream describes: Kokoro::stream()
+ * assigns stopOnEmptyBuffer_ from its own parameter as it starts, on its own
+ * thread, so a streamStop(false) issued in the moments after e.stream() was
+ * called can land first and be clobbered — leaving a loop waiting forever
+ * for text that went to the next run. Harmless once it has landed.
+ */
+function stopWhenEmpty(e: TextToSpeechModule, run: Run): void {
+  const stop = () => {
+    if (!run.reading) return;
+    try {
+      e.streamStop(false);
+    } catch {
+      // stopping an idle stream is harmless
+    }
+  };
+  stop();
+  for (const ms of STOP_RETRY_MS) setTimeout(stop, ms);
+}
+
+const STOP_RETRY_MS = [250, 1000];
+
+/** A stretch of one language, read by one native loop. */
+interface Run {
+  /** English goes through Kokoro's phonemizer; Japanese arrives as phonemes (japanese/). */
+  phonemize: boolean;
+  /** Text waiting for this run's native loop to start. */
+  texts: string[];
+  /** Nothing more will be added to it. */
+  closed: boolean;
+  /** Its native loop is running and owns the input buffer. */
+  reading: boolean;
 }
 
 /** One-shot speech, expressed as a stream of exactly one push. */
@@ -228,12 +299,14 @@ async function runStream(
   s: ActiveSpeech,
   handlers: KokoroSpeakHandlers,
   prepare: () => void,
+  runs: Run[],
+  insert: (text: string) => void,
   inputFinished: () => boolean,
 ): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const audioOut = require('./audioOut') as typeof import('./audioOut');
-  /** The native loop has returned. Until then it owns the shared input buffer. */
-  let nativeDone = false;
+  /** A native loop is running. Until it returns it owns the shared input buffer. */
+  let nativeRunning = false;
   try {
     s.sink = audioOut.beginUtterance({
       onFirstAudio: () => {
@@ -252,13 +325,14 @@ async function runStream(
         // the next one waits out streamTail's 2s fallback, then inserts its
         // text into a buffer the orphan is still polling, which synthesizes
         // it into a generator nobody reads and clears it on exit.
-        if (!nativeDone) {
+        if (nativeRunning) {
           try {
             e.streamStop(true);
           } catch {
             // stopping an idle stream is harmless
           }
         }
+        s.wake();
         handlers.onDone();
       },
       onFlowing: (on) => {
@@ -273,19 +347,40 @@ async function runStream(
       onEnded: (stats) => handlers.onEnded?.(stats),
     });
     prepare();
-    // Kokoro::stream() assigns stopOnEmptyBuffer_ from this parameter as it
-    // starts (Kokoro.cpp:175-176), clobbering any streamStop(false) issued
-    // beforehand. So the decision has to be made here, read in the same
-    // synchronous stretch as prepare() (no await between them, so end()
-    // cannot land in between): if every push already arrived, draining the
-    // buffer and exiting is exactly right; otherwise the loop must survive
-    // the gaps between sentences and end() closes it later via streamStop(false).
-    const stopAutomatically = inputFinished();
-    for await (const chunk of e.stream({ speed: 1.0, phonemize: true, stopAutomatically })) {
+    // One utterance, one sink, and as many native loops as the text has
+    // language runs (ASC-199): Kokoro decides per loop whether it phonemizes,
+    // so English and Japanese cannot share one. All of them feed the same
+    // sink, so a switch costs a loop restart that the jitter lead covers, not
+    // a new utterance with a fresh pre-buffer. English with no Japanese in it
+    // is one run, exactly the single loop this always was.
+    for (;;) {
       if (s.stopped) return;
-      s.sink.enqueue(chunk);
+      const run = runs[0];
+      if (!run) {
+        if (inputFinished()) break;
+        await new Promise<void>((r) => (s.wake = r));
+        continue;
+      }
+      // Kokoro::stream() assigns stopOnEmptyBuffer_ from this parameter as it
+      // starts (Kokoro.cpp:175-176), clobbering any streamStop(false) issued
+      // beforehand. So the decision has to be made here, read in the same
+      // synchronous stretch as the queued text is inserted (no await between
+      // them, so a push or end() cannot land in between): if this run already
+      // has all its text, draining the buffer and exiting is exactly right;
+      // otherwise the loop must survive the gaps between sentences and
+      // close() ends it later via streamStop(false).
+      run.reading = true;
+      nativeRunning = true;
+      for (const text of run.texts.splice(0)) insert(text);
+      const stopAutomatically = run.closed;
+      for await (const chunk of e.stream({ speed: 1.0, phonemize: run.phonemize, stopAutomatically })) {
+        if (s.stopped) return;
+        s.sink.enqueue(chunk);
+      }
+      nativeRunning = false;
+      run.reading = false;
+      runs.shift();
     }
-    nativeDone = true;
     if (!s.stopped) s.sink.finishInput();
   } catch (error) {
     if (s.stopped) return;
@@ -319,6 +414,7 @@ export function stopKokoro(): void {
   current = null;
   if (!s || s.stopped) return;
   s.stopped = true;
+  s.wake();
   try {
     engine?.streamStop(true);
   } catch {

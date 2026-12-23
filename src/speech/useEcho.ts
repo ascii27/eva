@@ -13,7 +13,7 @@ import { speakableFromMrkdwn } from '../round/speakable';
 import { abortListening, addListeners, ensureReady, startListening } from './stt';
 import { playEarcon, speak, speakStream, stopSpeaking, type SpeechStream } from './tts';
 import { reportCut, reportReply } from './cuts';
-import { drainBoundMs } from './drain';
+import { drainBoundMs, spokenLength } from './drain';
 import { LIVE } from './earcon';
 import { CONSENT_QUESTION, CONSENT_RETRY, readConsent, type Consent } from '../vision/consent';
 
@@ -480,7 +480,7 @@ export function useEcho({
           };
           // A speech engine that never reports done would otherwise park the
           // gate here for good, holding a tool call open behind it.
-          const bound = setTimeout(once, drainBoundMs(said.length));
+          const bound = setTimeout(once, drainBoundMs(spokenLength(said)));
           drain.current = { stream: open, release: once };
           open.hold(false);
           open.end();
@@ -692,7 +692,7 @@ export function useEcho({
           // A speech engine that never reports done must not park the reply.
           // Scaled to the text, not flat: at end() most of a long segment has
           // yet to play, because its text arrived far ahead of its audio.
-          const bound = setTimeout(once, drainBoundMs(spoken.current.length));
+          const bound = setTimeout(once, drainBoundMs(spokenLength(spoken.current)));
           drain.current = { stream: open, release: once };
           open.hold(false);
           open.end();

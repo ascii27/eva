@@ -18,7 +18,7 @@
 
 import { appendLog, clearLog, readLog, type WakeEvent } from './wakeLog';
 import type { PlaybackStats } from './audioOut';
-import { CHARS_PER_SECOND } from './drain';
+import { CHARS_PER_SECOND, spokenLength } from './drain';
 
 export type CutReason =
   /** A newer utterance or round took the speaker (wake, announce, a new reply). */
@@ -111,7 +111,7 @@ const secs = (s: number) => `${s.toFixed(1)}s`;
 
 export function readUtterance(t: UtteranceTrace): TraceReading {
   const chars = t.text.trim().length;
-  const expected = chars / CHARS_PER_SECOND;
+  const expected = spokenLength(t.text.trim()) / CHARS_PER_SECOND;
   const { synthesizedS, playedS, underruns } = t.stats;
   const suspects: string[] = [];
   if (t.end !== 'drained') suspects.push(`ended ${t.end}`);

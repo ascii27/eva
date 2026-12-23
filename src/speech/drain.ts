@@ -26,3 +26,20 @@ export const DRAIN_FLOOR_MS = 10_000;
 export function drainBoundMs(chars: number): number {
   return DRAIN_FLOOR_MS + Math.round((Math.max(0, chars) / CHARS_PER_SECOND) * 2 * 1000);
 }
+
+/**
+ * `text`'s length in English-equivalent characters (ASC-199), for both uses
+ * of CHARS_PER_SECOND. A kana is a mora, about two English characters of
+ * speech; a kanji is usually two morae. Counted raw, a Japanese segment
+ * looked three times shorter than it plays and blew the drain bound — the
+ * same cut-off ASC-67 fixed for long English ones.
+ */
+export function spokenLength(text: string): number {
+  let n = 0;
+  for (const ch of text) {
+    if (/[\u3040-\u30ff]/.test(ch)) n += 2;
+    else if (/[\u3400-\u9fff\uf900-\ufaff]/.test(ch)) n += 4;
+    else n += 1;
+  }
+  return n;
+}
