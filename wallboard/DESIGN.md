@@ -55,6 +55,9 @@ Family-friendly events near home from Tokyo Cheapo. In the **active view only** 
 ## Week in review (ASC-36, drafted 2026-11-25)
 All of Sunday, the calm right column's list card becomes **This week**: per girl, a bar of the week's chores done, a warm word for how it went (never all or nothing), what's still open today, and her hanamaru homework as a stamp. A perfect week gets a star, a teal row and a one-time whole-screen confetti party; finishing late on Sunday still counts. Eva comments on the week in her bubble. Values and rules: `CLAUDE.md` "Week in review".
 
+## Santa tracker (2026-12-23)
+23 to 25 December, the countdown tile follows Santa. Tap it: he packs the sleigh at the North Pole until 18:30 on the 24th, then a world map shows him following midnight, reaching Japan at 0:00. Overnight he crosses a dim version of the map on the night view, so in the morning the girls can see he has been. Values: `CLAUDE.md` "Santa tracker".
+
 ## Month calendar (ASC-41, drafted 2026-11-26)
 Tap the **Today** card (calm or active view) for a full-screen sheet of the family calendar: a Monday-first month grid with today in a teal disc, each day's events as small chips in the person's avatar colour (neutral when it's for nobody or several people), and the tapped day's full list beside the grid. A Month/Week toggle; the week is seven columns on an hour grid. Last month, this month and next month only. Read-only: nothing is added, changed or removed from here. Close with the X or by tapping outside, like the Tokyo sheets. Mockup: `design/MonthCalendar.dc.html`; full spec in `CLAUDE.md` "Month calendar".
 

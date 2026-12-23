@@ -78,14 +78,20 @@
 
     <!-- 4 · Night -->
     <section class="view night" id="night" data-action="wake">
+      <!-- The Santa tracker's night map (24 to 25 December), behind the clock -->
+      <div class="santa-night" id="santa-night" hidden></div>
       <div class="night-block" id="night-block">
         <span class="night-clock" data-clock="time"></span>
+        <div class="night-santa" id="night-santa" data-action="santa" hidden></div>
         <div class="night-line" id="night-weather"></div>
         <div class="night-line night-tomorrow" id="night-tomorrow"></div>
         <div class="eva-spot night-eva" id="night-eva" aria-hidden="true"></div>
       </div>
       <span class="night-hint">Tap to wake</span>
     </section>
+
+    <!-- The Santa tracker, full screen: tap its tile (23 to 25 December) -->
+    <div class="santa" id="santa" hidden></div>
 
     <!-- Hanamaru homework done (ASC-166): over everything, under the toast, never takes a tap -->
     <div class="hm-party" id="hm-party" aria-hidden="true" hidden></div>

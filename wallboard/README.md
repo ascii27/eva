@@ -36,7 +36,7 @@ npm run seed         # push the dummy chore list (WALLBOARD_URL, HERMES_TOKEN);
                      #   add `-- --clear-panels` to fall back to dummy content
 ```
 
-Testing switches on the board URL: `?time=7:42` fakes the clock, `?mode=ambient|active|night`
+Testing switches on the board URL: `?time=7:42` fakes the clock, `?at=2026-12-24T23:40` the date too (the Santa tracker, 23 to 25 December), `?mode=ambient|active|night`
 pins a view, `?theme=day|evening` pins a theme, `?eva=new` replays Eva's new-message arrival, `?week=1` shows Sunday's "This week" card on any day (`?week=demo` with sample numbers), `?sound=off` mutes the event alarms (and the hanamaru jingle) and
 `?sound=warning|alarm` plays one, with its banner or card, on a tap (the Sound sheet's settings), `?debug=1` shows Silk's real viewport size and
 keep-alive status (and exposes `wb.nextPhoto()`, `wb.chime('warning'|'alarm', 'leave'|'bedtime'|'event')`, `wb.alert('warning'|'alarm')` and `wb.sound('<sound id>', <level>)` and `wb.hanamaru('<who>')`, the hanamaru-homework celebration, in the console).

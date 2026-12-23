@@ -5,6 +5,7 @@
 // Test hooks (query string, combinable):
 //   ?mode=ambient|active|night   pin the resting view instead of following the clock
 //   ?time=21:45                  pretend it's this time (the clock still ticks)
+//   ?at=2026-12-24T23:40         pretend it's this date and time (the Santa tracker, a holiday)
 //   ?debug=1                     show Silk's viewport size — DESIGN.md asks to confirm it
 //   ?eva=new                     replay Eva's new-message arrival a moment after load
 //                                (with the dummy message if nothing was pushed)
@@ -23,6 +24,8 @@ import { monthRange, stepMonth, stepWeek } from './month.js';
 import { EvaSpot, evaMessage, evaSig } from './eva.js';
 import { comingUp, shownAt } from './comingup.js';
 import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holiday.js';
+import { santaAt, words as santaWords } from './santa.js';
+import { nightHtml, sceneHtml, tileHtml as santaTile, tossGift, updateScene } from './santaview.js';
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { WARN_MIN, wav, cueFor } from './chime.js';
 import { alarmOf, draftOf, editBody, isDefaultAlarm, shiftDay, shiftEnd, shiftStart, withEdits, withEditsOn, TIME_STEP } from './alarms.js';
@@ -50,6 +53,8 @@ const NIGHT_MOVE_MS = 10 * 60_000;
 // ---- time ------------------------------------------------------------------
 
 const offset = (() => {
+  const at = Date.parse(q.get('at') ?? '');        // no zone in it: the board's local time
+  if (Number.isFinite(at)) return at - Date.now();
   const m = /^(\d{1,2}):(\d{2})$/.exec(q.get('time') ?? '');
   if (!m) return 0;
   const want = new Date();
@@ -170,7 +175,7 @@ let rotFresh = false;         // the next strip render fades the tile's content 
 const shownCountdown = () => shownAt(countdowns(), rotStep);
 
 function rotate() {
-  if (Date.now() < partyUntil || view !== 'ambient' || countdowns().length < 2) return;
+  if (Date.now() < partyUntil || view !== 'ambient' || countdowns().length < 2 || santaNow()) return;
   const tile = document.querySelector('#amb-strip .sd-count');
   const swap = () => {
     if (Date.now() < partyUntil) return;           // tapped mid-fade: the party has the tile now
@@ -708,7 +713,9 @@ function strip() {
     const badge = g.all ? `<span class="sd-star">${star(24)}</span>` : '';
     return `<div class="strip-card sd-kid">${who(g.id, badge)}<div class="sd-dots">${dots}</div></div>`;
   });
-  const cd = shownCountdown();
+  const santa = santaNow();
+  const cd = santa ? null : shownCountdown();
+  if (santa) out.push(santaTile(santaWords(santa, now().getTime())));
   if (cd) out.push(countTile(cd, Date.now() < partyUntil && partyKind === 'count', rotFresh));
   rotFresh = false;
   return out;
@@ -2019,9 +2026,71 @@ function renderNight() {
   $('night-tomorrow').innerHTML = tm ? `<span class="num">${esc(tm.at)}</span><span>${esc(tm.title)}</span>` : '';
 }
 
+// ---- the Santa tracker (CLAUDE.md "Santa tracker"; web/santa.js, web/santaview.js) -----
+//
+// From the evening of 23 December to the end of the 25th the countdown tile is
+// Santa's: tap it for the full screen, the workshop until he takes off and the
+// world map after. Overnight he crosses a dim map on the night view. All of it
+// is worked out from the clock; the server knows nothing about it.
+
+const santaNow = () => santaAt(now().getTime());
+const SANTA_OPEN_MS = 5 * 60_000;      // the full screen closes itself after this long untouched
+let santaTimer = null;
+
+const santaOpen = () => !$('santa').hidden;
+function openSanta() {
+  if (!santaNow()) return;
+  $('santa').hidden = false;
+  drawSanta();
+  holdSanta();
+}
+function holdSanta() {
+  clearTimeout(santaTimer);
+  santaTimer = setTimeout(closeSanta, SANTA_OPEN_MS);
+}
+function closeSanta() {
+  clearTimeout(santaTimer);
+  $('santa').hidden = true;
+  $('santa').innerHTML = '';
+  delete $('santa').dataset.phase;
+}
+
+/** Bring whatever is showing him up to this second. Draws a scene once, then only moves and rewords it. */
+function drawSanta() {
+  const s = santaNow();
+  const ms = now().getTime();
+  if (santaOpen()) {
+    if (!s) closeSanta();
+    else {
+      const el = $('santa');
+      if (el.dataset.phase !== s.phase) { el.innerHTML = sceneHtml(s, ms); el.dataset.phase = s.phase; }
+      updateScene(el, s, ms);
+    }
+  }
+  if (view !== 'night') return;
+  const flying = s != null && s.phase !== 'packing';
+  const map = $('santa-night');
+  $('night').classList.toggle('has-santa', flying);
+  if (flying && map.hidden) map.innerHTML = nightHtml(s);
+  if (!flying && !map.hidden) map.innerHTML = '';
+  map.hidden = !flying;
+  if (flying) updateScene(map, s, ms);
+  const line = $('night-santa');
+  line.hidden = !s;
+  if (s) {
+    const w = santaWords(s, ms);
+    const html = `<span>${esc(w.night)}</span><span class="sub">${esc(w.nightSub)}</span>`;
+    if (line.dataset.html !== html) { line.innerHTML = html; line.dataset.html = html; }
+    $('night').classList.toggle('santa-here', s.japan === 'now');
+  }
+}
+
 // Night burn-in: the block jumps somewhere new every 10 minutes.
 function moveNight() {
   const el = $('night-block');
+  // Santa's map fills the night, so nothing can jump: the whole picture shifts a little instead.
+  const r = () => Math.round(Math.random() * 32 - 16);
+  $('night').style.setProperty('--night-shift', `${r()}px, ${r()}px`);
   el.style.opacity = '0';
   setTimeout(() => {
     el.style.left = `${120 + Math.round(Math.random() * (stageW - 1020))}px`;
@@ -2035,6 +2104,7 @@ function renderAll() {
   if (view === 'ambient') renderAmbient();
   else if (view === 'active') { renderActive(); renderSheet(); }
   else if (view === 'night') renderNight();
+  drawSanta();
   syncEva();
   // Eva's bubble takes its height in the right column only now, so measure again.
   if (view === 'active') fitWeekend();
@@ -2238,7 +2308,7 @@ function tick() {
     // Day/night handover happens on its own, but never yanks the active view from under a finger.
     if (view !== 'active' && view !== resting()) show(resting());
     else renderAll();
-  }
+  } else if (santaOpen() || view === 'night') drawSanta();
 }
 
 // ---- toast + undo ------------------------------------------------------------
@@ -2379,13 +2449,16 @@ async function cancelPayment(id) {
   }
 }
 
-$('stage').addEventListener('pointerdown', () => { if (view === 'active') armIdle(); });
+$('stage').addEventListener('pointerdown', () => { if (view === 'active') armIdle(); if (santaOpen()) holdSanta(); });
 $('stage').addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
   switch (el.dataset.action) {
     case 'wake': return show('active', { dim: view === 'night' });
     case 'celebrate': return celebrate();
+    case 'santa': return openSanta();
+    case 'santa-close': return closeSanta();
+    case 'santa-gift': return tossGift($('santa'));
     case 'alarm-off': return hideAlert();
     case 'week': return party('week', 'confetti');
     case 'weather': return rotateWeather();
@@ -2476,7 +2549,7 @@ function retryLater() {
 }
 
 // Someone is using the board: the active view (unless pinned), a sheet or a toast.
-const busy = () => sheet != null || !$('toast').hidden || (view === 'active' && resting() !== 'active');
+const busy = () => sheet != null || santaOpen() || !$('toast').hidden || (view === 'active' && resting() !== 'active');
 
 function watchLink() {
   const t = Date.now();
