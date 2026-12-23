@@ -111,6 +111,7 @@ KIND_PREFIXES = [
     ("shipping started", "shipping"),
     ("started working on", "started"),
     ("deploy started", "deploy_started"),
+    ("failed review;", "review_failed"),
     ("progress:", "progress"),
     ("still working", "progress"),
     ("merged", "merged"),
@@ -127,6 +128,7 @@ KIND_PHASE = {
     "started": "started",
     "progress": "working",
     "deploy_started": "working — deploying",
+    "review_failed": "in review — the agent is fixing what the reviewers found",
     "shipping": "shipping",
 }
 WAITING_PHASE = {

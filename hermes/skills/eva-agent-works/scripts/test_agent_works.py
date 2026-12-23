@@ -54,6 +54,12 @@ PROGRESS = f"<@{EVA}> *ASC-95* progress: plan settled, writing tests\n" + STATUS
 HEARTBEAT = (f"<@{EVA}> *ASC-95* still working (no update for 5 min)\nDoing: tests\n"
              "Agent's latest message: \"running jest\"\n" + STATUS_ONLY.format("in review — working on feedback"))
 DEPLOY = f"<@{EVA}> *ASC-95* deploy started\n" + STATUS_ONLY.format("working — deploying")
+# The reviewers found problems (ASC-117): the agent fixes them, Michael isn't needed.
+REVIEW_FAILED = (f"<@{EVA}> *ASC-95* failed review; its agent is told what to fix\n- Shell injection in the log route\n"
+                 + STATUS_ONLY.format("in review — the agent is fixing what the reviewers found"))
+# What a failed review looks like once Michael is needed.
+REVIEW_BLOCKED = (f"<@{EVA}> *ASC-95* The reviewers couldn't check this commit\n"
+                  "Michael can run the reviewers again, or ship anyway with a reason, on the board.")
 SHIPPING = f"<@{EVA}> *ASC-95* shipping started: rebase, CI, then squash-merge\n" + STATUS_ONLY.format("shipping")
 SNAPSHOT = ("✓ ASC-95 is working (waiting for CI).\nPR https://github.com/x/y/pull/2\n"
             "Agent's latest message: \"pushing\"\nAsked the agent for a fresh update; it will post here.")
@@ -305,6 +311,11 @@ class Updates(unittest.TestCase):
         # Even one Agent Works doesn't recognise, as long as it says "Status only".
         self.assertFalse(aw.waiting_on_michael(f"<@{EVA}> *ASC-95* did something new\n" + STATUS_ONLY.format("working")))
 
+    def test_reviewers_need_michael_only_when_they_are_stuck(self):
+        self.assertFalse(aw.waiting_on_michael(REVIEW_FAILED))
+        self.assertTrue(aw.waiting_on_michael(REVIEW_BLOCKED))
+        self.assertEqual(aw.update_kind(REVIEW_BLOCKED), "attention")
+
     def test_needs_michael_leads_a_mixed_post(self):
         mixed = f"<@{EVA}> *ASC-95* ready for Michael to verify — PR x\n*ASC-95* progress: done\nTo send the agent a message, reply …"
         self.assertEqual(aw.update_kind(mixed), "review")
@@ -317,6 +328,7 @@ class Updates(unittest.TestCase):
         self.assertEqual(aw.update_kind(DEPLOY), "deploy_started")
         self.assertEqual(aw.update_kind(SHIPPING), "shipping")
         self.assertEqual(aw.update_kind(MERGED), "merged")
+        self.assertEqual(aw.update_kind(REVIEW_FAILED), "review_failed")
 
     def test_kind_reads_the_first_line_only(self):
         self.assertEqual(aw.update_kind(f"<@{EVA}> *ASC-95* progress: the question has a question in it"), "progress")
@@ -359,6 +371,12 @@ class Phase(unittest.TestCase):
         self.assertEqual(self.phase(msg("101.0", STARTED)), "working")
         self.assertEqual(self.phase(msg("101.0", STARTED), msg("102.0", HEARTBEAT)), "in review — working on feedback")
         self.assertEqual(self.phase(msg("101.0", DEPLOY)), "working — deploying")
+        self.assertEqual(self.phase(msg("101.0", REVIEW_FAILED)), "in review — the agent is fixing what the reviewers found")
+
+    def test_failed_review_without_a_phase_line(self):
+        first = REVIEW_FAILED.split("\n")[0]
+        self.assertEqual(self.phase(msg("101.0", first)), "in review — the agent is fixing what the reviewers found")
+        self.assertFalse(aw.waiting_on_michael(first))
 
     def test_snapshot(self):
         self.assertEqual(self.phase(msg("101.0", STARTED), msg("102.0", "[[status]]", user=EVA), msg("103.0", SNAPSHOT)), "working")
