@@ -6,7 +6,7 @@ import { emptyCues, flushCues, hasCues, pushCues, type CueItem } from '../round/
 import type { FaceToken } from '../face/expression';
 import { beginAside, decideAside, noteTool, type AsideState } from './asides';
 import { type ConvWindow, decideNext } from './conversation';
-import { readClosing, readCorrection, REOPEN_LINE, type CloseReason } from './closing';
+import { readClosing, readCorrection, reopenLine, type CloseReason } from './closing';
 import { useClosing } from './useClosing';
 import { endsConversation } from '../round/directives';
 import { speakableFromMrkdwn } from '../round/speakable';
@@ -15,7 +15,8 @@ import { playEarcon, speak, speakStream, stopSpeaking, type SpeechStream } from 
 import { reportCut, reportReply } from './cuts';
 import { drainBoundMs, spokenLength } from './drain';
 import { LIVE } from './earcon';
-import { CONSENT_QUESTION, CONSENT_RETRY, readConsent, type Consent } from '../vision/consent';
+import { consentQuestion, consentRetry, readConsent, type Consent } from '../vision/consent';
+import type { ListenLang } from '../language/listen';
 
 const THINK_BEAT_MS = 300;
 const ALERT_BEAT_MS = 600;
@@ -90,6 +91,10 @@ export interface EchoHandlers {
   onFace?: (token: FaceToken) => void;
   /** Transcript breadcrumbs that are not failures — why a conversation closed (ASC-66). */
   onNote?: (line: string) => void;
+  /** The language to listen for, read as each mic opens (ASC-204). */
+  listenLang?: () => ListenLang;
+  /** "I wasn't done" re-opened a conversation, before its mic opens. */
+  onReopen?: () => void;
 }
 
 /**
@@ -110,6 +115,8 @@ export function useEcho({
   noiseFilter = false,
   onFace,
   onNote,
+  listenLang,
+  onReopen,
 }: EchoHandlers) {
   // End of conversation (ASC-66): what has been learned, and the close that
   // "I wasn't done" can still correct.
@@ -172,8 +179,9 @@ export function useEcho({
    */
   const consent = useRef<{ finish: (answer: Consent) => void } | null>(null);
   // Live handler refs for the mount-once native event subscription.
-  const handlers = useRef({ ask, onLatency, conversation, asides, onVoicing, onFace, onNote });
-  handlers.current = { ask, onLatency, conversation, asides, onVoicing, onFace, onNote };
+  const handlers = useRef({ ask, onLatency, conversation, asides, onVoicing, onFace, onNote, listenLang, onReopen });
+  handlers.current = { ask, onLatency, conversation, asides, onVoicing, onFace, onNote, listenLang, onReopen };
+  const lang = useCallback((): ListenLang => handlers.current.listenLang?.() ?? 'en', []);
 
   const clearTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -267,7 +275,8 @@ export function useEcho({
    */
   const startMic = useCallback(
     async (round: number): Promise<{ ok: true } | { ok: false; blocker: string | null }> => {
-      const blocker = await ensureReady();
+      const listenFor = lang();
+      const blocker = await ensureReady(listenFor);
       if (round !== epoch.current) return { ok: false, blocker: null };
       if (blocker) return { ok: false, blocker };
       // Give the TTS audio session time to fully deactivate — starting the
@@ -285,10 +294,10 @@ export function useEcho({
       active.current = true;
       clearTimer();
       setMode('listening');
-      startListening('command', { noiseFilter: noiseFilterRef.current });
+      startListening('command', { noiseFilter: noiseFilterRef.current, lang: listenFor });
       return { ok: true };
     },
-    [clearTimer, setMode],
+    [clearTimer, lang, setMode],
   );
 
   /** Open the mic for one command session; wokeAtMs stamps wake-to-audio latency. */
@@ -488,13 +497,13 @@ export function useEcho({
       } else {
         // Nothing has been asked yet — the model skipped its preamble, or
         // there is no model in this round at all (the overlay's Look button).
-        await sayAndWait(round, question ?? CONSENT_QUESTION);
+        await sayAndWait(round, question ?? consentQuestion(lang()));
       }
       if (round !== epoch.current) return false;
 
       let answer = await listenForAnswer(round);
       if (answer === 'unclear' && round === epoch.current) {
-        await sayAndWait(round, CONSENT_RETRY);
+        await sayAndWait(round, consentRetry(lang()));
         if (round !== epoch.current) return false;
         answer = await listenForAnswer(round);
       }
@@ -505,7 +514,7 @@ export function useEcho({
       onIssue?.(`consent · ${answer === 'yes' ? 'allowed' : 'declined'}`);
       return answer === 'yes';
     },
-    [listenForAnswer, onIssue, onSaid, sayAndWait, setMode],
+    [lang, listenForAnswer, onIssue, onSaid, sayAndWait, setMode],
   );
 
   /** The Phase-3 round: post to Eva, hold thinking for the real wait, speak. */
@@ -539,7 +548,7 @@ export function useEcho({
         // syntheses.
         asideTimer.current = setInterval(() => {
           if (!asideState.current) return;
-          const d = decideAside(Date.now(), asideState.current, Math.random());
+          const d = decideAside(Date.now(), asideState.current, Math.random(), lang());
           asideState.current = d.state;
           if (d.say) speakAside(d.say);
         }, 1_000);
@@ -954,6 +963,7 @@ export function useEcho({
       speakAside,
       askForConsent,
       closing,
+      lang,
     ],
   );
 
@@ -969,10 +979,11 @@ export function useEcho({
       const lesson = fix ? closing.correct() : null;
       if (fix && lesson) {
         handlers.current.onNote?.(lesson);
+        handlers.current.onReopen?.();
         voiceRound.current = true;
         if (fix.rest) return void askEva(fix.rest);
         setMode('thinking');
-        deliver(REOPEN_LINE, 'resting');
+        deliver(reopenLine(lang()), 'resting');
         return;
       }
       // A new exchange: an older close is no longer what he'd be correcting.
@@ -989,7 +1000,7 @@ export function useEcho({
       pendingClose.current = close ? { kind: 'phrase', phrase: close.phrase } : null;
       void askEva(text);
     },
-    [askEva, clearRoundSpeech, closing, deliver, setMode, settle],
+    [askEva, clearRoundSpeech, closing, deliver, lang, setMode, settle],
   );
 
   /**

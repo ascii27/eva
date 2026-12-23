@@ -15,6 +15,10 @@
 // Matching is on whole words. Substring matching reads "yes" out of "eyes" and
 // "no" out of "know" — both ordinary words in a room with an open mic.
 
+import { normalizeJa, segment } from '../language/phrases';
+import type { ListenLang } from '../language/listen';
+import { hasJapaneseWords } from '../speech/japanese/script';
+
 export type Consent = 'yes' | 'no' | 'unclear';
 
 /**
@@ -26,6 +30,12 @@ export const CONSENT_QUESTION = 'Mind if I take a look through the camera?';
 
 /** Asked once more after an answer that was neither yes nor no. */
 export const CONSENT_RETRY = 'Sorry — is that a yes?';
+
+/** The same two lines while the conversation is in Japanese (ASC-204). */
+export const consentQuestion = (lang: ListenLang) =>
+  lang === 'ja' ? 'カメラで見てもいいですか？' : CONSENT_QUESTION;
+export const consentRetry = (lang: ListenLang) =>
+  lang === 'ja' ? 'すみません、「はい」ということですか？' : CONSENT_RETRY;
 
 // Multi-word phrases are checked as phrases; single words as whole words.
 const YES = [
@@ -86,7 +96,34 @@ function has(haystack: string, needle: string): boolean {
   return new RegExp(`(?:^| )${needle.replace(/ /g, ' ')}(?:$| )`).test(haystack);
 }
 
+// Japanese (ASC-204). The two rules above hold, by different means: a refusal
+// is any of these *anywhere* (ない alone covers 見ないで, しないで, よくない…),
+// while a yes must be the entire utterance. いいです and 大丈夫 are left out of
+// both on purpose — either can mean "yes, fine" or "no, thanks" — so they are
+// `unclear` and she asks again.
+const JA_NO = [
+  'いいえ', 'いえ', 'ううん', 'だめ', 'ダメ', '駄目', 'やめ', '止め', '辞め', '待って', 'まって', '待った',
+  'ない', '無い', 'なし', 'いや', 'イヤ', '嫌', 'やだ', 'ヤダ', '後で', 'あとで', 'まだ', '結構', 'けっこう',
+  '無理', 'むり', '遠慮', 'ストップ', 'ノー', 'ちょっと',
+];
+const JA_YES = [
+  'はい', 'うん', 'ええ', 'いいよ', 'いいですよ', 'どうぞ', 'もちろん', '勿論', 'もちろんです', 'オッケー', 'オーケー',
+  'ok', 'okです', 'okだよ', 'イエス', 'お願い', 'お願いします', 'おねがいします', '見て', '見ていいよ', '見ていいですよ',
+  '見てもいいよ', '見てもいいですよ', '撮って', '撮っていいよ', '撮っていいですよ', 'やって', 'やっていいよ',
+  '了解', '了解です',
+];
+const JA_YES_FILLER = ['あ', 'ああ', 'えっと', 'ええと', 'じゃあ', 'エヴァ', 'エバ', 'ください', 'ね', 'よ'];
+
+function readJapaneseConsent(transcript: string): Consent {
+  const text = normalizeJa(transcript);
+  if (JA_NO.some((p) => text.includes(p))) return 'no';
+  const said = segment(text, [...JA_YES, ...JA_YES_FILLER]);
+  return said?.some((p) => JA_YES.includes(p)) ? 'yes' : 'unclear';
+}
+
 export function readConsent(transcript: string): Consent {
+  // An English session never writes Japanese, so the script says which to read.
+  if (hasJapaneseWords(transcript)) return readJapaneseConsent(transcript);
   const text = normalize(transcript);
   if (!text) return 'unclear';
 

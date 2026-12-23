@@ -22,6 +22,10 @@
 //   being corrected stops being trusted with it. Every one of those drifts back
 //   as closes go uncorrected, so a single bad evening doesn't stick forever.
 
+import { normalizeJa, segment } from '../language/phrases';
+import type { ListenLang } from '../language/listen';
+import { hasJapaneseWords } from './japanese/script';
+
 export const BASE_WINDOW_MS = 10_000;
 /** The longest the follow-up window grows to. Past this the room gets transcribed. */
 export const MAX_WINDOW_MS = 22_000;
@@ -202,6 +206,35 @@ const FILLER = [
   'you',
 ];
 
+// The same three lists in Japanese (ASC-204). Bare 大丈夫 is not here: after a
+// question it is an answer ("no thanks" / "that's fine"), so a brain reads it.
+const JA_DISMISS = [
+  'もういい', 'もういいよ', 'もういいです', 'もう大丈夫', 'もう大丈夫です', 'なんでもない', 'なんでもないです',
+  '何でもない', '何でもないです', '以上', '以上です', 'それだけ', 'それだけです', '終わり', '終わりです', 'おわり',
+  'おしまい', '気にしないで', '忘れて',
+];
+const JA_FAREWELL = [
+  'ありがとう', 'ありがとね', 'ありがとうございます', 'ありがとうございました', '有難う', '有難うございます', 'どうも',
+  'サンキュー', 'おやすみ', 'おやすみなさい', 'お休み', 'お休みなさい', 'さようなら', 'さよなら', 'じゃあね', 'じゃね',
+  'じゃあまた', 'またね', 'また明日', 'また後で', 'またあとで', 'バイバイ', '助かった', '助かりました', 'お疲れ様',
+  'お疲れ様でした', 'お疲れさま', 'おつかれさま',
+];
+const JA_FILLER = [
+  'はい', 'うん', 'ええ', 'ああ', 'あ', 'えっと', 'ええと', 'じゃあ', 'じゃ', 'では', 'それでは', 'もう', '本当に',
+  'ほんとに', 'ほんとうに', 'とりあえず', '今日は', 'わかった', '分かった', 'わかりました', '分かりました', '了解',
+  '了解です', 'なるほど', 'よかった', 'いいね', 'すごい', '完璧', 'オッケー', 'オーケー', 'ok', 'エヴァ', 'エバ', 'ね', 'よ',
+];
+
+function readJapaneseClosing(text: string, demoted: readonly string[]): Closing | null {
+  const said = segment(normalizeJa(text), [...JA_DISMISS, ...JA_FAREWELL, ...JA_FILLER]);
+  if (!said) return null;
+  const counts = said.filter((p) => !demoted.includes(p));
+  const farewell = counts.find((p) => JA_FAREWELL.includes(p));
+  if (farewell) return { kind: 'farewell', phrase: farewell };
+  const dismiss = counts.find((p) => JA_DISMISS.includes(p));
+  return dismiss ? { kind: 'dismiss', phrase: dismiss } : null;
+}
+
 type Piece = { text: string; words: string[]; kind: ClosingKind | 'filler' };
 
 const PIECES: Piece[] = [
@@ -230,6 +263,7 @@ function words(text: string): string[] {
  * question — but no longer counts as a closer.
  */
 export function readClosing(text: string, demoted: readonly string[] = []): Closing | null {
+  if (hasJapaneseWords(text)) return readJapaneseClosing(text, demoted);
   const w = words(text);
   if (w.length === 0) return null;
   let i = 0;
@@ -251,6 +285,9 @@ export function readClosing(text: string, demoted: readonly string[] = []): Clos
 const CORRECTION_RE =
   /^\s*(?:(?:no|wait|hey|eva|hold on|sorry|um|oh)[\s,.!]+)*(?:i\s*(?:'m|am|was)\s*(?:not|n't)\s*(?:done|finished)(?:\s*yet)?|i\s*wasn'?t\s*(?:done|finished)(?:\s*yet)?|i\s*was\s*still\s*(?:talking|going)|not\s*(?:done|finished)\s*yet|you\s*cut\s*me\s*off|come\s*back|don'?t\s*go)\s*(?:$|[,.!?;:—–-][\s,.!?;:—–-]*)/i;
 
+const JA_CORRECTION_RE =
+  /^(?:(?:いや|いいえ|待って|ちょっと|ねえ|あ|エヴァ|エバ|ごめん)[\s、。！,!]*)*(?:まだ(?:終わって(?:い)?(?:ない|ません)|話して(?:い)?(?:る|ます|た|ました)|話の?途中)(?:です)?(?:よ|けど|んだけど|んですけど)?|話の?途中(?:です|だ)?(?:よ|けど)?)\s*(?:$|[、。！？,.!?][\s、。！？,.!?]*)/;
+
 /**
  * "I wasn't done" (and its cousins), at the start of an utterance. `rest` is
  * whatever came after it — "I wasn't done, what about Friday?" corrects *and*
@@ -260,7 +297,7 @@ const CORRECTION_RE =
  */
 export function readCorrection(text: string): { rest: string } | null {
   const t = text.replace(/[’‘]/g, "'");
-  const m = CORRECTION_RE.exec(t);
+  const m = CORRECTION_RE.exec(t) ?? JA_CORRECTION_RE.exec(t);
   if (!m) return null;
   return { rest: t.slice(m[0].length).trim() };
 }
@@ -323,3 +360,4 @@ export function describeLesson(reason: CloseReason, after: ClosingMemory): strin
 
 /** The line she says when told she closed too early — then the mic opens. */
 export const REOPEN_LINE = 'Sorry — go on.';
+export const reopenLine = (lang: ListenLang) => (lang === 'ja' ? 'すみません、続けてください。' : REOPEN_LINE);

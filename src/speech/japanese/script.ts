@@ -35,6 +35,11 @@ export function hasJapanese(text: string): boolean {
   return JA_CHAR.test(text);
 }
 
+/** Real Japanese words, not just a stray 「。」 after English. */
+export function hasJapaneseWords(text: string): boolean {
+  return JA_WORD_CHAR.test(text);
+}
+
 function words(text: string): number {
   return text.split(/[^A-Za-zÀ-ɏ']+/).filter(Boolean).length;
 }

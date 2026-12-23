@@ -7,6 +7,7 @@ import type { SlackStatus } from '../slack/useSlack';
 import { CameraPreview } from '../vision/CameraPreview';
 import type { CameraHandle } from '../vision/camera';
 import { THUMBNAIL_FADE_MS } from '../vision/thumbnail';
+import { LANGUAGE_LABEL, type ListenLang } from '../language/listen';
 import { hhmm } from '../util/time';
 
 /** Per-mode "Last said" placeholder, from the design; real utterances override. */
@@ -73,6 +74,8 @@ interface SideColumnProps {
   entries: TranscriptEntry[];
   /** Wake watching is live — shown while the face is otherwise idle. */
   watching?: boolean;
+  /** The language she is listening for (ASC-204). */
+  language: ListenLang;
   /** Real Slack link state — drives the label and dot. */
   connection: SlackStatus;
   /** Absent on a build with no camera, which renders no slot at all. */
@@ -87,6 +90,7 @@ export function SideColumn({
   lastSaid,
   entries,
   watching,
+  language,
   connection,
   vision,
 }: SideColumnProps) {
@@ -128,6 +132,20 @@ export function SideColumn({
         <Text style={[styles.connLabel, { fontSize: 10 * k, letterSpacing: 1.4 * k }]}>
           {connLabel.toUpperCase()}
         </Text>
+        <View
+          style={{
+            marginLeft: 'auto',
+            borderWidth: 1,
+            borderColor: `${eyeColor}55`,
+            borderRadius: 4 * k,
+            paddingHorizontal: 6 * k,
+            paddingVertical: 2 * k,
+          }}
+        >
+          <Text style={[styles.badge, { fontSize: 10 * k, color: eyeColor }]} numberOfLines={1}>
+            {LANGUAGE_LABEL[language]}
+          </Text>
+        </View>
       </View>
 
       <View style={{ gap: 7 * k, marginTop: 20 * k }}>
@@ -197,6 +215,9 @@ const styles = StyleSheet.create({
   connLabel: {
     fontFamily: 'JetBrainsMono_500Medium',
     color: '#4e5a54',
+  },
+  badge: {
+    fontFamily: 'JetBrainsMono_500Medium',
   },
   sectionLabel: {
     fontFamily: 'JetBrainsMono_500Medium',
