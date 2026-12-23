@@ -14,7 +14,7 @@
 // Costs one Tavily credit per query, out of 1,000 free per month.
 
 import { readFileSync } from 'node:fs';
-import { formatResults, runSearch, type TavilyResponse } from '../src/agent/tools/search.ts';
+import { runSearch, type TavilyResponse } from '../src/agent/tools/search.ts';
 
 /** Read one var out of .env.local, so the key never has to be pasted onto a command line. */
 function envLocal(name: string): string | null {

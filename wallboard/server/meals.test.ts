@@ -348,7 +348,6 @@ test('a new dish in a suggested week needs ingredients and a portion; pictures a
 
 // ---- ASC-71: settings, portions, the draft ------------------------------------
 
-const NM = ['nozomi', 'michael'];
 const sugg = (m: MealsState, body: unknown) => {
   const s = parseSuggestion(body, m);
   assert.equal(typeof s, 'object', String(s));

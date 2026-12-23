@@ -34,7 +34,7 @@ import { LEVEL_WORDS, hanamaruState, markCheered, metaLine, percent, rangeLabel,
 import { formBody, formFor, mealsSheet, planPerson, todayCard } from './mealview.js';
 import { draftCard, togetherWho } from './plannerview.js';
 import { ADULTS, cellAt, dinnerTonight, plannerWeek, plannerWeeks, replaceItem, reviewRows, rowCells, rowItem, stepPortion, stepSnack, swapInRow, takeOffRow, toggleJoin, weekRows } from './planner.js';
-import { SLOT_ICON, SLOT_LABEL, DEFAULT_TARGET, cadenceGoal, stepTarget, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
+import { SLOT_LABEL, DEFAULT_TARGET, cadenceGoal, stepTarget, addDays, addItem, defaultWho, dropEater, shareWith, mondayOf, removeItem, slotItems, toggleWho, weekDays, weekName, dayShort, mealOf } from './meals.js';
 import { cardEvents, cardMeta, chipLabel, dateLine, dayChoices, defaultDay, hoursLine, page as eventPage, placeLine, planState, priceLine } from './events.js';
 
 const $ = (id) => document.getElementById(id);
@@ -202,7 +202,6 @@ function choreGroups() {
 // ---- views -------------------------------------------------------------------
 
 let view = null;
-let dimmed = false;
 let idleTimer = null;
 
 const resting = () => {
@@ -213,7 +212,6 @@ const resting = () => {
 
 function show(next, { dim = false } = {}) {
   view = next;
-  dimmed = dim;
   for (const v of ['ambient', 'active', 'night']) $(v).classList.toggle('on', v === next);
   $('active').classList.toggle('dimmed', next === 'active' && dim);
   if (next !== 'active') { hideToast(); sheet = null; }
@@ -234,8 +232,6 @@ function avatar(id, size, font) {
   const p = person(id);
   return `<span class="avatar" style="width:${size}px;height:${size}px;background:${p.bg};color:${p.fg};font-size:${font}px">${esc(p.ini)}</span>`;
 }
-
-const names = (ids) => (ids ?? []).map((id) => person(id).name).join(' & ');
 
 /** Minutes until the leave-by time, or null when outside its window. */
 function leaveMinutes() {

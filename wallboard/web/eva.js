@@ -72,6 +72,7 @@ export function evaSvg({ expr = 'happy', theme, size = 170, peek = false } = {})
 /** Eva's text never carries emoji on the board (CLAUDE.md); later they may map to icons. */
 export function stripEmoji(s) {
   return String(s ?? '')
+    // oxlint-disable-next-line no-misleading-character-class -- each code point is meant to go on its own
     .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}️‍⃣]/gu, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,!?;:])/g, '$1')

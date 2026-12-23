@@ -15,6 +15,7 @@ npm run probe:vision          # which models accept images, and whether they ask
 npm run probe:hermes-vision   # whether hermes reads a photo, and asks with [[look]] before looking
 npm run probe:realtime        # realtime wire format, first-token latency against chat, preamble rate
 npm test                      # jest (pure face-math tests); npx jest src/face/__tests__/geometry.test.ts for one file
+npm run lint                  # oxlint: the app and the wallboard (CI blocks on it)
 npx tsc --noEmit              # typecheck (TS 6 — @types globals are NOT auto-included; tests import from @jest/globals)
 npx expo start --go           # run face in Expo Go / simulator (STT unavailable there by design)
 eas build --profile preview --platform ios       # rebuild the desk iPhone's app (only when native deps change). Always preview — never `development` unless Michael explicitly asks

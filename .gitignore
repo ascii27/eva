@@ -55,3 +55,4 @@ yarn-error.*
 # Python bytecode (hermes skill scripts)
 __pycache__/
 *.pyc
+coverage/

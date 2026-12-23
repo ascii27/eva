@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { ORDER, person } from './household.js';
 import {
   SLOTS, SLOT_ICON, SLOT_LABEL, dayHead, dayShort, dayVerdict, kcal, macroSplit, mealMeta, mealOf,
-  pickerPage, shownDays, slotItems, withSnack, targetGrams, trackRows, cadenceGoal, weekDays, weekHasPlan, weekLabel, weekName, addDays, mondayOf, dayHead as head,
+  pickerPage, shownDays, slotItems, withSnack, targetGrams, trackRows, cadenceGoal, weekDays, weekLabel, weekName,
 } from './meals.js';
 import { PORTIONS, fracLabel, portionOf } from './planner.js';
 import { plannerButton, plannerSheet, weekBoard } from './plannerview.js';
