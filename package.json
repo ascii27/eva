@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "oxlint": "1.99.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -52,7 +53,8 @@
     "probe:realtime": "node scripts/probe-realtime.ts",
     "probe:tavily": "node scripts/probe-tavily.ts",
     "probe:tools": "node scripts/probe-tools.ts",
-    "probe:vision": "node scripts/probe-vision.ts"
+    "probe:vision": "node scripts/probe-vision.ts",
+    "lint": "oxlint"
   },
   "private": true,
   "jest": {

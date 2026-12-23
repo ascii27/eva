@@ -1,0 +1,4 @@
+# Real mistakes only: syntax errors, pyflakes and bugbear, no style rules.
+[lint]
+select = ["E9", "F", "B"]
+ignore = ["B904", "B905"]

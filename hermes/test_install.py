@@ -1,5 +1,4 @@
 import io
-import json
 import tarfile
 import tempfile
 import unittest
@@ -250,7 +249,7 @@ class RealManifestTest(unittest.TestCase):
         self.assertIn("poller", comps)
         self.assertIn("eva-intake", comps)
         for c in comps.values():
-            for dest, src in c.files.items():
+            for src in c.files.values():
                 self.assertTrue((install.REPO / src).is_file(), src)
                 self.assertFalse(Path(src).name.startswith("test_"), src)
 

@@ -12,8 +12,6 @@
 // Drafted straight from the board's own particle palette (celebrate.js) and
 // tokens; there is no design file yet (CLAUDE.md "Holidays").
 
-const pad = (n) => String(n).padStart(2, '0');
-
 /** The nth (1-based) weekday `wd` (0 = Sunday) of month `m` (1-based) in year `y`, as a day of the month. */
 function nthWeekday(y, m, wd, n) {
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
