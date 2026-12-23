@@ -166,6 +166,7 @@ python3 ~/.hermes/skills/eva-agent-works/scripts/agent_works.py reply ASC-95 "[[
 | yes to a permission | `[[allow #p4c5d6]]`, which allows it this once |
 | no to a permission | `[[deny #p4c5d6]]`, or `[[deny #p4c5d6: what he wants instead]]` |
 | something to tell the agent, and no prompt is open | `[[tell: his words]]` |
+| he did the manual step a failed deploy was waiting on (an install, a key, a login) | `[[tell: what he ran and that it's done]]`; an `attention` post has no ref, so `waiting` shows `ref: null`. Confirm it landed first (for a hermes skill, `find ~/.hermes/skills/<skill> -printf '%T+ %p\n'` shows a fresh mtime) and say "verified" only if it did; the agent then records the deploy and posts the review |
 | yes to shipping a ticket in review ("ship it", "looks good, merge it") | `[[ship #s7e8f9]]`, alone in its reply |
 
 A question whose `Q:` line ends "(pick several)" takes more than one option: send
