@@ -10,6 +10,18 @@ export type ConvWindow = number | null;
 
 export type RoundOutcome = 'reply-delivered' | 'empty-listen' | 'ask-failed';
 
+/**
+ * What Eva is saying when she speaks first. A `message` (a Slack push, an
+ * errand answer) opens the follow-up mic so it can be answered without "Hey
+ * Eva"; a `greeting` ("Good morning.", "Welcome back.") asks nothing, so the mic
+ * stays shut and the room isn't transcribed after it (ASC-221).
+ */
+export type AnnounceKind = 'message' | 'greeting';
+
+export function listensAfterAnnounce(kind: AnnounceKind): boolean {
+  return kind !== 'greeting';
+}
+
 export interface ConvDecision {
   next: 'listen-again' | 'end';
   window: ConvWindow;

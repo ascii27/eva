@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { decideNext, FOLLOWUP_WINDOW_MS } from '../conversation';
+import { decideNext, FOLLOWUP_WINDOW_MS, listensAfterAnnounce } from '../conversation';
 
 const NOW = 1_754_600_000_000;
 
@@ -57,5 +57,15 @@ describe('decideNext', () => {
     it('ends the conversation even with an open, unexpired window', () => {
       expect(decideNext('ask-failed', NOW, NOW + 9_000)).toEqual({ next: 'end', window: null });
     });
+  });
+});
+
+describe('listensAfterAnnounce', () => {
+  it('opens the follow-up mic after a message, which may want an answer', () => {
+    expect(listensAfterAnnounce('message')).toBe(true);
+  });
+
+  it('keeps the mic shut after a greeting (ASC-221)', () => {
+    expect(listensAfterAnnounce('greeting')).toBe(false);
   });
 });
