@@ -202,3 +202,35 @@ describe('settled (ASC-91)', () => {
     expect(flushPending(state)).toBe("Who's been saying nice things, and what did they see me do?");
   });
 });
+
+describe('Japanese sentences (ASC-199)', () => {
+  it('ends a sentence at 。！？ with no space after it', () => {
+    expect(feed('東京は晴れです。明日は雨', 'です！それでは。').sentences).toEqual(['東京は晴れです。', '明日は雨です！']);
+  });
+
+  it('holds a full stop at the very end of the buffer, as for English', () => {
+    const { sentences, tail } = feed('はい。');
+    expect(sentences).toEqual([]);
+    expect(tail).toBe('はい。');
+  });
+
+  it('keeps a closing bracket with the sentence it closes', () => {
+    expect(feed('「はい。」と言いました。次').sentences).toEqual(['「はい。」', 'と言いました。']);
+  });
+
+  it('switches between English and Japanese sentences', () => {
+    expect(feed('Sure. こんにちは。 And', ' more.').sentences).toEqual(['Sure.', 'こんにちは。']);
+  });
+
+  it('breaks an over-long unpunctuated Japanese run at a 、', () => {
+    const long = `${'あ'.repeat(150)}、${'い'.repeat(100)}`;
+    const { sentences } = feed(long);
+    expect(sentences).toEqual([`${'あ'.repeat(150)}、`]);
+  });
+
+  it('counts a Japanese full stop as settled', () => {
+    expect(settled({ pending: 'ありがとう。' })).toBe(true);
+    expect(settled({ pending: '「はい。」' })).toBe(true);
+    expect(settled({ pending: 'ありがとう' })).toBe(false);
+  });
+});
