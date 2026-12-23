@@ -43,6 +43,7 @@ reach Michael:
 | progress: … | progress | the agent's own update (it ran `harness note` or `harness progress`), often the answer to your `[[status]]` |
 | still working (no update for N min) | progress | a heartbeat: the agent is busy and has been quiet a while; `Doing:` and its latest message follow |
 | deploy started | deploy_started | the branch is deploying |
+| failed review; its agent is told what to fix | review_failed | two independent reviewers check every push; they found the problems listed, and the agent is fixing them |
 | shipping started: … | shipping | Michael said ship; rebase, CI, then merge |
 
 The phase after `Now:` is where the ticket is. It starts with one of `started`,
@@ -57,10 +58,13 @@ The phase after `Now:` is where the ticket is. It starts with one of `started`,
 | needs permission to use … | permission | the command or file, then `[[allow #p…]]` / `[[deny #p…: …]]` |
 | was blocked by auto mode from using … | permission | a command auto mode refused, usually a deploy (`npm run deploy`, an `ssh` to the exe.dev VM), and `Auto mode's reason:`. Same `[[allow #p…]]` / `[[deny #p…]]`: his yes goes to the agent as his explicit approval |
 | stopped and is waiting for Michael | waiting | `Agent's last message: "…"`. Often a question asked in prose |
-| ready for Michael to verify | review | the deploy URL and PR, a `Deploy:` line (what the deploy's checks showed, or why nothing was deployed), the agent's last message (what to check), and the ship line with its ref `#s…` |
+| ready for Michael to verify | review | the deploy URL and PR, a `Deploy:` line (what the deploy's checks showed, or why nothing was deployed), a `Reviewers:` line when reviewers are on (both passed; the post waits for them), the agent's last message (what to check), and the ship line with its ref `#s…` |
 | shipping stopped: … | ship_halted | why (rebase conflict, CI failure, CI timeout) |
 | Deploy failed: … | attention | the agent couldn't deploy or confirm it landed (missing access, a failing check). It stays out of review |
 | Stopped without reporting the deploy … | attention | the agent stopped mid-deploy without saying how it went |
+| The reviewers couldn't check this commit | attention | the review itself broke, so it can't ship |
+| The agent stopped without fixing the reviewers' findings | attention | it can't ship until they are fixed |
+| The reviewers failed this ticket three times in a row | attention | the agent and the reviewers are going in circles |
 | anything else | attention | a session that died, a ticket paused in Linear |
 
 A merge is posted in the thread **without** mentioning you. Agent Works only posts
@@ -106,6 +110,7 @@ on these tickets then too.
 | An agent stopped and is waiting | Reach him if its last message asks him something. If it's a status report ("done, tests pass"), it can wait for the next review. |
 | Ready for review | Tell him once: the deployed URL, what the agent says to check, and ask whether to ship it once he's happy. If the `Deploy:` line says it wasn't deployed (no deploy needed, or the repo has no Deploy section), say so, so he knows to check the PR instead. |
 | Deploy failed | Tell him why, in a sentence. If it's access he can grant (a key, a login), say what he needs to do. Otherwise the agent is on it; no need to ask him anything. |
+| The reviewers are stuck (any of the three posts above) | Tell him which, in a sentence. He decides on the board: run the reviewers again, or ship anyway with a reason. You can't do either from Slack; you can relay words to the agent with `[[tell: …]]`. |
 | Shipping stopped | Tell him. The agent is already fixing it; when it's back in review, he says yes to shipping again. |
 | `now` says night | Don't speak at the desk. Ping him in Slack all the same: his phone's Do Not Disturb holds it until morning, and the thread keeps it. |
 | The ticket is still blocked an hour later | One short nudge ("the agent on connecting me to the workers is still waiting on you"). Not more often. |
@@ -189,6 +194,9 @@ Rules:
   `[[tell: …]]`: the script refuses it. If his answer is "yes, and ship it" while a
   prompt is open, relay the answer first; the ship ref appears once it's back in review.
   Agent Works confirms with `✓ Shipping ASC-95 for Eva: …`, then posts the merge.
+- **Nothing ships past the reviewers.** While they are checking, or after they found
+  problems, there is no ship ref and Agent Works refuses `[[ship …]]` with the reason.
+  Tell him that reason. If he wants to ship anyway, only the board can do it.
 - **A permission is Yes or No, once.** Agent Works offers no "always allow", over
   Slack or anywhere. If he asks for always, allow this once and tell him it will ask
   again next time.
