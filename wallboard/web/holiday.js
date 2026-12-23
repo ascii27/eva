@@ -49,7 +49,7 @@ export function zodiac(year) {
 
 // ---- palette -----------------------------------------------------------------
 // celebrate.js's particle colours, plus the board's ink, cream and green.
-const C = {
+export const C = {
   wine: '#8c2a4f', pink: '#f5b3c8', amber: '#934606', gold: '#f2c27a', violet: '#4a3480',
   lavender: '#c9b6f5', blue: '#24559e', mint: '#8fd3c8', green: '#2f6b3c', cream: '#fffaf1',
   ink: '#1d1712', brown: '#5f5345', edge: '#c9b89c',
@@ -162,29 +162,29 @@ function ghost() {
     + `</svg>`;
 }
 
-function sleigh() {
-  return `<svg width="420" height="175" viewBox="0 0 240 100" aria-hidden="true">`
-    // reindeer, leading to the right
-    + `<path d="M120 58C140 50 160 48 172 52" stroke="${C.gold}" stroke-width="2" fill="none"/>`
-    + `<path d="M176 60l-6 16M184 60l2 16M204 60l-4 16M210 58l8 14" stroke="${C.amber}" stroke-width="4" stroke-linecap="round"/>`
+/** The sleigh's drawing in layers (240 × 100, leading to the right); the Santa tracker (web/santaview.js) uses them apart. */
+export const SLEIGH = {
+  reins: `<path d="M120 58C140 50 160 48 172 52" stroke="${C.gold}" stroke-width="2" fill="none"/>`,
+  deer: `<path d="M176 60l-6 16M184 60l2 16M204 60l-4 16M210 58l8 14" stroke="${C.amber}" stroke-width="4" stroke-linecap="round"/>`
     + `<ellipse cx="192" cy="54" rx="24" ry="11" fill="${C.amber}"/>`
     + `<path d="M210 48l6-12" stroke="${C.amber}" stroke-width="7" stroke-linecap="round"/>`
     + `<ellipse cx="222" cy="34" rx="10" ry="7" fill="${C.amber}"/><circle cx="232" cy="35" r="3.5" fill="${C.wine}"/>`
     + `<circle cx="222" cy="31" r="1.6" fill="${C.ink}"/>`
-    + `<path d="M216 28c-2-8-8-12-14-12M216 28c0-8 4-14 10-16M206 18l-4-6" stroke="${C.brown}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
-    // sack and Santa
-    + `<circle cx="58" cy="42" r="15" fill="${C.amber}"/><path d="M52 28l6 4 6-4" stroke="${C.gold}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
-    + `<ellipse cx="90" cy="46" rx="16" ry="14" fill="${C.wine}"/>`
+    + `<path d="M216 28c-2-8-8-12-14-12M216 28c0-8 4-14 10-16M206 18l-4-6" stroke="${C.brown}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+  sack: `<circle cx="58" cy="42" r="15" fill="${C.amber}"/><path d="M52 28l6 4 6-4" stroke="${C.gold}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+  santa: `<ellipse cx="90" cy="46" rx="16" ry="14" fill="${C.wine}"/>`
     + `<circle cx="92" cy="26" r="9" fill="${C.pink}"/>`
     + `<path d="M83 28c0 10 5 14 9 14s9-4 9-14c-3 3-15 3-18 0z" fill="${C.cream}"/>`
     + `<path d="M83 22c2-9 12-12 20-6l-4 6z" fill="${C.wine}"/><circle cx="104" cy="15" r="3.5" fill="${C.cream}"/>`
-    + `<circle cx="95" cy="25" r="1.4" fill="${C.ink}"/>`
-    // the sleigh in front of them both
-    + `<path d="M36 52h92l-10 26H52c-10 0-16-10-16-26z" fill="${C.wine}"/>`
+    + `<circle cx="95" cy="25" r="1.4" fill="${C.ink}"/>`,
+  // in front of them both
+  body: `<path d="M36 52h92l-10 26H52c-10 0-16-10-16-26z" fill="${C.wine}"/>`
     + `<path d="M36 52h92" stroke="${C.gold}" stroke-width="3" stroke-linecap="round"/>`
-    + `<path d="M56 78v8M108 78v8M30 90h96c8 0 12-4 12-10" stroke="${C.gold}" stroke-width="3.5" fill="none" stroke-linecap="round"/>`
-    + `</svg>`;
-}
+    + `<path d="M56 78v8M108 78v8M30 90h96c8 0 12-4 12-10" stroke="${C.gold}" stroke-width="3.5" fill="none" stroke-linecap="round"/>`,
+};
+export const sleighSvg = (w = 420, h = 175) => `<svg width="${w}" height="${h}" viewBox="0 0 240 100" aria-hidden="true">`
+  + SLEIGH.reins + SLEIGH.deer + SLEIGH.sack + SLEIGH.santa + SLEIGH.body + `</svg>`;
+const sleigh = () => sleighSvg();
 
 function cupid() {
   const wing = `M60 46C44 22 18 22 6 32c12 2 18 8 22 14-9 0-15 4-17 10 15-5 28-3 40 4z`;

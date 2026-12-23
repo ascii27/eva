@@ -1265,3 +1265,103 @@ p.mp-sn { margin: 4px 0 0; }
 .ev-card .ev-avs { margin-top: 6px; }
 .ev-hint { margin-top: 12px; font-size: 22px; line-height: 28px; color: var(--ink-muted); }
 @media (prefers-reduced-motion: reduce) { .ev-banner .ev-ic, .ev-ring { animation: none; } .ev-card { animation: ev-in .2s ease-out both; } .ev-ring { display: none; } }
+
+/* ---------- The Santa tracker (CLAUDE.md "Santa tracker"; web/santaview.js) ---------- */
+
+.sd-santa .sd-disc { background: var(--cool-soft); }
+.sd-santa { padding: 0 18px 0 20px; gap: 14px; }
+.sd-santa .sd-disc { width: 84px; height: 84px; }
+.sd-santa .sd-date.long { font-size: 26px; }
+.sd-santa .sd-head { color: var(--ink-muted); }
+.sd-santa .sd-sleeps { color: var(--green); }
+
+/* Always the dark palette, whatever the hour: it is a night sky. */
+.santa { position: absolute; inset: 0; z-index: 4; overflow: hidden; background: #07122b; color: #fffaf1; }
+.santa[hidden], .santa-night[hidden], .night-santa[hidden] { display: none; }
+.santa-x { position: absolute; top: 32px; right: 32px; background: #fffaf1; color: #1d1712; }
+.santa-title { position: absolute; left: 56px; top: 40px; margin: 0; font-family: var(--font-display); font-size: 56px; line-height: 64px; font-weight: 500; text-shadow: 0 2px 12px rgba(7,18,43,.8); }
+.santa .k { font-size: 22px; line-height: 28px; font-weight: 600; color: #c9b6f5; }
+
+/* the workshop */
+.sw { position: absolute; inset: 0; cursor: pointer; }
+.sw-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sw-sack { transform-origin: 58px 57px; transform: scale(calc(.5 + var(--pct, .6) * .9)); transition: transform 1s ease; }
+.sw-deer { transform-origin: 192px 76px; animation: sw-nod 3.6s ease-in-out infinite; }
+.sw-santa { animation: sw-bob 1.5s ease-in-out infinite; }
+.sw-stage { position: absolute; left: 50%; bottom: 0; width: 1920px; height: 1080px; margin-left: -960px; pointer-events: none; }
+.sw-gift { position: absolute; left: 500px; top: 770px; opacity: 0; }
+.sw-gift.loop { animation: sw-toss 6s linear infinite; }
+.sw-gift.once { animation: sw-toss 6s linear 1; }
+@keyframes sw-toss {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0); } 2% { opacity: 1; }
+  6% { transform: translate(28px, -120px) rotate(70deg); } 10% { transform: translate(62px, -150px) rotate(140deg); }
+  14% { transform: translate(92px, -120px) rotate(200deg); } 18% { opacity: 1; transform: translate(112px, -40px) scale(.7) rotate(260deg); }
+  19%, 100% { opacity: 0; transform: translate(112px, -30px) scale(.6) rotate(260deg); }
+}
+.sw-ho { position: absolute; left: 360px; top: 600px; padding: 12px 26px; border-radius: 999px; background: #fffaf1; color: #8c2a4f; font-size: 36px; line-height: 44px; font-weight: 700; animation: sw-ho 2.6s ease both; }
+@keyframes sw-ho { 0% { opacity: 0; transform: translateY(20px) scale(.8); } 12%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-16px); } }
+@keyframes sw-nod { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-2.5deg); } }
+@keyframes sw-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+.sw-flake { position: absolute; top: -20px; border-radius: 50%; background: #fffaf1; opacity: .8; pointer-events: none; animation: sw-fall 12s linear infinite; }
+@keyframes sw-fall { to { transform: translate(60px, 1120px); } }
+.sw-card { position: absolute; right: 56px; top: 150px; width: 540px; padding: 32px 36px; border-radius: 28px; background: rgba(7,18,43,.88); border: 1px solid #24559e; }
+.sw-pct { font-family: var(--font-display); font-size: 88px; line-height: 92px; font-variant-numeric: tabular-nums; color: #f2c27a; }
+.sw-pct .u { margin-left: 16px; font-family: var(--font-sans); font-size: 32px; font-weight: 600; color: #fffaf1; }
+.sw-bar { height: 20px; margin: 16px 0 26px; border-radius: 999px; background: #24559e; overflow: hidden; }
+.sw-bar span { display: block; height: 100%; border-radius: 999px; background: #f2c27a; transform-origin: left; transform: scaleX(var(--pct, .6)); transition: transform 1s ease; }
+.sw-item { display: flex; align-items: center; gap: 18px; padding: 8px 0; font-size: 30px; line-height: 40px; font-weight: 500; }
+.sw-item .b { width: 38px; height: 38px; flex: none; border-radius: 50%; border: 3px solid #c9b6f5; display: grid; place-items: center; }
+.sw-item.done .b { border-color: transparent; background: #8fd3c8; color: #07122b; }
+.sw-off { display: flex; align-items: baseline; justify-content: space-between; margin-top: 22px; padding-top: 22px; border-top: 1px solid #24559e; }
+.sw-off .v { font-family: var(--font-display); font-size: 48px; line-height: 56px; font-variant-numeric: tabular-nums; }
+
+/* the map: 1920 wide at any stage width, Japan near the middle */
+.sm-map { position: absolute; left: 50%; top: 90px; width: 1920px; height: 846px; margin-left: -960px; }
+.sm-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sm-land { fill: #24559e; stroke: #24559e; stroke-width: .3; }
+.sm-japan { fill: #f5b3c8; stroke: #f5b3c8; stroke-width: .5; }
+.sm-dots { fill: #c9b6f5; opacity: .75; }
+.sm-dots .on { fill: #f2c27a; }
+.sm-map .sm-trail { will-change: transform; }
+.sm-trail path { fill: none; stroke: #f2c27a; stroke-width: .7; stroke-dasharray: 1.6 1.2; stroke-linejoin: round; opacity: .9; }
+.sm-home { position: absolute; margin: 6px 0 0 20px; padding: 2px 14px; border-radius: 999px; background: #f5b3c8; color: #8c2a4f; font-size: 22px; line-height: 30px; font-weight: 700; }
+.sm-pole { position: absolute; z-index: 1; margin: -4px 0 0 20px; font-size: 22px; line-height: 28px; font-weight: 600; color: #c9b6f5; }
+.sm::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 170px; background: linear-gradient(#07122b 52%, rgba(7,18,43,0)); }
+.sm .santa-title { z-index: 1; }
+.sm-santa { position: absolute; width: 228px; height: 95px; margin: -100px 0 0 -114px; will-change: transform; animation: sm-bob 2.4s ease-in-out infinite; }
+.sm-santa::after { content: ''; position: absolute; left: 50%; top: 100px; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #fffaf1; box-shadow: 0 0 0 6px rgba(242,194,122,.5); }
+.sm-map .sm-santa svg { position: static; width: 228px; height: 95px; }
+.sm-turn { display: block; }
+.sm-santa.west .sm-turn { transform: scaleX(-1); }
+@keyframes sm-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.sm-bar { position: absolute; left: 56px; right: 56px; bottom: 36px; display: flex; gap: 20px; }
+.sm-cell { flex: 1 1 0; min-width: 0; padding: 18px 28px 20px; border-radius: 28px; background: rgba(7,18,43,.92); border: 1px solid #24559e; display: flex; flex-direction: column; gap: 4px; }
+.sm-cell .v { font-size: 32px; line-height: 40px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 80px; }
+.sm-cell.home .v { color: #f5b3c8; }
+.sm-cell .v[data-s="gifts"] { font-family: var(--font-display); font-size: 40px; line-height: 80px; font-variant-numeric: tabular-nums; color: #f2c27a; }
+
+/* At night: the same map, in the night view's own warm dim tones on pure black. */
+.santa-night { position: absolute; inset: 0; transform: translate(var(--night-shift, 0, 0)); }
+.santa-night .sm-map { top: 0; }
+.santa-night .sm-land { fill: #1c1713; stroke: #1c1713; }
+.santa-night .sm-japan { fill: #574d43; stroke: #574d43; }
+.santa-night .sm-dots { fill: #3a332d; }
+.santa-night .sm-dots .on { fill: #6b5f52; }
+.santa-night .sm-trail path { stroke: #6b5f52; }
+.santa-night .sm-home, .santa-night .sm-pole { background: none; color: #6b5f52; }
+.santa-night .sm-santa { animation-duration: 6s; }
+.santa-night .sm-turn { opacity: .55; }
+.santa-night .sm-santa::after { background: #6b5f52; box-shadow: 0 0 0 6px rgba(107,95,82,.35); }
+.night-santa { font-size: 38px; line-height: 48px; font-weight: 500; color: #6b5f52; }
+.night-santa span { display: block; }
+.night-santa .sub { font-size: 30px; line-height: 38px; color: #574d43; }
+.night.santa-here .night-santa .sub, .night.santa-here .sm-home { color: #a8875a; }
+.night.santa-here .santa-night .sm-japan { fill: #a8875a; stroke: #a8875a; }
+.night.has-santa .night-block { left: 104px !important; top: auto !important; bottom: 64px; right: 104px; display: grid; grid-template-columns: auto 1fr auto; column-gap: 64px; row-gap: 8px; align-items: center; transform: translate(var(--night-shift, 0, 0)); }
+.night.has-santa .night-clock { font-size: 170px; line-height: 150px; grid-row: 1 / 3; }
+.night.has-santa .night-santa { grid-row: 1 / 3; grid-column: 2; }
+.night.has-santa .night-tomorrow { margin-top: 0; }
+.night.has-santa #night-weather, .night.has-santa .night-tomorrow { grid-column: 3; }
+.night.has-santa .night-eva, .night.has-santa .night-hint { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .sw-deer, .sw-santa, .sw-flake, .sw-gift, .sm-santa { animation: none; } .sw-flake { display: none; } }
