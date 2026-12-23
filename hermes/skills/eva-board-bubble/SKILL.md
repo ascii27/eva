@@ -186,3 +186,12 @@ instead: keep the `text` and put "Nice work, Sarina!" underneath.
 "Put 'dinner at 7' on the board" or "tell the girls good luck on the board":
 skip the choosing. Write their message within the same limits (shorten it if
 needed and say so), `push` it, and confirm in one line what is now showing.
+
+When the request comes by voice (the desk device), names and chore words arrive
+mangled by speech-to-text: map them to the family (a girl's name that sounds
+like neither is almost always Mariko or Sarina; "Hanto" is hanamaru homework)
+and use whichever girl `recent` shows was not just praised. Run `read` and
+`recent` first. Praise "as well" means the bubble replaces the earlier one, so
+fold both girls into one message ("Hanamaru homework done by both of you. Well
+done, Mariko and Sarina!", `--mood excited`) rather than dropping the first
+girl's praise. Say aloud which name you took it to be.
