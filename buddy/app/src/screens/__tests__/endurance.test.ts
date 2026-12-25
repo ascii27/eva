@@ -18,3 +18,10 @@ test('the frame that waited for the lag measurement is not held against her', ()
   run.stop();
   expect(text).toMatch(/idle: .* slow 0\.0%/);
 });
+
+test('the report says what state the voice was in, so that silence can be explained', () => {
+  let text = '';
+  const run = runEndurance(1, new Performer(CAST.luna), { onCharacter: () => {}, onProgress: () => {}, onDone: (t) => void (text = t) });
+  run.stop();
+  expect(text).toContain('voice: unavailable');
+});

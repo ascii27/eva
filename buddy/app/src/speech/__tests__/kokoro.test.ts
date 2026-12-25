@@ -165,7 +165,7 @@ jest.mock(
 jest.mock('react-native-executorch-expo-resource-fetcher', () => ({ ExpoResourceFetcher: {} }), { virtual: true });
 
 import { TurboModuleRegistry } from 'react-native';
-import { loadVoice, speakStreamWithKokoro, stopKokoro, voiceState, type KokoroSpeakHandlers, type VoiceState } from '../kokoro';
+import { lastTrouble, loadVoice, speakStreamWithKokoro, stopKokoro, voiceState, type KokoroSpeakHandlers, type VoiceState } from '../kokoro';
 
 function handlers(): KokoroSpeakHandlers & { done: boolean } {
   const h = {
@@ -370,6 +370,15 @@ describe('loadVoice', () => {
     expect(names().pop()).toBe('ready');
     loading.fail = false;
     expect(await loadVoice('river', watch)).toBe('river');
+  });
+
+  it('keeps the reason a voice failed, and forgets it once one works', async () => {
+    loading.fail = true;
+    await loadVoice('river', watch);
+    expect(lastTrouble()).toMatch(/^river: /);
+    loading.fail = false;
+    await loadVoice('river', watch);
+    expect(lastTrouble()).toBeNull();
   });
 
   it('reports a failed download, and tries again when asked', async () => {

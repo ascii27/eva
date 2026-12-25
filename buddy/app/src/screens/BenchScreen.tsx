@@ -9,7 +9,7 @@ import { FACES, NEUTRAL, type FaceName, type Pose } from '../character/pose';
 import { Stage } from '../character/Stage';
 import type { CharacterId, Scene } from '../character/types';
 import { remember } from '../remembered';
-import { loadVoice, voiceState, type VoiceState } from '../speech/kokoro';
+import { lastTrouble, loadVoice, voiceState, type VoiceState } from '../speech/kokoro';
 import { mouthNow, say } from '../speech/say';
 import { VOICES } from '../speech/voices';
 import { lastRun, runEndurance, type Endurance } from './endurance';
@@ -105,12 +105,15 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   useEffect(() => {
     if (start.minutes) runTest(start.minutes);
     else void lastRun().then(setResult);
+    // The home screen may have begun loading a voice, and is the one told how it goes.
+    const poll = setInterval(() => setVoice(voiceState()), 1000);
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'background') return;
       test.current?.stop();
       speech.current?.stop();
     });
     return () => {
+      clearInterval(poll);
       sub.remove();
       test.current?.stop();
       speech.current?.stop();
@@ -150,7 +153,12 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
         {progress ? (
           <Chip label={`Stop the test (${progress})`} on press={() => test.current?.stop()} />
         ) : (
-          <Chip label={`Run the test (${TEST_MINUTES} min)`} on={false} press={() => runTest(TEST_MINUTES)} />
+          <Chip label={`Run the test (${TEST_MINUTES} min)`} on={false} press={() => voiceState().state === 'ready' && runTest(TEST_MINUTES)} />
+        )}
+        {!progress && voice.state !== 'ready' && (
+          <Text style={styles.result}>
+            {`She has no voice yet, so the test cannot start. Pick one below and wait for "ready".${lastTrouble() ? `\n${lastTrouble()}` : ''}`}
+          </Text>
         )}
         {result && <Text style={styles.result}>{result}</Text>}
         {result && <Chip label="Send the numbers" on={false} press={() => void Share.share({ message: result }).catch(() => {})} />}

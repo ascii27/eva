@@ -57,6 +57,8 @@ let engine: TextToSpeechModule | null = null;
 let loaded: VoiceId | null = null;
 let wanted: VoiceId | null = null;
 let working: Promise<VoiceId | null> | null = null;
+/** Why she last had no voice. A release build has no console, so the bench shows this. */
+let trouble: string | null = null;
 
 function setStatus(next: VoiceState): void {
   status = next;
@@ -68,6 +70,10 @@ function setStatus(next: VoiceState): void {
 
 export function voiceState(): VoiceState {
   return status;
+}
+
+export function lastTrouble(): string | null {
+  return trouble;
 }
 
 function nativeTtsAvailable(): boolean {
@@ -107,6 +113,7 @@ export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise
 async function loadWanted(): Promise<VoiceId | null> {
   /** The last voice that worked: its files are on the phone. */
   let had = loaded;
+  trouble = null;
   while (wanted && (loaded !== wanted || !engine)) {
     setStatus({ state: 'downloading', progress: 0 });
     // One engine at a time: a small iPhone has no room for two.
@@ -117,6 +124,8 @@ async function loadWanted(): Promise<VoiceId | null> {
       loaded = v;
       had = v;
     } catch (error) {
+      // The first reason, not that of the voice tried in its place.
+      trouble ??= `${v}: ${String(error)}`;
       if (__DEV__) console.log(`[kokoro] ${v} failed: ${String(error)}`);
       if (wanted !== v) continue;
       if (had && had !== v) {
@@ -243,7 +252,14 @@ export interface KokoroStream {
  * still receiving pushes must survive the gaps between sentences; end()
  * closes that case explicitly via streamStop(false).
  */
-export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStream {
+export function speakStreamWithKokoro(on: KokoroSpeakHandlers): KokoroStream {
+  const handlers: KokoroSpeakHandlers = {
+    ...on,
+    onError: (error, audioStarted) => {
+      trouble = `speaking: ${String(error)}`;
+      on.onError(error, audioStarted);
+    },
+  };
   const e = engine;
   if (!e || status.state !== 'ready') {
     handlers.onError(new Error('kokoro engine is not ready'), false);

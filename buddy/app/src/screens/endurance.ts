@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import type { Performer } from '../behaviour/performer';
 import { CAST } from '../character/cast';
 import type { CharacterId } from '../character/types';
+import { lastTrouble, voiceState } from '../speech/kokoro';
 import { say, type Speaking } from '../speech/say';
 import { helloFrom, replyTo } from './lines';
 import { report, type TestRun } from './stats';
@@ -60,7 +61,7 @@ export function runEndurance(minutes: number, performer: Performer, on: Handlers
     speaking?.stop();
     performer.setMode('idle');
     run.minutes = elapsed();
-    const text = `iOS ${Platform.Version}, build ${__DEV__ ? 'development' : 'release'}\n${report(run)}`;
+    const text = `iOS ${Platform.Version}, build ${__DEV__ ? 'development' : 'release'}\nvoice: ${voiceState().state}${lastTrouble() ? ` (${lastTrouble()})` : ''}\n${report(run)}`;
     void AsyncStorage.setItem(KEY, JSON.stringify({ done: true, text })).catch(() => {});
     on.onDone(text);
   };
