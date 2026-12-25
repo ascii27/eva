@@ -11,20 +11,23 @@ interface Props {
   /** Called once a frame with the seconds since the last one; returns what to draw. */
   onFrame: (dt: number) => Scene;
   onTouch: (e: TouchEvent2) => void;
+  /** For the bench: told once a second how many ms the graphics queue is behind. Asking costs that wait. */
+  onLag?: (ms: number) => void;
   style?: StyleProp<ViewStyle>;
 }
 
 const EVERYONE: CharacterId[] = ['luna', 'mochi', 'spark', 'stella'];
 
-export function Stage({ character, onFrame, onTouch, style }: Props) {
+export function Stage({ character, onFrame, onTouch, onLag, style }: Props) {
   const renderer = useRef<Renderer | null>(null);
   const size = useRef({ w: 1, h: 1 });
   const frame = useRef(0);
   const last = useRef(0);
+  const asked = useRef(0);
   const finger = useRef({ x: 0, y: 0 });
   // The loop outlives any one render, so it reads the latest props from here.
-  const live = useRef({ character, onFrame, onTouch });
-  live.current = { character, onFrame, onTouch };
+  const live = useRef({ character, onFrame, onTouch, onLag });
+  live.current = { character, onFrame, onTouch, onLag };
 
   const stop = () => {
     cancelAnimationFrame(frame.current);
@@ -38,6 +41,10 @@ export function Stage({ character, onFrame, onTouch, style }: Props) {
       const dt = last.current ? (now - last.current) / 1000 : 1 / 60;
       last.current = now;
       renderer.current?.draw(live.current.onFrame(dt));
+      if (live.current.onLag && now - asked.current > 1000 && AppState.currentState === 'active') {
+        asked.current = now;
+        live.current.onLag(renderer.current?.lag() ?? 0);
+      }
       // The simulator draws in software, slower than JavaScript asks it to, and expo-gl queues every frame: without this
       // wait the picture falls further behind each second. Never on a phone; see Renderer.lag.
       if (__DEV__) renderer.current?.lag();

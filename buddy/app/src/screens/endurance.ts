@@ -1,0 +1,119 @@
+// "Run the test": every character in turn speaks every fixed line, English and Japanese, until the time is up.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import type { Performer } from '../behaviour/performer';
+import { CAST } from '../character/cast';
+import type { CharacterId } from '../character/types';
+import { say, type Speaking } from '../speech/say';
+import { helloFrom, replyTo } from './lines';
+import { report, type TestRun } from './stats';
+
+const KEY = 'buddy.test.v1';
+/** Quiet between lines, so that there are idle frames to compare. */
+const REST_MS = 1500;
+
+/** What a girl might say, one for each kind of answer. */
+const PROMPTS = [
+  'I got 100 on my test!',
+  'My friend was mean to me',
+  '明日の持ち物は？',
+  'What do I bring tomorrow?',
+  'Tell me a story',
+  'Tell me a joke',
+  "I'm bored",
+  'I love you',
+  'Are you real?',
+  "I'm tired",
+  'Help with homework',
+  'Hello',
+];
+
+export interface Endurance {
+  onFrame(dt: number): void;
+  onLag(ms: number): void;
+  /** Ends it now; the numbers so far are reported. */
+  stop(): void;
+}
+
+interface Handlers {
+  onCharacter(id: CharacterId): void;
+  onProgress(text: string): void;
+  onDone(report: string): void;
+}
+
+export function runEndurance(minutes: number, performer: Performer, on: Handlers): Endurance {
+  const run: TestRun = { minutes: 0, planned: minutes, speaking: [], idle: [], starts: [], lags: [], lines: 0, unheard: 0, underruns: 0 };
+  const from = Date.now();
+  const elapsed = () => (Date.now() - from) / 60_000;
+  let speaking: Speaking | null = null;
+  let aloud = false;
+  let over = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let line = 0;
+
+  const finish = () => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    speaking?.stop();
+    performer.setMode('idle');
+    run.minutes = elapsed();
+    const text = `iOS ${Platform.Version}, build ${__DEV__ ? 'development' : 'release'}\n${report(run)}`;
+    void AsyncStorage.setItem(KEY, JSON.stringify({ done: true, text })).catch(() => {});
+    on.onDone(text);
+  };
+
+  const step = () => {
+    if (over) return;
+    if (elapsed() >= minutes) return finish();
+    const cast = Object.keys(CAST) as CharacterId[];
+    const turn = PROMPTS.length + 1;
+    const id = cast[Math.floor(line / turn) % cast.length];
+    const n = line % turn;
+    if (n === 0) on.onCharacter(id);
+    line++;
+    on.onProgress(`${elapsed().toFixed(1)} of ${minutes} min, line ${line}`);
+    // Written down as it goes: if the app dies, the next launch can say when.
+    void AsyncStorage.setItem(KEY, JSON.stringify({ done: false, text: `${elapsed().toFixed(1)} min` })).catch(() => {});
+    const asked = Date.now();
+    speaking = say(n === 0 ? helloFrom(id) : replyTo(PROMPTS[n - 1]), {
+      onStart: () => {
+        run.starts.push((Date.now() - asked) / 1000);
+        aloud = true;
+        performer.setMode('talk');
+      },
+      onCue: (cue) => performer.act(cue),
+      onWords: (words) => performer.saying(words),
+      onPlayed: (stats) => {
+        run.underruns += stats.underruns;
+      },
+      onDone: (spoken) => {
+        aloud = false;
+        run.lines++;
+        if (!spoken) run.unheard++;
+        performer.setMode('idle');
+        timer = setTimeout(step, REST_MS);
+      },
+    });
+  };
+  // After this returns, so that the caller has it when the first callback comes.
+  timer = setTimeout(step, 0);
+
+  return {
+    onFrame: (dt) => {
+      if (!over) (aloud ? run.speaking : run.idle).push(dt * 1000);
+    },
+    onLag: (ms) => {
+      if (!over) run.lags.push(ms);
+    },
+    stop: finish,
+  };
+}
+
+/** The last run: its report, or when the app went away in the middle of it. */
+export async function lastRun(): Promise<string | null> {
+  const saved = await AsyncStorage.getItem(KEY).catch(() => null);
+  if (!saved) return null;
+  const { done, text } = JSON.parse(saved) as { done: boolean; text: string };
+  return done ? text : `FAIL  the app stopped ${text} into the last test`;
+}

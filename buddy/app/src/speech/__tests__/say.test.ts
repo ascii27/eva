@@ -139,3 +139,11 @@ test('a new line silences the last one', () => {
   first.onDone();
   expect(a.log).not.toContain('done true');
 });
+
+test('the bench hears how the sound went', () => {
+  const played: unknown[] = [];
+  say(LINE, { ...listener(), onPlayed: (s) => void played.push(s) });
+  const stats = { how: 'drained' as const, synthesizedS: 1, playedS: 1, chunks: 2, underruns: 1 };
+  kokoro.on.onEnded?.(stats);
+  expect(played).toEqual([stats]);
+});

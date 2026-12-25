@@ -2,6 +2,7 @@
 // by themselves at the speed they would have been read.
 import { parseScript, secondsToSay, type Cue } from '../behaviour/script';
 import type { MouthShape } from '../behaviour/performer';
+import type { PlaybackStats } from './audioOut';
 import { speakWithKokoro, stopKokoro, voiceState } from './kokoro';
 import { liveViseme } from './mouth';
 import { shapeOf } from './visemes';
@@ -19,6 +20,8 @@ export interface SayHandlers {
   onWords(shown: string): void;
   /** spoken is false when some or all of it was never heard. */
   onDone(spoken: boolean): void;
+  /** How the sound went, however it ended; for the bench. */
+  onPlayed?(stats: PlaybackStats): void;
 }
 
 const TICK_MS = 50;
@@ -124,6 +127,7 @@ export function say(raw: string, on: SayHandlers): Speaking {
     onError: () => {
       if (!over) readOn();
     },
+    onEnded: (stats) => on.onPlayed?.(stats),
   });
   return self;
 }

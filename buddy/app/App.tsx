@@ -39,5 +39,5 @@ function query(url: string, screen: string): Record<string, string> | undefined 
 
 function benchStart(url: string): BenchStart | undefined {
   const q = query(url, 'bench');
-  return q && { character: q.character as CharacterId, pose: q.pose, angle: Number(q.angle ?? 0.1), compare: q.compare === '1', alive: q.alive as Mode };
+  return q && { character: q.character as CharacterId, pose: q.pose, angle: Number(q.angle ?? 0.1), compare: q.compare === '1', alive: q.alive as Mode, minutes: Number(q.minutes ?? 0) };
 }
