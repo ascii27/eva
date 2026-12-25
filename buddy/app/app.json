@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Buddy",
+    "slug": "eva-buddy",
+    "owner": "ascii27",
+    "version": "1.0.0",
+    "platforms": [
+      "ios"
+    ],
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dev.galloway.buddy",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Your words are turned into text on this iPhone. The sound never leaves it.",
+        "NSMicrophoneUsageDescription": "Hold the button to talk to your buddy.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      "expo-font",
+      "expo-asset",
+      "expo-dev-client",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.0"
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2a8f4027-fd88-4eab-b0ec-ef27fdb0c079"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2a8f4027-fd88-4eab-b0ec-ef27fdb0c079"
+    }
+  }
+}

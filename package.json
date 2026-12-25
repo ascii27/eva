@@ -61,7 +61,8 @@
     "preset": "jest-expo",
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "<rootDir>/wallboard/"
+      "<rootDir>/wallboard/",
+      "<rootDir>/buddy/"
     ]
   }
 }
