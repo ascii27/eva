@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import type { KokoroSpeakHandlers } from '../kokoro';
 
-const kokoro = { state: 'ready', spoken: [] as string[], stops: 0, on: null as unknown as KokoroSpeakHandlers };
+const kokoro = { state: 'ready', speed: 1, spoken: [] as string[], stops: 0, on: null as unknown as KokoroSpeakHandlers };
 jest.mock('../kokoro', () => ({
   voiceState: () => ({ state: kokoro.state }),
+  tuning: () => ({ speed: kokoro.speed, cents: 0, share: 1 }),
   speakWithKokoro: (text: string, on: KokoroSpeakHandlers) => {
     kokoro.spoken.push(text);
     kokoro.on = on;
@@ -32,7 +33,7 @@ const WORDS = 'Hi there! Bye now.';
 
 beforeEach(() => {
   jest.useFakeTimers();
-  Object.assign(kokoro, { state: 'ready', spoken: [], stops: 0 });
+  Object.assign(kokoro, { state: 'ready', speed: 1, spoken: [], stops: 0 });
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -146,4 +147,18 @@ test('the bench hears how the sound went', () => {
   const stats = { how: 'drained' as const, synthesizedS: 1, playedS: 1, chunks: 2, underruns: 1, madeInMs: 500 };
   kokoro.on.onEnded?.(stats);
   expect(played).toEqual([stats]);
+});
+
+test('a faster voice has faster words', () => {
+  const after = (speed: number) => {
+    kokoro.speed = speed;
+    const l = listener();
+    const s = say(LINE, l);
+    kokoro.on.onStart();
+    kokoro.on.onFlowing?.(true);
+    jest.advanceTimersByTime(600);
+    s.stop();
+    return l.shown.length;
+  };
+  expect(after(1.5)).toBeGreaterThan(after(1));
 });

@@ -3,7 +3,7 @@
 import { parseScript, secondsToSay, type Cue } from '../behaviour/script';
 import type { MouthShape } from '../behaviour/performer';
 import type { PlaybackStats } from './audioOut';
-import { speakWithKokoro, stopKokoro, voiceState } from './kokoro';
+import { speakWithKokoro, stopKokoro, tuning, voiceState } from './kokoro';
 import { liveViseme } from './mouth';
 import { shapeOf } from './visemes';
 
@@ -92,7 +92,7 @@ export function say(raw: string, on: SayHandlers): Speaking {
 
   const timer = setInterval(() => {
     const now = Date.now();
-    if (running) clock += (now - last) / 1000;
+    if (running) clock += ((now - last) / 1000) * (voiced ? tuning().speed : 1);
     last = now;
     if (!running) return;
     if (!voiced) {

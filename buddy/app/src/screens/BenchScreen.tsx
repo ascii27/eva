@@ -9,9 +9,9 @@ import { FACES, NEUTRAL, type FaceName, type Pose } from '../character/pose';
 import { Stage } from '../character/Stage';
 import type { CharacterId, Scene } from '../character/types';
 import { remember } from '../remembered';
-import { lastTrouble, loadVoice, voiceState, type VoiceState } from '../speech/kokoro';
+import { lastTrouble, loadedVoice, loadVoice, tune, tuning, voiceState, type VoiceState } from '../speech/kokoro';
 import { mouthNow, say } from '../speech/say';
-import { VOICES } from '../speech/voices';
+import { recipeOf, VOICES, type Tuning } from '../speech/voices';
 import { lastRun, runComparison, runEndurance, type Endurance } from './endurance';
 import { helloFrom, replyTo } from './lines';
 
@@ -70,6 +70,8 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   const [voice, setVoice] = useState<VoiceState>(voiceState);
   const [progress, setProgress] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(loadedVoice);
+  const [tuned, setTuned] = useState(tuning);
   const [every, setEvery] = useState(1);
   const test = useRef<(Pick<Endurance, 'stop'> & Partial<Endurance>) | null>(null);
   const speech = useRef<{ stop(): void } | null>(null);
@@ -114,14 +116,29 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   };
   const tryVoice = async (id: (typeof VOICES)[number]['id']) => {
     speech.current?.stop();
-    if ((await loadVoice(id, setVoice)) === id) await remember.voice(id);
+    const got = await loadVoice(id, setVoice);
+    setChosen(got);
+    setTuned(tuning());
+    if (got === id) await remember.voice(id);
+  };
+
+  const nudge = (what: keyof Tuning, by: number, min: number, max: number) => {
+    tune({ [what]: Math.min(max, Math.max(min, Number((tuning()[what] + by).toFixed(2)))) });
+    setTuned(tuning());
+    // A new mix is a new voice to Kokoro.
+    if (what === 'share' && chosen) void tryVoice(chosen);
   };
 
   useEffect(() => {
     if (start.minutes) runTest(start.minutes);
     else void lastRun().then(setResult);
     // The home screen may have begun loading a voice, and is the one told how it goes.
-    const poll = setInterval(() => setVoice(voiceState()), 1000);
+    const poll = setInterval(() => {
+      setVoice(voiceState());
+      if (voiceState().state !== 'ready') return;
+      setChosen(loadedVoice());
+      setTuned(tuning());
+    }, 1000);
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'background') return;
       test.current?.stop();
@@ -150,6 +167,8 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
     if (p in FACES) performer.current.wear(p as FaceName, 4);
   };
 
+  const recipe = chosen && recipeOf(chosen);
+  const mix = recipe && recipe.b ? recipe : null;
   const world = WORLD[c.world];
   return (
     <LinearGradient colors={[world[0], world[1]]} style={styles.screen}>
@@ -185,8 +204,15 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
           <>
             <Text style={styles.heading}>{`Voice: ${voice.state}${voice.state === 'downloading' ? ` ${Math.round(voice.progress * 100)}%` : ''}`}</Text>
             {VOICES.map((v) => (
-              <Chip key={v.id} label={v.label} on={false} press={() => void tryVoice(v.id)} />
+              <Chip key={v.id} label={v.label} on={v.id === chosen} press={() => void tryVoice(v.id)} />
             ))}
+            <Text style={styles.heading}>{`Speed ${tuned.speed.toFixed(2)}, pitch +${tuned.cents}${mix ? `, ${Math.round(tuned.share * 100)}% ${mix.a} + ${mix.b}` : ''}`}</Text>
+            <Chip label="Slower" on={false} press={() => nudge('speed', -0.04, 0.8, 1.4)} />
+            <Chip label="Faster" on={false} press={() => nudge('speed', 0.04, 0.8, 1.4)} />
+            <Chip label="Lower" on={false} press={() => nudge('cents', -50, 0, 600)} />
+            <Chip label="Higher" on={false} press={() => nudge('cents', 50, 0, 600)} />
+            {mix && <Chip label={`More ${mix.a}`} on={false} press={() => nudge('share', 0.1, 0, 1)} />}
+            {mix && <Chip label={`More ${mix.b}`} on={false} press={() => nudge('share', -0.1, 0, 1)} />}
             <Chip label="Say English" on={false} press={() => speakLine(helloFrom(character))} />
             <Chip label="Say Japanese" on={false} press={() => speakLine(replyTo('明日'))} />
           </>

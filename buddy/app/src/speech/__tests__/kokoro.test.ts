@@ -68,10 +68,13 @@ const makeEngine = (voice: string) => ({
   async *stream({
     stopAutomatically = true,
     phonemize = true,
+    speed,
   }: {
+    speed?: number;
     stopAutomatically?: boolean;
     phonemize?: boolean;
   }): AsyncGenerator<Float32Array> {
+    speeds.push(speed);
     const queue: Float32Array[] = [];
     let waiter: (() => void) | null = null;
     let finished = false;
@@ -114,10 +117,14 @@ interface Sink {
   chunks: number[];
 }
 const sinks: Sink[] = [];
+/** What each stream was given: speed, and cents to its sink. */
+const speeds: (number | undefined)[] = [];
+const pitches: (number | undefined)[] = [];
 
 jest.mock('../audioOut', () => ({
   configureAudioSession: () => {},
-  beginUtterance: (cb: Sink['cb']) => {
+  beginUtterance: (cb: Sink['cb'], cents?: number) => {
+    pitches.push(cents);
     const sink: Sink = { cb, chunks: [] };
     sinks.push(sink);
     let finished = false;
@@ -150,7 +157,8 @@ jest.mock(
     KOKORO_AMERICAN_ENGLISH_FEMALE_RIVER: 'river',
     KOKORO_BRITISH_ENGLISH_MALE_DANIEL: 'daniel',
     TextToSpeechModule: {
-      fromModelName: async (voice: string, onProgress: (p: number) => void) => {
+      fromModelName: async (config: string | { voiceSource: string }, onProgress: (p: number) => void) => {
+        const voice = typeof config === 'string' ? config : config.voiceSource;
         events.push(`load ${voice}`);
         onProgress(0.5);
         await pause(loading.ms);
@@ -162,10 +170,11 @@ jest.mock(
   }),
   { virtual: true },
 );
+jest.mock('../mixed', () => ({ mixedVoice: async (r: { a: string; b?: string }, share: number) => `${r.a}+${r.b ?? ''}@${share}` }));
 jest.mock('react-native-executorch-expo-resource-fetcher', () => ({ ExpoResourceFetcher: {} }), { virtual: true });
 
 import { TurboModuleRegistry } from 'react-native';
-import { lastTrouble, loadVoice, speakStreamWithKokoro, stopKokoro, voiceState, type KokoroSpeakHandlers, type VoiceState } from '../kokoro';
+import { lastTrouble, loadedVoice, loadVoice, tune, tuning, speakStreamWithKokoro, stopKokoro, voiceState, type KokoroSpeakHandlers, type VoiceState } from '../kokoro';
 
 function handlers(): KokoroSpeakHandlers & { done: boolean } {
   const h = {
@@ -321,6 +330,7 @@ describe('loadVoice', () => {
     await loadVoice('heart', () => {});
     events.length = 0;
     states.length = 0;
+    speeds.length = pitches.length = 0;
   });
 
   it('swaps one voice for another, never holding two', async () => {
@@ -370,6 +380,30 @@ describe('loadVoice', () => {
     expect(names().pop()).toBe('ready');
     loading.fail = false;
     expect(await loadVoice('river', watch)).toBe('river');
+  });
+
+  it('gives a made voice its own mix, speed and pitch, and a plain one none', async () => {
+    await loadVoice('i', watch);
+    expect(events).toEqual(['delete heart', 'load jf_nezumi+af_heart@0.5']);
+    expect(loadedVoice()).toBe('i');
+    speakStreamWithKokoro(handlers()).push('one.');
+    await until(() => speeds.length > 0 && pitches.length > 0);
+    expect([speeds.pop(), pitches.pop()]).toEqual([1.12, 200]);
+    await loadVoice('heart', watch);
+    expect(tuning()).toEqual({ speed: 1, cents: 0, share: 1 });
+  });
+
+  it('changes speed and pitch at once, but a new mix must be loaded', async () => {
+    await loadVoice('d', watch);
+    events.length = 0;
+    tune({ speed: 1.2, cents: 300 });
+    await loadVoice('d', watch);
+    expect(events).toEqual([]);
+    expect(tuning()).toEqual({ speed: 1.2, cents: 300, share: 0.7 });
+    tune({ share: 0.4 });
+    await loadVoice('d', watch);
+    expect(events).toEqual(['delete af_sky+af_bella@0.7', 'load af_sky+af_bella@0.4']);
+    expect(tuning()).toEqual({ speed: 1.2, cents: 300, share: 0.4 });
   });
 
   it('keeps the reason a voice failed, and forgets it once one works', async () => {

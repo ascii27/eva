@@ -137,12 +137,14 @@ export function playCue(spec: ToneSpec): void {
   }
 }
 
-export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
+/** cents: how much higher to play it, at the same speed. */
+export function beginUtterance(cb: UtteranceCallbacks, cents = 0): UtteranceSink {
   const context = getContext();
   // An audio-session interruption (phone call, Siri) can leave the long-lived
   // context suspended; kick it back to running before scheduling anything.
   if (context.state === 'suspended') void context.resume();
-  const node = context.createBufferQueueSource();
+  const node = context.createBufferQueueSource(cents ? { pitchCorrection: true } : undefined);
+  if (cents) node.detune.value = cents;
   node.connect(context.destination);
 
   let pending = 0;

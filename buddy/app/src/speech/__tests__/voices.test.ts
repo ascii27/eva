@@ -1,15 +1,25 @@
 import { expect, jest, test } from '@jest/globals';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { remember, remembered } from '../../remembered';
-import { VOICES } from '../voices';
+import { blend, tuningOf, VOICES } from '../voices';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
-test('eight voices, and only Heart is trusted with Japanese so far', () => {
-  expect(VOICES).toHaveLength(8);
-  expect(VOICES.filter((v) => v.japanese).map((v) => v.id)).toEqual(['heart']);
+test('the four the girls chose come first, then the eight as they are', () => {
+  expect(VOICES.map((v) => v.id).slice(0, 5)).toEqual(['a', 'c', 'i', 'd', 'heart']);
+  expect(VOICES).toHaveLength(12);
+  expect(tuningOf('a')).toEqual({ speed: 1.12, cents: 200, share: 1 });
+  expect(tuningOf('i')).toEqual({ speed: 1.12, cents: 200, share: 0.5 });
+  expect(tuningOf('d')).toEqual({ speed: 1.12, cents: 450, share: 0.7 });
+  expect(tuningOf('emma')).toEqual({ speed: 1, cents: 0, share: 1 });
+});
+
+test('a blend is so much of one voice and the rest of the other', () => {
+  const mixed = blend(new Float32Array([1, 2, 4]), new Float32Array([0, 4, 8]), 0.75);
+  expect([...mixed]).toEqual([0.75, 2.5, 5]);
+  expect(() => blend(new Float32Array(2), new Float32Array(3), 0.5)).toThrow();
 });
 
 test('what she chose is remembered; nonsense is nothing', async () => {

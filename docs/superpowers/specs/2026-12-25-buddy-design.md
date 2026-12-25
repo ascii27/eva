@@ -26,7 +26,8 @@ shared with the family and can pass things on to her. The two never share a conv
 
 ## Not in this version
 
-- A pitch control for voices (Michael, 25 Dec: not now).
+- A pitch control in the app for the girls. Four voices have a pitch and speed of their own (see Voice); the sliders
+  for them are only in the bench.
 - Always-on listening or a wake word. She holds a button or types.
 - Apps for the adults, or relatives and friends.
 - Layered character art, lowered arms, configurable hair or eyes. The four flat pictures are the starting point.
@@ -142,6 +143,9 @@ understand. She can swap them from a fixed list.
   and remembers its last setting. The buddy answers in the language she was spoken to in, unless asked otherwise.
 - **Out:** Kokoro on the phone. The library ships eight English voices: Heart, River, Sarah, Adam, Michael and Santa
   (American), Emma and Daniel (British). All eight are offered, with one loaded at a time.
+- **Four younger voices**, chosen by the girls from samples on 25 Dec, come first in the list: A (Heart), C (Bella), I (half
+  Nezumi, half Heart), all 12% faster and 2 semitones higher, and D (70% Sky, 30% Bella), 12% faster and 4.5 semitones
+  higher. Their voice files are in the app.
 - **Japanese** uses Eva's method of feeding Kokoro Japanese sounds directly. It is proven only for Heart. Each
   other voice must pass a listening test in Japanese before it is offered to a girl who uses Japanese.
 - The model is about 350 MB, downloaded once on Wi-Fi at first run with a progress screen. Until it is ready she

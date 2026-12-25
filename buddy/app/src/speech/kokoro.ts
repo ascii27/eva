@@ -1,6 +1,6 @@
 // Copied from Eva's src/speech/kokoro.ts at 51e56a7.
-// Changed: loadVoice (one of eight, swapped by unloading the last) in place of initKokoro (one fixed voice), and a new
-// stream waits for the last native loop itself.
+// Changed: loadVoice (one of twelve, swapped by unloading the last) in place of initKokoro (one fixed voice), a new
+// stream waits for the last native loop itself, and a voice has its own speed, pitch and mix.
 //
 // On-device neural TTS: Kokoro-82M running in ExecuTorch
 // (react-native-executorch), streamed into react-native-audio-api.
@@ -18,7 +18,7 @@
 import type { TextToSpeechModule } from 'react-native-executorch';
 import type { PlaybackStats, UtteranceSink } from './audioOut';
 import { careful } from './fetcher';
-import type { VoiceId } from './voices';
+import { recipeOf, tuningOf, type PlainVoiceId, type Tuning, type VoiceId } from './voices';
 
 export type VoiceState =
   | { state: 'unavailable' | 'loading' | 'ready' | 'error' }
@@ -48,7 +48,7 @@ const CONSTANTS = {
   santa: 'KOKORO_AMERICAN_ENGLISH_MALE_SANTA',
   emma: 'KOKORO_BRITISH_ENGLISH_FEMALE_EMMA',
   daniel: 'KOKORO_BRITISH_ENGLISH_MALE_DANIEL',
-} as const satisfies Record<VoiceId, string>;
+} as const satisfies Record<PlainVoiceId, string>;
 
 let status: VoiceState = { state: 'unavailable' };
 let listener: ((s: VoiceState) => void) | undefined;
@@ -59,6 +59,11 @@ let wanted: VoiceId | null = null;
 let working: Promise<VoiceId | null> | null = null;
 /** Why she last had no voice. A release build has no console, so the bench shows this. */
 let trouble: string | null = null;
+/** Whose tuning this is; choosing another voice starts from that one's own. */
+let tunedFor: VoiceId | null = null;
+let tuned: Tuning = { speed: 1, cents: 0, share: 1 };
+/** The mix has changed since it was loaded. */
+let stale = false;
 
 function setStatus(next: VoiceState): void {
   status = next;
@@ -70,6 +75,21 @@ function setStatus(next: VoiceState): void {
 
 export function voiceState(): VoiceState {
   return status;
+}
+
+/** Whose voice she has now. */
+export function loadedVoice(): VoiceId | null {
+  return loaded;
+}
+
+export function tuning(): Tuning {
+  return tuned;
+}
+
+/** Speed and pitch hold from the next line; a new mix once loadVoice is called again. */
+export function tune(change: Partial<Tuning>): void {
+  if (change.share !== undefined && change.share !== tuned.share) stale = true;
+  tuned = { ...tuned, ...change };
 }
 
 export function lastTrouble(): string | null {
@@ -100,7 +120,7 @@ export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise
     onState(status);
     return working;
   }
-  if (status.state === 'ready' && loaded === v) {
+  if (status.state === 'ready' && loaded === v && !stale) {
     onState(status);
     return Promise.resolve(v);
   }
@@ -114,11 +134,14 @@ async function loadWanted(): Promise<VoiceId | null> {
   /** The last voice that worked: its files are on the phone. */
   let had = loaded;
   trouble = null;
-  while (wanted && (loaded !== wanted || !engine)) {
+  while (wanted && (loaded !== wanted || !engine || stale)) {
     setStatus({ state: 'downloading', progress: 0 });
     // One engine at a time: a small iPhone has no room for two.
     await unload();
     const v = wanted;
+    if (tunedFor !== v) tuned = tuningOf(v);
+    tunedFor = v;
+    stale = false;
     try {
       engine = await load(v);
       loaded = v;
@@ -149,7 +172,14 @@ async function load(v: VoiceId): Promise<TextToSpeechModule> {
   /* eslint-enable @typescript-eslint/no-require-imports */
   executorch.initExecutorch({ resourceFetcher: careful(fetcher.ExpoResourceFetcher) });
   audioOut.configureAudioSession();
-  const e = await executorch.TextToSpeechModule.fromModelName(executorch[CONSTANTS[v]], (progress) => {
+  const recipe = recipeOf(v);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { mixedVoice } = require('./mixed') as typeof import('./mixed');
+  // A made voice is Heart's model and American English with its own voice file.
+  const config = recipe
+    ? { ...executorch[CONSTANTS.heart], voiceSource: await mixedVoice(recipe, tuned.share) }
+    : executorch[CONSTANTS[v as PlainVoiceId]];
+  const e = await executorch.TextToSpeechModule.fromModelName(config, (progress) => {
     if (progress >= 1) setStatus({ state: 'loading' });
     else if (status.state === 'downloading') setStatus({ state: 'downloading', progress });
   });
@@ -472,7 +502,7 @@ async function runStream(
       },
       // Not gated on s.stopped: a stopped stream's numbers are the interesting ones.
       onEnded: (stats) => handlers.onEnded?.(stats),
-    });
+    }, tuned.cents);
     prepare();
     // One utterance, one sink, and as many native loops as the text has
     // language runs (ASC-199): Kokoro decides per loop whether it phonemizes,
@@ -500,7 +530,7 @@ async function runStream(
       nativeRunning = true;
       for (const text of run.texts.splice(0)) insert(text);
       const stopAutomatically = run.closed;
-      for await (const chunk of e.stream({ speed: 1.0, phonemize: run.phonemize, stopAutomatically })) {
+      for await (const chunk of e.stream({ speed: tuned.speed, phonemize: run.phonemize, stopAutomatically })) {
         if (s.stopped) return;
         s.sink.enqueue(chunk);
       }
