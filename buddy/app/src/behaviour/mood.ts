@@ -8,7 +8,7 @@ export const TOPICS = [
   { id: 'sad', words: /sad|mean|cry|lonely|bad day|hate|miss |かなしい|悲しい|いや|つらい/i, face: 'care' },
   { id: 'packJa', words: /持ち物|明日|あした/, face: 'happy' },
   { id: 'pack', words: /tomorrow|bring|school/i, face: 'happy' },
-  { id: 'story', words: /story|tell me|おはなし|お話/i, face: 'excited' },
+  { id: 'story', words: /story|tell me(?!.*(joke|funny))|おはなし|お話/i, face: 'excited' },
   { id: 'joke', words: /joke|funny|haha|lol|ww|笑/i, face: 'joy' },
   { id: 'bored', words: /bored|nothing to do|ひま|暇/i, face: 'pout' },
   { id: 'love', words: /love|like you|best|cute|だいすき|大好き|かわいい/i, face: 'shy' },
