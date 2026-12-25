@@ -17,6 +17,7 @@
 
 import type { TextToSpeechModule } from 'react-native-executorch';
 import type { PlaybackStats, UtteranceSink } from './audioOut';
+import { careful } from './fetcher';
 import type { VoiceId } from './voices';
 
 export type VoiceState =
@@ -55,7 +56,7 @@ let engine: TextToSpeechModule | null = null;
 /** Whose voice `engine` is, and whose was asked for last. */
 let loaded: VoiceId | null = null;
 let wanted: VoiceId | null = null;
-let working: Promise<void> | null = null;
+let working: Promise<VoiceId | null> | null = null;
 
 function setStatus(next: VoiceState): void {
   status = next;
@@ -78,15 +79,16 @@ function nativeTtsAvailable(): boolean {
 /**
  * Give her this voice: silence and unload the one she has, download the new
  * one if this is its first time, and load it. Only the latest call's onState
- * is told how it goes. A choice made while another is loading wins; after an
- * error, calling again retries. Never rejects.
+ * is told how it goes. A choice made while another is loading wins. If the new
+ * one does not arrive she gets the one she had back; with none to go back to it
+ * is an error, and calling again retries. Resolves to the voice she has now.
  */
-export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise<void> {
+export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise<VoiceId | null> {
   listener = onState;
   wanted = v;
   if (!nativeTtsAvailable()) {
     setStatus({ state: 'unavailable' });
-    return Promise.resolve();
+    return Promise.resolve(null);
   }
   if (working) {
     onState(status);
@@ -94,7 +96,7 @@ export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise
   }
   if (status.state === 'ready' && loaded === v) {
     onState(status);
-    return Promise.resolve();
+    return Promise.resolve(v);
   }
   working = loadWanted().finally(() => {
     working = null;
@@ -102,24 +104,31 @@ export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise
   return working;
 }
 
-async function loadWanted(): Promise<void> {
+async function loadWanted(): Promise<VoiceId | null> {
+  /** The last voice that worked: its files are on the phone. */
+  let had = loaded;
   while (wanted && (loaded !== wanted || !engine)) {
     setStatus({ state: 'downloading', progress: 0 });
     // One engine at a time: a small iPhone has no room for two.
     await unload();
     const v = wanted;
     try {
-      const next = await load(v);
-      engine = next;
+      engine = await load(v);
       loaded = v;
+      had = v;
     } catch (error) {
       if (__DEV__) console.log(`[kokoro] ${v} failed: ${String(error)}`);
       if (wanted !== v) continue;
+      if (had && had !== v) {
+        wanted = had;
+        continue;
+      }
       setStatus({ state: 'error' });
-      return;
+      return null;
     }
   }
   setStatus({ state: 'ready' });
+  return loaded;
 }
 
 async function load(v: VoiceId): Promise<TextToSpeechModule> {
@@ -129,7 +138,7 @@ async function load(v: VoiceId): Promise<TextToSpeechModule> {
     require('react-native-executorch-expo-resource-fetcher') as typeof import('react-native-executorch-expo-resource-fetcher');
   const audioOut = require('./audioOut') as typeof import('./audioOut');
   /* eslint-enable @typescript-eslint/no-require-imports */
-  executorch.initExecutorch({ resourceFetcher: fetcher.ExpoResourceFetcher });
+  executorch.initExecutorch({ resourceFetcher: careful(fetcher.ExpoResourceFetcher) });
   audioOut.configureAudioSession();
   const e = await executorch.TextToSpeechModule.fromModelName(executorch[CONSTANTS[v]], (progress) => {
     if (progress >= 1) setStatus({ state: 'loading' });

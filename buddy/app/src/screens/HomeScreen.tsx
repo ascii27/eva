@@ -27,7 +27,7 @@ import { listen, type Blocked, type Lang, type Listening } from '../speech/liste
 import { mouthNow, say, type Speaking } from '../speech/say';
 import type { VoiceId } from '../speech/voices';
 import { helloFrom, replyTo } from './lines';
-import { next, type RoundEffect, type RoundEvent, type RoundState } from './round';
+import { dialogue, next, type RoundEffect, type RoundEvent, type RoundState } from './round';
 import { BLACK, BOLD, INK, LILAC, YELLOW } from './theme';
 import { VoicePicker } from './VoicePicker';
 
@@ -40,6 +40,7 @@ const CALM = 0.3;
 const BLOCKED: Record<Blocked, string> = {
   unavailable: "I can't hear on this phone. You can type to me!",
   denied: "I'm not allowed to use the microphone. A grown-up can change that in Settings. You can type to me!",
+  off: 'Listening is switched off on this phone. A grown-up can turn on Dictation in Settings. You can type to me!',
   language: "I can't understand that language on this phone yet. You can type to me!",
 };
 
@@ -166,8 +167,9 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
   send.current = dispatch;
 
   const greet = (id: CharacterId) => {
+    if (state.current.at !== 'idle') return;
     dispatch({ type: 'greet' });
-    if (state.current.at === 'talking') speak(helloFrom(id));
+    speak(helloFrom(id));
   };
 
   const pickCharacter = (id: CharacterId) => {
@@ -180,22 +182,22 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
     greet(id);
   };
 
-  /** Loads a voice; the latest choice wins. */
-  const giveVoice = useCallback(async (v: VoiceId) => {
-    setVoice(v);
-    await loadVoice(v, (s) => {
-      setVoiceNow(s);
-      if (s.state === 'ready') void remember.voice(v);
-    });
-  }, []);
-
+  /** The latest choice wins. True when it is the voice she now has. */
   const wanted = useRef<VoiceId | null>(null);
+  const giveVoice = useCallback(async (v: VoiceId): Promise<boolean> => {
+    wanted.current = v;
+    setVoice(v);
+    const got = await loadVoice(v, setVoiceNow);
+    if (wanted.current !== v || !got) return false;
+    setVoice(got);
+    if (got === v) await remember.voice(v);
+    else setNote('That voice did not arrive. Try again on Wi-Fi.');
+    return got === v;
+  }, []);
   const pickVoice = async (v: VoiceId) => {
     dispatch({ type: 'switch' });
-    wanted.current = v;
-    await giveVoice(v);
     // A sample, unless she has moved on.
-    if (wanted.current === v && voiceState().state === 'ready') greet(characterNow.current);
+    if (await giveVoice(v)) greet(characterNow.current);
   };
   const characterNow = useRef(character);
   characterNow.current = character;
@@ -215,7 +217,11 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
       AppState.addEventListener('change', (s) => {
         if (s === 'background') send.current({ type: 'background' });
       }),
-      Keyboard.addListener('keyboardWillShow', () => setTyping(true)),
+      Keyboard.addListener('keyboardWillShow', () => {
+        // The talk button goes away under a finger still holding it.
+        send.current({ type: 'slideAway' });
+        setTyping(true);
+      }),
       Keyboard.addListener('keyboardWillHide', () => setTyping(false)),
     ];
     return () => {
@@ -242,7 +248,7 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
 
   const c = CAST[character];
   const world = WORLD[c.world];
-  const words = round.at === 'listening' ? round.heard || 'I’m listening…' : shown || (round.at === 'waiting' ? '…' : `Hi! I’m ${c.name}.`);
+  const words = dialogue(round, shown, c.name);
 
   return (
     <LinearGradient colors={[world[0], world[1]]} style={styles.fill}>

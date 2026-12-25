@@ -99,8 +99,7 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   };
   const tryVoice = async (id: (typeof VOICES)[number]['id']) => {
     speech.current?.stop();
-    await loadVoice(id, setVoice);
-    if (voiceState().state === 'ready') await remember.voice(id);
+    if ((await loadVoice(id, setVoice)) === id) await remember.voice(id);
   };
 
   useEffect(() => {

@@ -37,6 +37,11 @@ function start(lang: Lang = 'en') {
 const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
+/** Settled, and the microphone has really opened. */
+const opened = async () => {
+  await settle();
+  emit('start');
+};
 const result = (transcript: string, isFinal = false) => emit('result', { isFinal, results: [{ transcript }] });
 
 beforeEach(async () => {
@@ -66,7 +71,7 @@ test.each([
 
 test('a pause does not lose what came before it', async () => {
   const l = start();
-  await settle();
+  await opened();
   result('Tell me');
   result('Tell me', true);
   result(' a story');
@@ -80,7 +85,7 @@ test('a pause does not lose what came before it', async () => {
 
 test('nothing heard ends with nothing', async () => {
   const l = start();
-  await settle();
+  await opened();
   l.stop();
   emit('error', { error: 'no-speech', message: '' });
   emit('end');
@@ -97,7 +102,7 @@ test('let go before it began listening, it never opens the microphone', async ()
 
 test('after an abort nothing is reported', async () => {
   const l = start();
-  await settle();
+  await opened();
   l.abort();
   result('hello', true);
   emit('end');
@@ -107,7 +112,7 @@ test('after an abort nothing is reported', async () => {
 
 test('a new press waits for the last session to be over', async () => {
   const a = start();
-  await settle();
+  await opened();
   a.abort();
   const b = start();
   await settle();
@@ -122,11 +127,42 @@ test('a new press waits for the last session to be over', async () => {
 test('a recogniser that never answers is given up on', async () => {
   jest.useFakeTimers();
   const l = start();
-  await settle();
+  await opened();
   result('hello');
   l.stop();
   jest.advanceTimersByTime(4000);
   expect(l.log).toEqual(['words hello', 'end hello']);
   expect(device.calls).toEqual(['stop', 'abort']);
   jest.useRealTimers();
+});
+
+test.each(['stop', 'abort'] as const)('%s before the microphone has opened waits until it has', async (how) => {
+  const l = start();
+  await settle();
+  l[how]();
+  // Sent now, the library would answer 'end' and then open the microphone anyway, for nobody.
+  expect(device.calls).toEqual([]);
+  emit('start');
+  expect(device.calls).toEqual([how]);
+});
+
+test('a microphone that opens after everyone has given up is shut', async () => {
+  jest.useFakeTimers();
+  const l = start();
+  await settle();
+  l.stop();
+  jest.advanceTimersByTime(3500);
+  expect(l.log).toEqual(['end ']);
+  device.calls = [];
+  emit('start');
+  expect(device.calls).toEqual(['abort']);
+  jest.useRealTimers();
+});
+
+test('Dictation being off is said, not called silence', async () => {
+  const l = start();
+  await opened();
+  emit('error', { error: 'service-not-allowed', message: '' });
+  emit('end');
+  expect(l.log).toEqual(['blocked off']);
 });

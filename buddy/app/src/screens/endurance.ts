@@ -50,6 +50,8 @@ export function runEndurance(minutes: number, performer: Performer, on: Handlers
   let over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let line = 0;
+  /** The frame after a lag measurement holds the wait for it. */
+  let skip = false;
 
   const finish = () => {
     if (over) return;
@@ -101,10 +103,12 @@ export function runEndurance(minutes: number, performer: Performer, on: Handlers
 
   return {
     onFrame: (dt) => {
-      if (!over) (aloud ? run.speaking : run.idle).push(dt * 1000);
+      if (!over && !skip) (aloud ? run.speaking : run.idle).push(dt * 1000);
+      skip = false;
     },
     onLag: (ms) => {
       if (!over) run.lags.push(ms);
+      skip = true;
     },
     stop: finish,
   };

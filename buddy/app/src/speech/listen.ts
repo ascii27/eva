@@ -8,8 +8,14 @@ export type Lang = 'en' | 'ja';
 
 const LOCALE: Record<Lang, string> = { en: 'en-US', ja: 'ja-JP' };
 
-/** Why she cannot listen: no recogniser here, no permission, or this language needs the network. */
-export type Blocked = 'unavailable' | 'denied' | 'language';
+/** Why she cannot listen: no recogniser here, no permission, Dictation is off, or this language needs the network. */
+export type Blocked = 'unavailable' | 'denied' | 'off' | 'language';
+
+const REFUSALS: Record<string, Blocked> = {
+  'not-allowed': 'denied',
+  'service-not-allowed': 'off',
+  'language-not-supported': 'language',
+};
 
 export interface ListenHandlers {
   /** All the words so far. */
@@ -43,6 +49,8 @@ export function listen(lang: Lang, on: ListenHandlers): Listening {
   let recogniser: Recogniser | null = null;
   let done = false;
   let letGo = false;
+  /** The microphone is really open. A stop or abort sent sooner is answered with 'end', and then it opens anyway. */
+  let open = false;
   let committed = '';
   let latest = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,8 +72,8 @@ export function listen(lang: Lang, on: ListenHandlers): Listening {
   };
   const close = () => {
     if (!recogniser) return;
-    recogniser.abort();
-    setTimeout(over, OVER_MS);
+    if (open) recogniser.abort();
+    setTimeout(over, open ? OVER_MS : FINISH_MS);
   };
 
   void (async () => {
@@ -81,6 +89,11 @@ export function listen(lang: Lang, on: ListenHandlers): Listening {
     if (done) return over();
     recogniser = r;
     subs = [
+      r.addListener('start', () => {
+        open = true;
+        if (done) r.abort();
+        else if (letGo) r.stop();
+      }),
       r.addListener('result', (e) => {
         if (done) return;
         latest = e.results[0]?.transcript ?? '';
@@ -95,6 +108,8 @@ export function listen(lang: Lang, on: ListenHandlers): Listening {
       // An 'end' always follows; what was heard before the trouble still counts.
       r.addListener('error', (e) => {
         if (__DEV__) console.log(`[listen] ${e.error}: ${e.message}`);
+        const why = REFUSALS[e.error];
+        if (why && !heard()) finish(() => on.onBlocked(why));
       }),
       r.addListener('end', () => {
         finish(() => on.onEnd(heard()));
@@ -124,7 +139,7 @@ export function listen(lang: Lang, on: ListenHandlers): Listening {
       if (done || letGo) return;
       letGo = true;
       if (!recogniser) return;
-      recogniser.stop();
+      if (open) recogniser.stop();
       timer = setTimeout(() => {
         finish(() => on.onEnd(heard()));
         close();

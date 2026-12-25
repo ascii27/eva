@@ -102,7 +102,7 @@ const makeEngine = (voice: string) => ({
 /** What was loaded and deleted, in order. */
 const events: string[] = [];
 /** How the next loads go; a test may slow one down or fail it. */
-const loading = { ms: 0, fail: false };
+const loading = { ms: 0, fail: false as boolean | string };
 
 interface Sink {
   cb: {
@@ -154,7 +154,7 @@ jest.mock(
         events.push(`load ${voice}`);
         onProgress(0.5);
         await pause(loading.ms);
-        if (loading.fail) throw new Error('no network');
+        if (loading.fail === true || loading.fail === voice) throw new Error('no network');
         onProgress(1);
         return makeEngine(voice);
       },
@@ -361,6 +361,15 @@ describe('loadVoice', () => {
     await Promise.all([first, loadVoice('daniel', watch)]);
     expect(events).toEqual(['delete heart', 'load river', 'delete river', 'load daniel']);
     expect(names().filter((n) => n === 'ready')).toHaveLength(1);
+  });
+
+  it('goes back to the voice she had when a new one does not arrive', async () => {
+    loading.fail = 'river';
+    expect(await loadVoice('river', watch)).toBe('heart');
+    expect(events).toEqual(['delete heart', 'load river', 'load heart']);
+    expect(names().pop()).toBe('ready');
+    loading.fail = false;
+    expect(await loadVoice('river', watch)).toBe('river');
   });
 
   it('reports a failed download, and tries again when asked', async () => {

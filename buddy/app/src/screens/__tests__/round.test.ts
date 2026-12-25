@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { next, type RoundEffect, type RoundEvent, type RoundState } from '../round';
+import { dialogue, next, type RoundEffect, type RoundEvent, type RoundState } from '../round';
 
 const IDLE: RoundState = { at: 'idle' };
 const LISTENING: RoundState = { at: 'listening', lang: 'en', heard: '' };
@@ -89,4 +89,23 @@ test('a failure never leaves her stuck', () => {
   expect(play(LISTENING, { type: 'fail' })).toEqual({ state: IDLE, effects: ['abortMic'] });
   expect(play(WAITING, { type: 'fail' })).toEqual({ state: IDLE, effects: [] });
   expect(play(TALKING, { type: 'fail' })).toEqual({ state: IDLE, effects: ['stopSpeech'] });
+});
+
+test('pressing again before the last words are in starts over', () => {
+  const r = play(IDLE, { type: 'press', lang: 'en' }, { type: 'release' }, { type: 'press', lang: 'en' });
+  expect(r).toEqual({ state: LISTENING, effects: ['startMic', 'stopMic', 'abortMic', 'startMic'] });
+  expect(play(r.state, { type: 'release' }).effects).toEqual(['stopMic']);
+});
+
+test('one release is enough', () => {
+  expect(play(LISTENING, { type: 'release' }, { type: 'release' }).effects).toEqual(['stopMic']);
+});
+
+test('the box waits with her, and does not say hello before every answer', () => {
+  expect(dialogue(IDLE, '', 'Luna')).toBe('Hi! I’m Luna.');
+  expect(dialogue(WAITING, '', 'Luna')).toBe('…');
+  expect(dialogue(TALKING, '', 'Luna')).toBe('…');
+  expect(dialogue(TALKING, 'Once', 'Luna')).toBe('Once');
+  expect(dialogue(LISTENING, 'old words', 'Luna')).toBe('I’m listening…');
+  expect(dialogue({ ...LISTENING, heard: 'tell' }, 'old words', 'Luna')).toBe('tell');
 });

@@ -3,7 +3,8 @@ import type { Lang } from '../speech/listen';
 
 export type RoundState =
   | { at: 'idle' }
-  | { at: 'listening'; lang: Lang; heard: string }
+  /** released: she has let go, and the last words are on their way. */
+  | { at: 'listening'; lang: Lang; heard: string; released?: true }
   | { at: 'waiting'; text: string }
   | { at: 'talking' };
 
@@ -37,12 +38,12 @@ export function next(s: RoundState, e: RoundEvent): Step {
   const stay: Step = { state: s, effects: [] };
   switch (e.type) {
     case 'press':
-      if (s.at === 'listening') return stay;
+      if (s.at === 'listening' && !s.released) return stay;
       return { state: { at: 'listening', lang: e.lang, heard: '' }, effects: [...quiet(s), 'startMic'] };
     case 'partial':
       return s.at === 'listening' ? { state: { ...s, heard: e.text }, effects: [] } : stay;
     case 'release':
-      return s.at === 'listening' ? { state: s, effects: ['stopMic'] } : stay;
+      return s.at === 'listening' && !s.released ? { state: { ...s, released: true }, effects: ['stopMic'] } : stay;
     case 'slideAway':
       return s.at === 'listening' ? { state: IDLE, effects: ['abortMic'] } : stay;
     case 'final': {
@@ -74,4 +75,10 @@ function quiet(s: RoundState): RoundEffect[] {
   if (s.at === 'talking') return ['stopSpeech'];
   if (s.at === 'listening') return ['abortMic'];
   return [];
+}
+
+/** What the box under her says. */
+export function dialogue(s: RoundState, shown: string, name: string): string {
+  if (s.at === 'listening') return s.heard || 'I’m listening…';
+  return shown || (s.at === 'idle' ? `Hi! I’m ${name}.` : '…');
 }
