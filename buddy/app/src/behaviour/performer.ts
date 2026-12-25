@@ -30,7 +30,7 @@ export class Performer {
   onSay: (line: string) => void = () => {};
 
   private readonly random: () => number;
-  private readonly calm: number;
+  private calm: number;
   private character: CharacterDef;
   private springs: Springs = newSprings();
   private parts: PartState[];
@@ -81,6 +81,11 @@ export class Performer {
     this.doing = null;
     this.wornUntil = 0;
     this.wake(false);
+  }
+
+  /** 1 is ordinary; less when the phone's Reduce Motion is on. */
+  setCalm(calm: number): void {
+    this.calm = calm;
   }
 
   setMode(m: Mode): void {

@@ -1,0 +1,77 @@
+// One turn of talking: she listens, thinks, answers. Pure: an event goes in, the next state and what to do come out.
+import type { Lang } from '../speech/listen';
+
+export type RoundState =
+  | { at: 'idle' }
+  | { at: 'listening'; lang: Lang; heard: string }
+  | { at: 'waiting'; text: string }
+  | { at: 'talking' };
+
+export type RoundEvent =
+  | { type: 'press'; lang: Lang }
+  | { type: 'partial'; text: string }
+  | { type: 'release' }
+  | { type: 'slideAway' }
+  /** The microphone is closed, and this is all it heard. */
+  | { type: 'final'; text: string }
+  | { type: 'send'; text: string }
+  | { type: 'reply' }
+  /** She speaks first: hello, or a sample of a voice. */
+  | { type: 'greet' }
+  | { type: 'done' }
+  | { type: 'fail' }
+  | { type: 'background' }
+  /** Another character or voice. */
+  | { type: 'switch' };
+
+export type RoundEffect = 'startMic' | 'stopMic' | 'abortMic' | 'stopSpeech' | 'ask' | 'didNotCatch';
+
+interface Step {
+  state: RoundState;
+  effects: RoundEffect[];
+}
+
+const IDLE: RoundState = { at: 'idle' };
+
+export function next(s: RoundState, e: RoundEvent): Step {
+  const stay: Step = { state: s, effects: [] };
+  switch (e.type) {
+    case 'press':
+      if (s.at === 'listening') return stay;
+      return { state: { at: 'listening', lang: e.lang, heard: '' }, effects: [...quiet(s), 'startMic'] };
+    case 'partial':
+      return s.at === 'listening' ? { state: { ...s, heard: e.text }, effects: [] } : stay;
+    case 'release':
+      return s.at === 'listening' ? { state: s, effects: ['stopMic'] } : stay;
+    case 'slideAway':
+      return s.at === 'listening' ? { state: IDLE, effects: ['abortMic'] } : stay;
+    case 'final': {
+      if (s.at !== 'listening') return stay;
+      const text = e.text.trim() || s.heard.trim();
+      return text ? { state: { at: 'waiting', text }, effects: ['ask'] } : { state: IDLE, effects: ['didNotCatch'] };
+    }
+    case 'send': {
+      const text = e.text.trim();
+      return text ? { state: { at: 'waiting', text }, effects: [...quiet(s), 'ask'] } : stay;
+    }
+    case 'reply':
+      return s.at === 'waiting' ? { state: { at: 'talking' }, effects: [] } : stay;
+    case 'greet':
+      return s.at === 'idle' ? { state: { at: 'talking' }, effects: [] } : stay;
+    case 'done':
+      return s.at === 'talking' ? { state: IDLE, effects: [] } : stay;
+    case 'fail':
+    case 'switch':
+      return { state: IDLE, effects: quiet(s) };
+    case 'background':
+      // Both, whatever the state says: this is the one that must not be wrong.
+      return { state: IDLE, effects: ['abortMic', 'stopSpeech'] };
+  }
+}
+
+/** What it takes to end this state now. */
+function quiet(s: RoundState): RoundEffect[] {
+  if (s.at === 'talking') return ['stopSpeech'];
+  if (s.at === 'listening') return ['abortMic'];
+  return [];
+}

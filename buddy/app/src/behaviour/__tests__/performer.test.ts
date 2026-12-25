@@ -177,3 +177,9 @@ test('cues from a reply reach her face and hands', () => {
   p.act({ kind: 'gesture', gesture: 'wave' });
   expect(p.gesturing).toBe('wave');
 });
+
+test('Reduce Motion can be turned on while she is on screen', () => {
+  const { p, run } = setup();
+  p.setCalm(0.3);
+  expect(run(0.1).bend.calm).toBe(0.3);
+});
