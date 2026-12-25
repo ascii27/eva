@@ -14,7 +14,7 @@ Decisions taken:
 - **Sharing:** nothing moves from a private chat into family memory unless the person asks Eva to share it.
 - **Surfaces:** the phone app is a private surface. The wallboard is a shared surface and only ever reads family memory.
 - **Personal agents:** each member’s agent has its own name, personality and language, in English or Japanese. The rules underneath are identical for everyone and cannot be changed by a personality.
-- **For the girls, a chat-based companion:** a friendly anime-style character each girl designs herself. She chats, helps with daily life, explains homework from a photo without doing it for them, and takes typed or spoken input.
+- **For the girls, a chat-based companion:** a friendly anime-style character each girl chooses and makes her own. She chats, helps with daily life, explains homework from a photo without doing it for them, and takes typed or spoken input.
 - **V1 scope:** chat and questions by typing, speaking or photo; posting to the wallboard; family calendar and reminders.
 - **Platform:** React Native on iOS, distributed through TestFlight.
 - **Later:** extended family and friends join through a third privacy level, the circle. V1 only prepares the memory model for it.
@@ -246,19 +246,19 @@ Decided on 25 December 2026:
 | Topic | Decision |
 | --- | --- |
 | Main experience | Chat-based and companion-style, led by a friendly character. Homework help is one thing she does, not the reason the app exists |
-| Visual style | Anime-inspired: an original chibi-style character with large expressive eyes, bright skies with burst rays and sparkles, bold outlines |
+| Visual style | Anime-inspired, following a reference picture the girls chose: soft pastel characters with large sparkling eyes, on bright skies with burst rays and sparkles |
 | Home screen | The character, a visual-novel-style dialogue box with her name tag, four shortcut buttons, and one large hold-to-talk button with type and photo beside it |
-| Configurable by the girls | World (Sakura, Starlight, Soda sky, Sunset, Forest), hair style and colour, skin tone, eye colour, an extra (ribbon, cat ears, star), and the character’s name. Every screen follows her choices |
+| Configurable by the girls | World (Sakura, Starlight, Soda sky, Sunset, Forest), character type (anime friend, magical pet, robot, magical creature), a colour tint, and the character’s name. Every screen follows her choices |
 | Limits on configuration | Fixed sets of choices only, matching the presets-only decision. No free-form colours or uploaded pictures |
 | Device | iPhone SE (3rd generation), 375 × 667 points |
 | Wording | “Mom and Dad” |
 
-Screens designed so far: home (three example looks), Make it mine, Talking, Homework helper, and Ask Mom and Dad.
+Screens designed so far: home (one example per character type), Make it mine, Talking, Homework helper, and Ask Mom and Dad.
 
 Still to design or decide:
 
-- **Character art.** The current characters are simple vector drawings that show the idea. Finished anime-quality art needs an illustrator or commissioned character parts.
-- **More characters.** Every helper is one base character with different hair, eyes and extras. Other body types, boys, animals or mascot-style helpers each need their own drawings.
+- **Character art.** The four characters are cut from the one reference picture. The app needs a proper set per character: larger images, transparent backgrounds, and several expressions.
+- **More characters.** Four types exist: anime friend, magical pet, robot and magical creature. Each is a single image, so hair, skin and eye choices need layered art, and the colour tint shifts the whole image at once.
 - **Shortcuts.** The four home buttons differ per girl in the mock-ups; there is no screen yet for choosing them.
 - **Personality presets.** “How she talks” is not on Make it mine yet.
 - **Japanese interface.** The mock-ups are in English with one Japanese conversation.

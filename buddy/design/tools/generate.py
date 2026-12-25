@@ -169,18 +169,18 @@ def talk():
 <div style="align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-bottom: 4px">{chip('In English',col[3])}{chip('Remind me tonight',col[0])}</div>
 </div>
 <div style="position: relative; background: #fff; border-top: 3px solid {INK}; border-radius: 28px 28px 0 0; padding: 18px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px">
-<div style="position: absolute; right: 10px; top: -159px; height: 156px; overflow: hidden">{char(c,150,'Mimi is listening')}</div>
-<div style="font-size: 13px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase">Mimi is listening</div>
+<div style="position: absolute; right: 10px; top: -159px; height: 156px; overflow: hidden">{char(c,150,'Luna is listening')}</div>
+<div style="font-size: 13px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase">Luna is listening</div>
 <div style="font-size: 20px; font-weight: 800; line-height: 1.35; text-align: center">Can you tell Mom I need a new…</div>
 <div aria-hidden="true" style="display: flex; align-items: center; gap: 5px; height: 42px">{bars}</div>
 {rbtn('Let go to send','mic',84,col[1],f'border-width: 4px; box-shadow: 0 6px 0 {INK}',None,34)}
 <div style="font-size: 14px; font-weight: 700; margin-top: 4px">Let go to send. Slide away to cancel.</div>
 </div>'''
-    return page('Talking to Mimi',root(t,inner,sparkle(300,84,22)+sparkle(30,120,16,'#FFF3A6')))
+    return page('Talking to Luna',root(t,inner,sparkle(300,84,22)+sparkle(30,120,16,'#FFF3A6')))
 def homework():
     t=T['starlight']; c=LUNA; col=t['tiles']
     inner=f'''{header(t,c,title='Help me understand')}
-<div style="margin: 0 16px; background: {col[0]}; border: 3px solid {INK}; border-radius: 14px; padding: 8px 12px; font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 8px">{icon('bulb',20)}Luna explains. You do the solving.</div>
+<div style="margin: 0 16px; background: {col[0]}; border: 3px solid {INK}; border-radius: 14px; padding: 8px 12px; font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 8px">{icon('bulb',20)}Mochi explains. You do the solving.</div>
 <div style="flex-grow: 1; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px">
 <div style="align-self: flex-end; width: 184px; background: #fff; border: 3px solid {INK}; border-radius: 10px; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 4px; transform: rotate(2.5deg); box-shadow: 0 5px 0 {INK}">
 <div style="font-size: 12px; font-weight: 800; color: #4A4580">Your photo · 算数 p.42</div>
@@ -274,10 +274,68 @@ setName: (e) => this.setState({{ name: e.target.value }})
 }};
 }}'''
     return page('Make it mine',body,logic)
+
+B='/_blob/'
+CH={
+ 'luna':dict(key='luna',name='Luna',kind='Anime friend',src=B+'e950c0821bcd69bb79afc00f725c14fb',ar=281/261,hh=252,sink=0,pz=1.0,po='50% 0%'),
+ 'mochi':dict(key='mochi',name='Mochi',kind='Magical pet',src=B+'928000e499af263a603af4ef57b4c884',ar=268/312,hh=296,sink=42,pz=1.0,po='50% 0%'),
+ 'spark':dict(key='spark',name='Spark',kind='Robot',src=B+'f8c163cf1f85f8e82c6fcccb34e34242',ar=225/312,hh=300,sink=46,pz=1.0,po='50% 8%'),
+ 'stella':dict(key='stella',name='Stella',kind='Magical creature',src=B+'ee5554055ccef117a9c232ece4e048f2',ar=295/258,hh=236,sink=-10,pz=1.7,po='50% 0%'),
+}
+MIMI=CH['luna']; LUNA=CH['mochi']; PICO=CH['spark']; STELLA=CH['stella']
+def char(c,w,label,vb=None,ratio=None):
+    if w>200: h=c['hh']; extra=f"margin-bottom: {-c['sink']}px; "
+    else: h=round(w*1.05) if c['ar']>1 else round(w*1.5); extra=''
+    return f'<img src="{c["src"]}" alt="{label}" style="height: {h}px; width: {round(h*c["ar"])}px; flex: none; display: block; {extra}">'
+def portrait(c,size,label):
+    return f'<div style="width: {size}px; height: {size}px; flex: none; border-radius: 50%; overflow: hidden; background: #fff; border: 3px solid {INK}; box-sizing: border-box"><img src="{c["src"]}" alt="{label}" style="width: 100%; height: 100%; display: block; object-fit: cover; object-position: {c["po"]}; transform: scale({c["pz"]}); transform-origin: 50% 12%"></div>'
+def make():
+    H=lambda x: '{{ '+x+' }}'
+    lab=lambda x: f'<div style="font-size: 13px; font-weight: 900">{x}</div>'
+    grp=lambda l,r: f'<div style="display: flex; flex-direction: column; gap: 5px">{lab(l)}{r}</div>'
+    def swrow(lst,item,n,h=42): return f'<div style="display: grid; grid-template-columns: repeat({n}, minmax(0, 1fr)); gap: 8px"><sc-for list="{H(lst)}" as="{item}" hint-placeholder-count="{n}"><button aria-label="{H(item+".name")}" onClick="{H(item+".pick")}" style="height: {h}px; border-radius: 14px; border: 3px solid {INK}; padding: 0; background: {H(item+".bg")}; box-shadow: {H(item+".ring")}"></button></sc-for></div>'
+    types=f'<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px"><sc-for list="{H("types")}" as="b" hint-placeholder-count="4"><button onClick="{H("b.pick")}" style="height: 92px; border-radius: 16px; border: 3px solid {INK}; padding: 4px 2px 5px; background: {H("b.bg")}; box-shadow: {H("b.ring")}; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; color: {INK}; font-size: 11.5px; font-weight: 800; line-height: 1.1"><img src="{H("b.src")}" alt="" style="height: 54px; width: 64px; object-fit: contain; display: block">{H("b.kind")}</button></sc-for></div>'
+    body=f'''<div style="width: 375px; height: 667px; box-sizing: border-box; background: {H('sky')}; color: {INK}; font-family: {FONT}; display: flex; flex-direction: column; overflow: hidden">
+<div style="position: relative; height: 206px; flex: none; overflow: hidden">
+<div aria-hidden="true" style="position: absolute; left: -150px; top: -130px; width: 520px; height: 520px; border-radius: 50%; background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.3) 0deg 9deg, rgba(255,255,255,0) 9deg 18deg)"></div>
+<div style="position: absolute; left: 8px; top: 12px; width: 200px; height: 200px; display: flex; align-items: flex-start; justify-content: center"><img src="{H('src')}" alt="Your buddy" style="height: 200px; max-width: 200px; object-fit: contain; object-position: 50% 0%; display: block; filter: {H('filter')}"></div>
+<div style="position: absolute; left: 212px; top: 60px; background: #fff; border: 3px solid {INK}; border-radius: 18px 18px 18px 4px; padding: 10px 14px; font-size: 17px; font-weight: 900; line-height: 1.3; box-shadow: 0 5px 0 {INK}">Hi! I'm {H('name')}</div>
+</div>
+<div style="flex-grow: 1; background: #fff; border-top: 3px solid {INK}; border-radius: 28px 28px 0 0; padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 11px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 900">Make it mine</h1>
+{grp('My buddy',types)}
+{grp('My world',swrow('worlds','w',5))}
+{grp('Colour magic',swrow('hues','h',5,38))}
+<div style="display: flex; gap: 10px; align-items: flex-end; margin-top: auto">
+<div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><label for="hname" style="font-size: 13px; font-weight: 900">Name</label>
+<input id="hname" type="text" value="{H('name')}" onChange="{H('setName')}" maxlength="10" style="width: 100%; height: 46px; box-sizing: border-box; border-radius: 14px; border: 3px solid {INK}; background: #fff; padding: 0 12px; font-size: 17px; font-weight: 800; color: {INK}"></div>
+<a href="Main.dc.html" style="width: 110px; height: 46px; box-sizing: border-box; flex: none; border-radius: 23px; border: 3px solid {INK}; background: {H('tag')}; box-shadow: 0 4px 0 {INK}; color: {INK}; font-size: 17px; font-weight: 900; display: flex; align-items: center; justify-content: center; text-decoration: none; margin-bottom: 4px">Done</a>
+</div>
+</div>
+</div>'''
+    themes={k:{'name':v['name'],'sky':sky(v),'top':v['sky'][0],'tag':v['tag']} for k,v in T.items()}
+    chars={k:{'name':v['name'],'kind':v['kind'],'src':v['src']} for k,v in CH.items()}
+    logic=f'''constructor(props) {{ super(props); this.state = {{ theme: 'sakura', type: 'luna', hue: 0, name: 'Luna', named: false }}; }}
+renderVals() {{
+const T = {json.dumps(themes)};
+const CH = {json.dumps(chars)};
+const HUES = [['Original', 0, '#C3A6FF'], ['Pink', 50, '#FFA6E0'], ['Peach', 110, '#FFC0A6'], ['Mint', 250, '#A6F2CF'], ['Sky', 300, '#A6DAFF']];
+const SEL = '0 0 0 2px #fff, 0 0 0 5px #2B1B4D';
+const s = this.state, t = T[s.theme];
+return {{
+sky: t.sky, tag: t.tag, src: CH[s.type].src, filter: 'hue-rotate(' + s.hue + 'deg)', name: s.name || '…',
+types: Object.keys(CH).map((k) => ({{ kind: CH[k].kind, src: CH[k].src, bg: s.type === k ? t.tag : '#fff', ring: s.type === k ? SEL : 'none', pick: () => this.setState(s.named ? {{ type: k }} : {{ type: k, name: CH[k].name }}) }})),
+worlds: Object.keys(T).map((k) => ({{ name: T[k].name, bg: T[k].top, ring: s.theme === k ? SEL : 'none', pick: () => this.setState({{ theme: k }}) }})),
+hues: HUES.map((h) => ({{ name: h[0], bg: h[2], ring: s.hue === h[1] ? SEL : 'none', pick: () => this.setState({{ hue: h[1] }}) }})),
+setName: (e) => this.setState({{ name: e.target.value, named: true }})
+}};
+}}'''
+    return page('Make it mine',body,logic)
 files={
  'Main.dc.html':home('sakura','Sarina',MIMI,[("What's on tomorrow?",'cal',None),('My chores','star',None),('Ask Mom and Dad','home','AskParents.dc.html'),('Tell me a story','book',None)]),
  'HomeNight.dc.html':home('starlight','Mariko',LUNA,[("What's on tomorrow?",'cal',None),('My savings','coin',None),('Ask Mom and Dad','home','AskParents.dc.html'),('Help me understand','pencil','Homework.dc.html')]),
  'HomeOcean.dc.html':home('soda','Mariko',PICO,[("What's on tomorrow?",'cal',None),('My chores','star',None),('Ask Mom and Dad','home','AskParents.dc.html'),('Help me understand','pencil','Homework.dc.html')]),
+ 'HomeSunset.dc.html':home('sunset','Sarina',STELLA,[("What's on tomorrow?",'cal',None),('My chores','star',None),('Ask Mom and Dad','home','AskParents.dc.html'),('Tell me a story','book',None)]),
  'MakeYours.dc.html':make(),'Talk.dc.html':talk(),'Homework.dc.html':homework(),'AskParents.dc.html':ask(),
 }
 for k,v in files.items(): open(os.path.join(OUT,k),'w').write(v); print(k,len(v))
