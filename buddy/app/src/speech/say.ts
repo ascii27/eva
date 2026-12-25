@@ -1,0 +1,134 @@
+// One line, said: Kokoro speaks it while its words appear and her face and hands follow. With no voice, the words appear
+// by themselves at the speed they would have been read.
+import { parseScript, secondsToSay, type Cue } from '../behaviour/script';
+import type { MouthShape } from '../behaviour/performer';
+import { speakWithKokoro, stopKokoro, voiceState } from './kokoro';
+import { liveViseme } from './mouth';
+import { shapeOf } from './visemes';
+
+export interface Speaking {
+  /** Silent at once; no callback fires afterwards. */
+  stop(): void;
+}
+
+export interface SayHandlers {
+  /** The first sound, or the first word when there is no voice. */
+  onStart(): void;
+  onCue(c: Cue): void;
+  /** All the words so far. */
+  onWords(shown: string): void;
+  /** spoken is false when some or all of it was never heard. */
+  onDone(spoken: boolean): void;
+}
+
+const TICK_MS = 50;
+
+let speaking: Speaking | null = null;
+
+/** Says raw, silencing whatever was being said. No callback fires before this returns. */
+export function say(raw: string, on: SayHandlers): Speaking {
+  speaking?.stop();
+  const { text, cues } = parseScript(raw);
+  const letters = [...text];
+  /** When each letter has been said, in seconds. */
+  const due: number[] = [];
+  letters.reduce((s, ch) => (due.push(s + secondsToSay(ch)), s + secondsToSay(ch)), 0);
+
+  // The clock runs only while there is sound, so words and cues wait out a gap in the speech. Stopping the speech at
+  // each cue instead, as Eva does, leaves a gap you can hear.
+  let clock = 0;
+  let running = false;
+  let last = Date.now();
+  let started = false;
+  let voiced = false;
+  let over = false;
+  let shown = 0;
+  let cued = 0;
+
+  const self: Speaking = {
+    stop: () => {
+      if (over) return;
+      close();
+      if (voiced) stopKokoro();
+    },
+  };
+  const close = () => {
+    over = true;
+    clearInterval(timer);
+    if (speaking === self) speaking = null;
+  };
+
+  const start = () => {
+    if (started || over) return;
+    started = true;
+    on.onStart();
+  };
+  /** Everything due by now. A callback may stop it part-way. */
+  const show = () => {
+    while (!over && cued < cues.length && cues[cued].atSeconds <= clock) on.onCue(cues[cued++].cue);
+    let n = shown;
+    while (n < letters.length && due[n] <= clock) n++;
+    if (over || n === shown) return;
+    shown = n;
+    on.onWords(letters.slice(0, n).join(''));
+  };
+  const finish = (spoken: boolean) => {
+    clock = Infinity;
+    start();
+    show();
+    if (over) return;
+    close();
+    on.onDone(spoken);
+  };
+  /** The voice is missing or gave out: the rest is only shown. */
+  const readOn = () => {
+    voiced = false;
+    running = true;
+    last = Date.now();
+  };
+
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (running) clock += (now - last) / 1000;
+    last = now;
+    if (!running) return;
+    if (!voiced) {
+      start();
+      if (clock >= (due[due.length - 1] ?? 0)) return finish(false);
+    }
+    show();
+  }, TICK_MS);
+  speaking = self;
+
+  if (voiceState().state !== 'ready' || !text.trim()) {
+    readOn();
+    return self;
+  }
+  voiced = true;
+  let stalled = false;
+  speakWithKokoro(text, {
+    onStart: start,
+    onFlowing: (flowing) => {
+      running = flowing;
+      last = Date.now();
+    },
+    onStalled: () => {
+      stalled = true;
+    },
+    onDone: () => {
+      if (over) return;
+      // Nothing at all was heard, or it died on the way.
+      if (stalled || !started) readOn();
+      else finish(true);
+    },
+    onError: () => {
+      if (!over) readOn();
+    },
+  });
+  return self;
+}
+
+/** Her mouth at this moment, from the sound being played. */
+export function mouthNow(): MouthShape {
+  return shapeOf(liveViseme(Date.now()) ?? 'sil');
+}

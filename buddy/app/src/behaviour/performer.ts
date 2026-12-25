@@ -7,9 +7,11 @@ import { advance, FACES, MAX_FRAME, NEUTRAL, newSprings, stepPose, type FaceName
 import type { CharacterDef, Scene, TouchEvent2 } from '../character/types';
 import { clamp } from '../character/weights';
 import { moodOf } from './mood';
+import type { Cue } from './script';
 
 export type Mode = 'idle' | 'listen' | 'think' | 'talk';
-export type Gesture = 'wave' | 'clap' | 'palm' | 'palm2' | 'both' | 'stretch' | 'hum' | 'peek' | 'hair';
+export const GESTURES = ['wave', 'clap', 'palm', 'palm2', 'both', 'stretch', 'hum', 'peek', 'hair'] as const;
+export type Gesture = (typeof GESTURES)[number];
 
 export interface MouthShape {
   /** 0 shut. */
@@ -115,6 +117,18 @@ export class Performer {
 
   gesture(name: Gesture, seconds = 1.8): void {
     this.doing = { name, from: this.t, to: this.t + seconds };
+  }
+
+  /** A cue in what she is saying. The face stays on until the next one. */
+  act(cue: Cue): void {
+    if (cue.kind === 'gesture') {
+      this.gesture(cue.gesture, cue.gesture === 'clap' ? 1.7 : 1.8);
+      return;
+    }
+    this.wear(cue.face, 30);
+    if (cue.face === 'surprised' || cue.face === 'excited') this.hop(0.8);
+    if (cue.face === 'joy') this.puff('heart', 2, 100, 34);
+    if (cue.face === 'proud') this.puff('star', 3);
   }
 
   hop(power = 1): void {

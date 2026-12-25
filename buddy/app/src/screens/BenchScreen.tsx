@@ -1,7 +1,7 @@
 // The workbench behind the "Test version" label: hold a character in any pose, and check the shader against warp.ts.
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
-import { Performer, type Gesture, type Mode } from '../behaviour/performer';
+import { GESTURES, Performer, type Mode } from '../behaviour/performer';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { CAST, WORLD } from '../character/cast';
 import { FACES, NEUTRAL, type FaceName, type Pose } from '../character/pose';
@@ -16,7 +16,6 @@ const POSES: Record<string, Partial<Pose>> = {
 };
 const ANGLES = [0, 0.1, 0.3, -0.3];
 const MODES: Mode[] = ['idle', 'listen', 'think', 'talk'];
-const GESTURES: Gesture[] = ['wave', 'clap', 'palm', 'palm2', 'both', 'stretch', 'hum', 'peek', 'hair'];
 
 export interface BenchStart {
   character?: CharacterId;

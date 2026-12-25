@@ -1,0 +1,9 @@
+{
+  "name": "eva-reading",
+  "version": "1.0.0",
+  "description": "Kana readings for Japanese text from iOS's own tokenizer, so Kokoro can speak kanji. Nothing leaves the device.",
+  "license": "MIT",
+  "author": "Michael Galloway",
+  "homepage": "https://github.com/ascii27/eva",
+  "private": true
+}

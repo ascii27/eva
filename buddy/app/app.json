@@ -30,7 +30,14 @@
             "deploymentTarget": "17.0"
           }
         }
-      ]
+      ],
+      [
+        "react-native-audio-api",
+        {
+          "iosBackgroundMode": false
+        }
+      ],
+      "expo-speech-recognition"
     ],
     "extra": {
       "eas": {

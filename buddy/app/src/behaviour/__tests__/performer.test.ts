@@ -167,3 +167,13 @@ test('hearts are gone once their time is up', () => {
   expect(run(0.1).bits.length).toBeGreaterThan(0);
   expect(run(3).bits).toHaveLength(0);
 });
+
+test('cues from a reply reach her face and hands', () => {
+  const { p, run } = setup();
+  p.setMode('talk');
+  p.act({ kind: 'face', face: 'joy' });
+  expect(p.face).toBe('joy');
+  expect(run(0.1).bits.filter((b) => b.kind === 'heart')).toHaveLength(2);
+  p.act({ kind: 'gesture', gesture: 'wave' });
+  expect(p.gesturing).toBe('wave');
+});
