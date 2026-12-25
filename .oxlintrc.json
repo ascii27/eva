@@ -1,4 +1,5 @@
 {
+  "ignorePatterns": ["buddy/design/**"],
   "plugins": [
     "typescript",
     "oxc",
