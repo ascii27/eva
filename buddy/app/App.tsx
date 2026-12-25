@@ -1,5 +1,6 @@
 import { useURL } from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
+import type { Mode } from './src/behaviour/performer';
 import type { CharacterId } from './src/character/types';
 import { BenchScreen, type BenchStart } from './src/screens/BenchScreen';
 
@@ -19,5 +20,5 @@ function benchStart(url: string): BenchStart | undefined {
   const query = url.split('/--/bench?')[1];
   if (!query) return undefined;
   const q = Object.fromEntries(query.split('&').map((p) => p.split('=')));
-  return { character: q.character as CharacterId, pose: q.pose, angle: Number(q.angle ?? 0.1), compare: q.compare === '1' };
+  return { character: q.character as CharacterId, pose: q.pose, angle: Number(q.angle ?? 0.1), compare: q.compare === '1', alive: q.alive as Mode };
 }
