@@ -1,4 +1,4 @@
-// "Run the test": every character in turn speaks every fixed line, English and Japanese, until the time is up.
+// "Run the test": the fixed lines, English and Japanese, each from the next character, until the time is up.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import type { Performer } from '../behaviour/performer';
@@ -28,6 +28,15 @@ const PROMPTS = [
   'Help with homework',
   'Hello',
 ];
+
+/** A hello and every prompt. */
+export const LINES = PROMPTS.length + 1;
+
+/** Who says the nth line, and in answer to what; null is a hello. A new character each time, so that a short run has all. */
+export function turn(n: number): { id: CharacterId; prompt: string | null } {
+  const cast = Object.keys(CAST) as CharacterId[];
+  return { id: cast[n % cast.length], prompt: PROMPTS[(n % LINES) - 1] ?? null };
+}
 
 export interface Endurance {
   onFrame(dt: number): void;
@@ -69,17 +78,14 @@ export function runEndurance(minutes: number, performer: Performer, on: Handlers
   const step = () => {
     if (over) return;
     if (elapsed() >= minutes) return finish();
-    const cast = Object.keys(CAST) as CharacterId[];
-    const turn = PROMPTS.length + 1;
-    const id = cast[Math.floor(line / turn) % cast.length];
-    const n = line % turn;
-    if (n === 0) on.onCharacter(id);
+    const { id, prompt } = turn(line);
+    on.onCharacter(id);
     line++;
     on.onProgress(`${elapsed().toFixed(1)} of ${minutes} min, line ${line}`);
     // Written down as it goes: if the app dies, the next launch can say when.
     void AsyncStorage.setItem(KEY, JSON.stringify({ done: false, text: `${elapsed().toFixed(1)} min` })).catch(() => {});
     const asked = Date.now();
-    speaking = say(n === 0 ? helloFrom(id) : replyTo(PROMPTS[n - 1]), {
+    speaking = say(prompt === null ? helloFrom(id) : replyTo(prompt), {
       onStart: () => {
         run.starts.push((Date.now() - asked) / 1000);
         aloud = true;

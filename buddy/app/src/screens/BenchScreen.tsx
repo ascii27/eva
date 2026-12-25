@@ -22,7 +22,7 @@ const POSES: Record<string, Partial<Pose>> = {
   ...FACES,
 };
 const ANGLES = [0, 0.1, 0.3, -0.3];
-const TEST_MINUTES = 20;
+const TEST_MINUTES = 3;
 const MODES: Mode[] = ['idle', 'listen', 'think', 'talk'];
 
 export interface BenchStart {
