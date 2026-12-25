@@ -91,6 +91,8 @@ export interface PlaybackStats {
   playedS: number;
   chunks: number;
   underruns: number;
+  /** Ms from opening until the last chunk had been made. */
+  madeInMs: number;
 }
 
 export interface UtteranceSink {
@@ -156,6 +158,7 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   let playedS = 0;
   let chunks = 0;
   let underruns = 0;
+  let madeInMs = 0;
   // The mouth follows the audio itself; see face/lipsync.ts.
   const lipSync = createLipSync(KOKORO_SAMPLE_RATE);
   const mouthOwner = {};
@@ -222,7 +225,7 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
     }
     if (drained) cb.onDrained();
     try {
-      cb.onEnded?.({ how, synthesizedS, playedS, chunks, underruns });
+      cb.onEnded?.({ how, synthesizedS, playedS, chunks, underruns, madeInMs });
     } catch {
       // Diagnostics only.
     }
@@ -287,6 +290,7 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
       if (finished || chunk.length === 0) return;
       synthesizedS += chunk.length / KOKORO_SAMPLE_RATE;
       chunks += 1;
+      madeInMs = Date.now() - openedAt;
       const r = offer(jitter, chunk, chunk.length / KOKORO_SAMPLE_RATE);
       jitter = r.state;
       for (const ready of r.flush) schedule(ready);

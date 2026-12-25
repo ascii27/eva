@@ -12,7 +12,7 @@ import { remember } from '../remembered';
 import { lastTrouble, loadVoice, voiceState, type VoiceState } from '../speech/kokoro';
 import { mouthNow, say } from '../speech/say';
 import { VOICES } from '../speech/voices';
-import { lastRun, runEndurance, type Endurance } from './endurance';
+import { lastRun, runComparison, runEndurance, type Endurance } from './endurance';
 import { helloFrom, replyTo } from './lines';
 
 /** The four poses the prototype's golden numbers were taken in, and every face. */
@@ -70,7 +70,8 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   const [voice, setVoice] = useState<VoiceState>(voiceState);
   const [progress, setProgress] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
-  const test = useRef<Endurance | null>(null);
+  const [every, setEvery] = useState(1);
+  const test = useRef<(Pick<Endurance, 'stop'> & Partial<Endurance>) | null>(null);
   const speech = useRef<{ stop(): void } | null>(null);
 
   const runTest = (minutes: number) => {
@@ -79,6 +80,20 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
     setAlive('idle');
     test.current = runEndurance(minutes, performer.current, {
       onCharacter: pick,
+      onProgress: setProgress,
+      onDone: (text) => {
+        test.current = null;
+        setProgress(null);
+        setResult(text);
+      },
+    });
+  };
+  const compareDrawing = () => {
+    speech.current?.stop();
+    setResult(null);
+    setAlive('idle');
+    test.current = runComparison(performer.current, {
+      onEvery: setEvery,
       onProgress: setProgress,
       onDone: (text) => {
         test.current = null;
@@ -141,10 +156,11 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
       <Stage
         character={character}
         onFrame={(dt) => {
-          test.current?.onFrame(dt);
+          test.current?.onFrame?.(dt);
           return alive ? performer.current.frame(dt) : scene.current;
         }}
-        onLag={progress ? (ms) => test.current?.onLag(ms) : undefined}
+        onLag={test.current?.onLag}
+        every={every}
         onTouch={(e) => performer.current.touch(e)}
         style={styles.stage}
       />
@@ -153,7 +169,10 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
         {progress ? (
           <Chip label={`Stop the test (${progress})`} on press={() => test.current?.stop()} />
         ) : (
-          <Chip label={`Run the test (${TEST_MINUTES} min)`} on={false} press={() => voiceState().state === 'ready' && runTest(TEST_MINUTES)} />
+          <>
+            <Chip label={`Run the test (${TEST_MINUTES} min)`} on={false} press={() => voiceState().state === 'ready' && runTest(TEST_MINUTES)} />
+            <Chip label="Why is her voice slow? (90 s)" on={false} press={() => voiceState().state === 'ready' && compareDrawing()} />
+          </>
         )}
         {!progress && voice.state !== 'ready' && (
           <Text style={styles.result}>

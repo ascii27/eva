@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { frameStats, report, type TestRun } from '../stats';
+import { comparison, frameStats, report, type TestRun } from '../stats';
 
 const even = (n: number, ms = 16.7) => Array<number>(n).fill(ms);
 
@@ -49,4 +49,15 @@ test.each<[string, Partial<TestRun>]>([
 
 test('slow frames while idle are shown but are not the test', () => {
   expect(report({ ...GOOD, idle: even(100, 40) })).not.toContain('FAIL');
+});
+
+test('the comparison says how fast speech is made against how long it lasts', () => {
+  const text = comparison([
+    { label: '60 fps', lines: [{ madeMs: 4000, soundS: 4, startS: 1, underruns: 2 }, { madeMs: 6000, soundS: 6, startS: 1.5, underruns: 1 }] },
+    { label: 'still', lines: [{ madeMs: 5000, soundS: 10, startS: 0.5, underruns: 0 }] },
+    { label: 'cut short', lines: [] },
+  ]);
+  expect(text).toContain('60 fps: made at 1.00x, slowest line 1.00x, starts in 1.25 s, ran dry 3 times in 2 lines');
+  expect(text).toContain('still: made at 2.00x, slowest line 2.00x, starts in 0.50 s, ran dry 0 times in 1 line');
+  expect(text).toContain('cut short: nothing heard');
 });

@@ -63,3 +63,23 @@ export function report(run: TestRun): string {
     line(lag <= PASS.lagMs, `picture behind: at most ${Math.round(lag)} ms, middle ${Math.round(percentile(run.lags, 0.5))} ms`),
   ].join('\n');
 }
+
+export interface Compared {
+  label: string;
+  /** Per line: time spent making it, how long it lasts, time to the first sound, times it ran dry. */
+  lines: { madeMs: number; soundS: number; startS: number; underruns: number }[];
+}
+
+/** Speech must be made faster than it plays (over 1x), or it runs dry. */
+export function comparison(rows: Compared[]): string {
+  const sum = (of: number[]) => of.reduce((a, b) => a + b, 0);
+  return rows
+    .map(({ label, lines }) => {
+      if (!lines.length) return `${label}: nothing heard`;
+      const speed = (sum(lines.map((l) => l.soundS)) * 1000) / sum(lines.map((l) => l.madeMs));
+      const slowest = Math.min(...lines.map((l) => (l.soundS * 1000) / l.madeMs));
+      const starts = sum(lines.map((l) => l.startS)) / lines.length;
+      return `${label}: made at ${speed.toFixed(2)}x, slowest line ${slowest.toFixed(2)}x, starts in ${starts.toFixed(2)} s, ran dry ${sum(lines.map((l) => l.underruns))} times in ${lines.length} line${lines.length === 1 ? '' : 's'}`;
+    })
+    .join('\n');
+}

@@ -13,12 +13,14 @@ interface Props {
   onTouch: (e: TouchEvent2) => void;
   /** For the bench: told once a second how many ms the graphics queue is behind. Asking costs that wait. */
   onLag?: (ms: number) => void;
+  /** For the bench: draw every nth frame of the screen's 60; 0 draws none. */
+  every?: number;
   style?: StyleProp<ViewStyle>;
 }
 
 const EVERYONE: CharacterId[] = ['luna', 'mochi', 'spark', 'stella'];
 
-export function Stage({ character, onFrame, onTouch, onLag, style }: Props) {
+export function Stage({ character, onFrame, onTouch, onLag, every = 1, style }: Props) {
   const renderer = useRef<Renderer | null>(null);
   const size = useRef({ w: 1, h: 1 });
   const frame = useRef(0);
@@ -26,8 +28,8 @@ export function Stage({ character, onFrame, onTouch, onLag, style }: Props) {
   const asked = useRef(0);
   const finger = useRef({ x: 0, y: 0 });
   // The loop outlives any one render, so it reads the latest props from here.
-  const live = useRef({ character, onFrame, onTouch, onLag });
-  live.current = { character, onFrame, onTouch, onLag };
+  const live = useRef({ character, onFrame, onTouch, onLag, every });
+  live.current = { character, onFrame, onTouch, onLag, every };
 
   const stop = () => {
     cancelAnimationFrame(frame.current);
@@ -36,8 +38,10 @@ export function Stage({ character, onFrame, onTouch, onLag, style }: Props) {
   const start = () => {
     if (frame.current || !renderer.current || AppState.currentState !== 'active') return;
     last.current = 0;
+    let n = 0;
     const tick = (now: number) => {
       frame.current = requestAnimationFrame(tick);
+      if (live.current.every === 0 || n++ % live.current.every) return;
       const dt = last.current ? (now - last.current) / 1000 : 1 / 60;
       last.current = now;
       renderer.current?.draw(live.current.onFrame(dt));
