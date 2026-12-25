@@ -5,7 +5,7 @@ import { emptySentences, flushPending, pushText, SENTENCE_SETTLE_MS, settled, ty
 import { emptyCues, flushCues, hasCues, pushCues, type CueItem } from '../round/cues';
 import type { FaceToken } from '../face/expression';
 import { beginAside, decideAside, noteTool, type AsideState } from './asides';
-import { type ConvWindow, decideNext } from './conversation';
+import { type AnnounceKind, type ConvWindow, decideNext, listensAfterAnnounce } from './conversation';
 import { readClosing, readCorrection, reopenLine, type CloseReason } from './closing';
 import { useClosing } from './useClosing';
 import { endsConversation } from '../round/directives';
@@ -1113,13 +1113,14 @@ export function useEcho({
    * Eva speaking first: an alert beat to signal she's initiating rather than
    * answering, then the line itself. Delivered as a `resting` round so the
    * follow-up mic opens after it — being addressed by Eva shouldn't force you
-   * to say "Hey Eva" to answer her.
+   * to say "Hey Eva" to answer her. A greeting is the exception (ASC-221): it
+   * asks nothing, so it is not a voice round and the face just settles.
    */
   const announce = useCallback(
-    (text: string, run?: (opts: AskOptions) => Promise<AskResult>) => {
+    (text: string, run?: (opts: AskOptions) => Promise<AskResult>, kind: AnnounceKind = 'message') => {
       const round = ++epoch.current;
       clearRoundSpeech();
-      voiceRound.current = true;
+      voiceRound.current = listensAfterAnnounce(kind);
       convWindow.current = null;
       wokeAt.current = undefined;
       clearTimer();

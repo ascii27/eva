@@ -1011,7 +1011,8 @@ export function FaceScreen() {
       log(`presence · someone sat down after ${Math.round(awayMs / 60_000)}m${busy ? ' (busy room)' : ''}`);
       if (!line || !proactiveRef.current || mode !== 'idle' || echoBusy) return;
       lastGreetAt.current = now.getTime();
-      startRound(() => echoRef.current.announce(line));
+      // Just the greeting: it asks nothing, so no follow-up mic after it (ASC-221).
+      startRound(() => echoRef.current.announce(line, undefined, 'greeting'));
     },
   });
 
