@@ -1,0 +1,85 @@
+// The workbench behind the "Test version" label: hold a character in any pose, and check the shader against warp.ts.
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { CAST, WORLD } from '../character/cast';
+import { FACES, NEUTRAL, type Pose } from '../character/pose';
+import { Stage } from '../character/Stage';
+import type { CharacterId, Scene } from '../character/types';
+
+/** The four poses the prototype's golden numbers were taken in, and every face. */
+const POSES: Record<string, Partial<Pose>> = {
+  rest: {},
+  turned: { yaw: 0.7, pitch: -0.55, tilt: 0.12, lean: 0.05, hx: 3, hy: -4, by: -6, sq: 0.05, grow: 0.04, puff: 0.6 },
+  ...FACES,
+};
+const ANGLES = [0, 0.1, 0.3, -0.3];
+
+export interface BenchStart {
+  character?: CharacterId;
+  pose?: string;
+  angle?: number;
+  compare?: boolean;
+}
+
+export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClose?: () => void }) {
+  const [character, setCharacter] = useState<CharacterId>(start.character ?? 'luna');
+  const [pose, setPose] = useState(start.pose ?? 'rest');
+  const [angle, setAngle] = useState(start.angle ?? 0.1);
+  const [compare, setCompare] = useState(start.compare ?? false);
+  const c = CAST[character];
+
+  const scene = useRef<Scene>(null!);
+  scene.current = {
+    character: c,
+    bend: {
+      pose: { ...NEUTRAL, ...POSES[pose] },
+      angles: c.parts.map((_, i) => (i % 2 ? -angle : angle)),
+      breath: 0.5,
+      t: 0,
+      calm: 1,
+    },
+    blink: 1,
+    bits: [],
+    thinking: false,
+    compare,
+  };
+
+  const world = WORLD[c.world];
+  return (
+    <LinearGradient colors={[world[0], world[1]]} style={styles.screen}>
+      <Stage character={character} onFrame={() => scene.current} onTouch={() => {}} style={styles.stage} />
+      <ScrollView style={styles.controls} contentContainerStyle={styles.wrap}>
+        {onClose && <Chip label="Close" on={false} press={onClose} />}
+        <Chip label="Compare" on={compare} press={() => setCompare(!compare)} />
+        {(Object.keys(CAST) as CharacterId[]).map((id) => (
+          <Chip key={id} label={CAST[id].name} on={id === character} press={() => setCharacter(id)} />
+        ))}
+        {ANGLES.map((a) => (
+          <Chip key={a} label={`parts ${a}`} on={a === angle} press={() => setAngle(a)} />
+        ))}
+        {Object.keys(POSES).map((p) => (
+          <Chip key={p} label={p} on={p === pose} press={() => setPose(p)} />
+        ))}
+      </ScrollView>
+    </LinearGradient>
+  );
+}
+
+function Chip({ label, on, press }: { label: string; on: boolean; press: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} style={[styles.chip, on && styles.on]}>
+      <Text style={styles.text}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, paddingTop: 24 },
+  stage: { height: 330 },
+  controls: { flex: 1 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12 },
+  chip: { backgroundColor: '#fff', borderRadius: 14, borderWidth: 2, borderColor: '#2B1B4D', paddingHorizontal: 12, paddingVertical: 8 },
+  on: { backgroundColor: '#FFD86B' },
+  text: { color: '#2B1B4D', fontWeight: '700' },
+});

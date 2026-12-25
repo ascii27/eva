@@ -1,4 +1,6 @@
 // What a character is made of. No React here, or anywhere in this folder but Stage.tsx.
+import type { Bit } from './features';
+import type { Bend } from './warp';
 
 export type Vec = readonly [number, number];
 export type CharacterId = 'luna' | 'mochi' | 'spark' | 'stella';
@@ -77,4 +79,24 @@ export interface CharacterArt {
   box: Box;
   image: number;
   eyes: readonly EyeArt[];
+}
+
+/** Everything the renderer needs for one frame. */
+export interface Scene {
+  character: CharacterDef;
+  bend: Bend;
+  blink: number;
+  bits: readonly Bit[];
+  thinking: boolean;
+  /** The bench: draw the same points as placed by warp.ts and by the shader. */
+  compare?: boolean;
+}
+
+/** In the prototype's 0..200 stage units. */
+export interface TouchEvent2 {
+  kind: 'down' | 'move' | 'up';
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
 }
