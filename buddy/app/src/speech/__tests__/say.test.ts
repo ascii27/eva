@@ -5,8 +5,8 @@ const kokoro = { state: 'ready', speed: 1, spoken: [] as string[], stops: 0, on:
 jest.mock('../kokoro', () => ({
   voiceState: () => ({ state: kokoro.state }),
   tuning: () => ({ speed: kokoro.speed, cents: 0, share: 1 }),
-  speakWithKokoro: (text: string, on: KokoroSpeakHandlers) => {
-    kokoro.spoken.push(text);
+  speakWithKokoro: (parts: { text: string }[], on: KokoroSpeakHandlers) => {
+    kokoro.spoken.push(parts.map((p) => p.text).join(''));
     kokoro.on = on;
   },
   stopKokoro: () => {
@@ -144,7 +144,7 @@ test('a new line silences the last one', () => {
 test('the bench hears how the sound went', () => {
   const played: unknown[] = [];
   say(LINE, { ...listener(), onPlayed: (s) => void played.push(s) });
-  const stats = { how: 'drained' as const, synthesizedS: 1, playedS: 1, chunks: 2, underruns: 1, madeInMs: 500 };
+  const stats = { how: 'drained' as const, synthesizedS: 1, playedS: 1, chunks: 2, underruns: 1, longestGapMs: 90, madeInMs: 500 };
   kokoro.on.onEnded?.(stats);
   expect(played).toEqual([stats]);
 });
@@ -161,4 +161,32 @@ test('a faster voice has faster words', () => {
     return l.shown.length;
   };
   expect(after(1.5)).toBeGreaterThan(after(1));
+});
+
+test('words and cues keep to the sentence being heard, however slowly she says it', () => {
+  const l = listener();
+  say(LINE, l);
+  kokoro.on.onStart();
+  kokoro.on.onFlowing?.(true);
+  kokoro.on.onPiece?.({ from: 0, to: 10, seconds: 4 });
+  jest.advanceTimersByTime(2000);
+  expect(l.shown.length).toBeGreaterThan(3);
+  expect(l.shown.length).toBeLessThan(7);
+  jest.advanceTimersByTime(6000);
+  // The next sentence has not begun.
+  expect(l.shown).toBe('Hi there! ');
+  kokoro.on.onPiece?.({ from: 10, to: 18, seconds: 0.4 });
+  jest.advanceTimersByTime(500);
+  expect(l.shown).toBe(WORDS);
+});
+
+test('a sentence that begins early brings the words before it along', () => {
+  const l = listener();
+  say(LINE, l);
+  kokoro.on.onStart();
+  kokoro.on.onFlowing?.(true);
+  kokoro.on.onPiece?.({ from: 10, to: 18, seconds: 4 });
+  jest.advanceTimersByTime(50);
+  expect(l.shown.startsWith('Hi there! ')).toBe(true);
+  expect(l.log).toEqual(['start', '"joy"', '"wave"']);
 });

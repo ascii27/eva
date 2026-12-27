@@ -146,6 +146,10 @@ understand. She can swap them from a fixed list.
 - **Four younger voices**, chosen by the girls from samples on 25 Dec, come first in the list: A (Heart), C (Bella), I (half
   Nezumi, half Heart), all 12% faster and 2 semitones higher, and D (70% Sky, 30% Bella), 12% faster and 4.5 semitones
   higher. Their voice files are in the app.
+- **Her voice follows her face.** Kokoro has no setting for feeling, so each sentence has the speed, pitch, loudness and
+  pause of the face she wears for it (`speech/feeling.ts`). The numbers are ours, to be tuned by ear in the workbench.
+- **Made sentence by sentence.** An iPhone SE makes speech about as fast as it plays. She starts once every later sentence
+  is expected at most a breath (0.3 s) late, so a wait falls between sentences and never inside one.
 - **Japanese** uses Eva's method of feeding Kokoro Japanese sounds directly. It is proven only for Heart. Each
   other voice must pass a listening test in Japanese before it is offered to a girl who uses Japanese.
 - The model is about 350 MB, downloaded once on Wi-Fi at first run with a progress screen. Until it is ready she

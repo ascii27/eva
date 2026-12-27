@@ -10,10 +10,10 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 test('the four the girls chose come first, then the eight as they are', () => {
   expect(VOICES.map((v) => v.id).slice(0, 5)).toEqual(['a', 'c', 'i', 'd', 'heart']);
   expect(VOICES).toHaveLength(12);
-  expect(tuningOf('a')).toEqual({ speed: 1.12, cents: 200, share: 1 });
-  expect(tuningOf('i')).toEqual({ speed: 1.12, cents: 200, share: 0.5 });
-  expect(tuningOf('d')).toEqual({ speed: 1.12, cents: 450, share: 0.7 });
-  expect(tuningOf('emma')).toEqual({ speed: 1, cents: 0, share: 1 });
+  expect(tuningOf('a')).toEqual({ speed: 1.12, cents: 200, share: 1, feeling: 1 });
+  expect(tuningOf('i')).toEqual({ speed: 1.12, cents: 200, share: 0.5, feeling: 1 });
+  expect(tuningOf('d')).toEqual({ speed: 1.12, cents: 450, share: 0.7, feeling: 1 });
+  expect(tuningOf('emma')).toEqual({ speed: 1, cents: 0, share: 1, feeling: 1 });
 });
 
 test('a blend is so much of one voice and the rest of the other', () => {

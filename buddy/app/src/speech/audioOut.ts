@@ -10,7 +10,7 @@
 import { AudioContext, AudioManager } from 'react-native-audio-api';
 import { tone, type ToneSpec } from './earcon';
 import { drain, emptyJitter, offer, underrun, type JitterState } from './jitter';
-import { appendSegment, createLipSync, EMPTY_TIMELINE, type MouthTimeline } from './lipsync';
+import { appendSegment, createLipSync, EMPTY_TIMELINE, type MouthTimeline } from '../face/lipsync';
 import { clearMouth, publishMouth } from './mouth';
 
 const KOKORO_SAMPLE_RATE = 24000;
@@ -91,8 +91,6 @@ export interface PlaybackStats {
   playedS: number;
   chunks: number;
   underruns: number;
-  /** Ms from opening until the last chunk had been made. */
-  madeInMs: number;
 }
 
 export interface UtteranceSink {
@@ -137,14 +135,12 @@ export function playCue(spec: ToneSpec): void {
   }
 }
 
-/** cents: how much higher to play it, at the same speed. */
-export function beginUtterance(cb: UtteranceCallbacks, cents = 0): UtteranceSink {
+export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   const context = getContext();
   // An audio-session interruption (phone call, Siri) can leave the long-lived
   // context suspended; kick it back to running before scheduling anything.
   if (context.state === 'suspended') void context.resume();
-  const node = context.createBufferQueueSource(cents ? { pitchCorrection: true } : undefined);
-  if (cents) node.detune.value = cents;
+  const node = context.createBufferQueueSource();
   node.connect(context.destination);
 
   let pending = 0;
@@ -160,7 +156,6 @@ export function beginUtterance(cb: UtteranceCallbacks, cents = 0): UtteranceSink
   let playedS = 0;
   let chunks = 0;
   let underruns = 0;
-  let madeInMs = 0;
   // The mouth follows the audio itself; see face/lipsync.ts.
   const lipSync = createLipSync(KOKORO_SAMPLE_RATE);
   const mouthOwner = {};
@@ -227,7 +222,7 @@ export function beginUtterance(cb: UtteranceCallbacks, cents = 0): UtteranceSink
     }
     if (drained) cb.onDrained();
     try {
-      cb.onEnded?.({ how, synthesizedS, playedS, chunks, underruns, madeInMs });
+      cb.onEnded?.({ how, synthesizedS, playedS, chunks, underruns });
     } catch {
       // Diagnostics only.
     }
@@ -292,7 +287,6 @@ export function beginUtterance(cb: UtteranceCallbacks, cents = 0): UtteranceSink
       if (finished || chunk.length === 0) return;
       synthesizedS += chunk.length / KOKORO_SAMPLE_RATE;
       chunks += 1;
-      madeInMs = Date.now() - openedAt;
       const r = offer(jitter, chunk, chunk.length / KOKORO_SAMPLE_RATE);
       jitter = r.state;
       for (const ready of r.flush) schedule(ready);

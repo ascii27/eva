@@ -7,7 +7,7 @@ import type { CharacterId } from '../character/types';
 import { lastTrouble, tuning, voiceState } from '../speech/kokoro';
 import { say, type Speaking } from '../speech/say';
 import { helloFrom, replyTo } from './lines';
-import { comparison, report, type Compared, type TestRun } from './stats';
+import { report, type TestRun } from './stats';
 
 const KEY = 'buddy.test.v1';
 /** Quiet between lines, so that there are idle frames to compare. */
@@ -55,11 +55,11 @@ interface Handlers {
 function where(): string {
   const { width, height } = Dimensions.get('screen');
   return `iOS ${Platform.Version}, screen ${width} x ${height} at ${PixelRatio.get()}, build ${__DEV__ ? 'development' : 'release'}
-voice: ${voiceState().state}, speed ${tuning().speed.toFixed(2)}, pitch +${tuning().cents}${lastTrouble() ? ` (${lastTrouble()})` : ''}`;
+voice: ${voiceState().state}, speed ${tuning().speed.toFixed(2)}, pitch +${tuning().cents}, feeling ${tuning().feeling.toFixed(2)}${lastTrouble() ? ` (${lastTrouble()})` : ''}`;
 }
 
 export function runEndurance(minutes: number, performer: Performer, on: Handlers): Endurance {
-  const run: TestRun = { minutes: 0, planned: minutes, speaking: [], idle: [], starts: [], lags: [], lines: 0, unheard: 0, underruns: 0 };
+  const run: TestRun = { minutes: 0, planned: minutes, speaking: [], idle: [], starts: [], lags: [], lines: 0, unheard: 0, underruns: 0, longestGapMs: 0, soundS: 0, madeS: 0 };
   const from = Date.now();
   const elapsed = () => (Date.now() - from) / 60_000;
   let speaking: Speaking | null = null;
@@ -102,6 +102,9 @@ export function runEndurance(minutes: number, performer: Performer, on: Handlers
       onWords: (words) => performer.saying(words),
       onPlayed: (stats) => {
         run.underruns += stats.underruns;
+        run.longestGapMs = Math.max(run.longestGapMs, stats.longestGapMs);
+        run.soundS += stats.synthesizedS;
+        run.madeS += stats.madeInMs / 1000;
       },
       onDone: (spoken) => {
         aloud = false;
@@ -126,63 +129,6 @@ export function runEndurance(minutes: number, performer: Performer, on: Handlers
     },
     stop: finish,
   };
-}
-
-/** Three ways of drawing her while she says the same lines: is it the drawing that slows her voice? */
-const WAYS = [
-  { label: 'drawn at 60 fps', every: 1 },
-  { label: 'drawn at 30 fps', every: 2 },
-  { label: 'not drawn', every: 0 },
-];
-const SAME_LINES = ['Tell me a joke', "I'm bored", 'Hello', '明日の持ち物は？'];
-
-export function runComparison(performer: Performer, on: Omit<Handlers, 'onCharacter'> & { onEvery(every: number): void }): { stop(): void } {
-  const rows: Compared[] = WAYS.map(({ label }) => ({ label, lines: [] }));
-  let speaking: Speaking | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let over = false;
-  let n = 0;
-
-  const finish = () => {
-    if (over) return;
-    over = true;
-    clearTimeout(timer);
-    speaking?.stop();
-    performer.setMode('idle');
-    on.onEvery(1);
-    const text = `${where()}\n${comparison(rows)}`;
-    void AsyncStorage.setItem(KEY, JSON.stringify({ done: true, text })).catch(() => {});
-    on.onDone(text);
-  };
-  const step = () => {
-    if (over) return;
-    // Every way in turn for each line, so that a phone that warms up slows them all alike.
-    const way = n % WAYS.length;
-    const prompt = SAME_LINES[Math.floor(n / WAYS.length)];
-    if (!prompt) return finish();
-    n++;
-    on.onEvery(WAYS[way].every);
-    on.onProgress(`line ${n} of ${WAYS.length * SAME_LINES.length}`);
-    const asked = Date.now();
-    let startS = 0;
-    speaking = say(replyTo(prompt), {
-      onStart: () => {
-        startS = (Date.now() - asked) / 1000;
-        performer.setMode('talk');
-      },
-      onCue: (cue) => performer.act(cue),
-      onWords: (words) => performer.saying(words),
-      onPlayed: (s) => {
-        if (!over && s.synthesizedS) rows[way].lines.push({ madeMs: s.madeInMs, soundS: s.synthesizedS, startS, underruns: s.underruns });
-      },
-      onDone: () => {
-        performer.setMode('idle');
-        timer = setTimeout(step, REST_MS);
-      },
-    });
-  };
-  timer = setTimeout(step, 0);
-  return { stop: finish };
 }
 
 /** The last run: its report, or when the app went away in the middle of it. */

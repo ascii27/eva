@@ -1,28 +1,25 @@
 // Copied from Eva's src/speech/kokoro.ts at 51e56a7.
-// Changed: loadVoice (one of twelve, swapped by unloading the last) in place of initKokoro (one fixed voice), a new
-// stream waits for the last native loop itself, and a voice has its own speed, pitch and mix.
-//
 // On-device neural TTS: Kokoro-82M running in ExecuTorch
 // (react-native-executorch), streamed into react-native-audio-api.
 //
-// The native runtimes exist only in the EAS build — Expo Go lacks them —
+// The native runtimes exist only in the EAS dev build — Expo Go lacks them —
 // so both libraries hide behind a TurboModule probe and lazy require()s
 // (each runs native install code at import time and would redbox Expo Go).
-// There is no other voice: whenever this one isn't 'ready', say.ts shows the
-// words without sound.
+// The tts facade routes to the system voice whenever this engine isn't
+// 'ready', so the face keeps speaking everywhere.
 //
 // Model + phonemizer + voice (~330 MB) download once on first run via the
 // Expo resource fetcher and are cached in the app's documents directory.
-// Another voice of the same accent adds only its own small file.
 
 import type { TextToSpeechModule } from 'react-native-executorch';
 import type { PlaybackStats, UtteranceSink } from './audioOut';
-import { careful } from './fetcher';
-import { recipeOf, tuningOf, type PlainVoiceId, type Tuning, type VoiceId } from './voices';
 
-export type VoiceState =
-  | { state: 'unavailable' | 'loading' | 'ready' | 'error' }
-  | { state: 'downloading'; progress: number };
+export type TtsEngineState =
+  | { state: 'unavailable' }
+  | { state: 'downloading'; progress: number }
+  | { state: 'loading' }
+  | { state: 'ready' }
+  | { state: 'error'; error: unknown };
 
 export interface KokoroSpeakHandlers {
   /** First audio actually audible — the face's cue to enter 'speaking'. */
@@ -39,61 +36,25 @@ export interface KokoroSpeakHandlers {
   onEnded?: (stats: PlaybackStats) => void;
 }
 
-const CONSTANTS = {
-  heart: 'KOKORO_AMERICAN_ENGLISH_FEMALE_HEART',
-  river: 'KOKORO_AMERICAN_ENGLISH_FEMALE_RIVER',
-  sarah: 'KOKORO_AMERICAN_ENGLISH_FEMALE_SARAH',
-  adam: 'KOKORO_AMERICAN_ENGLISH_MALE_ADAM',
-  michael: 'KOKORO_AMERICAN_ENGLISH_MALE_MICHAEL',
-  santa: 'KOKORO_AMERICAN_ENGLISH_MALE_SANTA',
-  emma: 'KOKORO_BRITISH_ENGLISH_FEMALE_EMMA',
-  daniel: 'KOKORO_BRITISH_ENGLISH_MALE_DANIEL',
-} as const satisfies Record<PlainVoiceId, string>;
+export type TtsStatusListener = (status: TtsEngineState) => void;
 
-let status: VoiceState = { state: 'unavailable' };
-let listener: ((s: VoiceState) => void) | undefined;
+let status: TtsEngineState = { state: 'unavailable' };
+let listener: TtsStatusListener | undefined;
 let engine: TextToSpeechModule | null = null;
-/** Whose voice `engine` is, and whose was asked for last. */
-let loaded: VoiceId | null = null;
-let wanted: VoiceId | null = null;
-let working: Promise<VoiceId | null> | null = null;
-/** Why she last had no voice. A release build has no console, so the bench shows this. */
-let trouble: string | null = null;
-/** Whose tuning this is; choosing another voice starts from that one's own. */
-let tunedFor: VoiceId | null = null;
-let tuned: Tuning = { speed: 1, cents: 0, share: 1 };
-/** The mix has changed since it was loaded. */
-let stale = false;
+let initInFlight = false;
 
-function setStatus(next: VoiceState): void {
+function setStatus(next: TtsEngineState): void {
   status = next;
   // Console breadcrumbs (sans per-chunk download spam) so the engine can be
-  // watched over `simctl`/Metro logs.
-  if (__DEV__ && next.state !== 'downloading') console.log(`[kokoro] ${next.state}`);
+  // watched over `simctl`/Metro logs, not just the on-screen transcript.
+  if (__DEV__ && next.state !== 'downloading') {
+    console.log(`[kokoro] ${next.state}${next.state === 'error' ? `: ${String(next.error)}` : ''}`);
+  }
   listener?.(next);
 }
 
-export function voiceState(): VoiceState {
+export function getTtsStatus(): TtsEngineState {
   return status;
-}
-
-/** Whose voice she has now. */
-export function loadedVoice(): VoiceId | null {
-  return loaded;
-}
-
-export function tuning(): Tuning {
-  return tuned;
-}
-
-/** Speed and pitch hold from the next line; a new mix once loadVoice is called again. */
-export function tune(change: Partial<Tuning>): void {
-  if (change.share !== undefined && change.share !== tuned.share) stale = true;
-  tuned = { ...tuned, ...change };
-}
-
-export function lastTrouble(): string | null {
-  return trouble;
 }
 
 function nativeTtsAvailable(): boolean {
@@ -103,147 +64,39 @@ function nativeTtsAvailable(): boolean {
 }
 
 /**
- * Give her this voice: silence and unload the one she has, download the new
- * one if this is its first time, and load it. Only the latest call's onState
- * is told how it goes. A choice made while another is loading wins. If the new
- * one does not arrive she gets the one she had back; with none to go back to it
- * is an error, and calling again retries. Resolves to the voice she has now.
+ * Download (first run only), load, and stand up the Kokoro engine. Idempotent
+ * while in flight or ready; calling again after an error retries.
  */
-export function loadVoice(v: VoiceId, onState: (s: VoiceState) => void): Promise<VoiceId | null> {
-  listener = onState;
-  wanted = v;
+export async function initKokoro(onStatus?: TtsStatusListener): Promise<void> {
+  if (onStatus) listener = onStatus;
+  if (initInFlight || status.state === 'ready') return;
   if (!nativeTtsAvailable()) {
     setStatus({ state: 'unavailable' });
-    return Promise.resolve(null);
+    return;
   }
-  if (working) {
-    onState(status);
-    return working;
-  }
-  if (status.state === 'ready' && loaded === v && !stale) {
-    onState(status);
-    return Promise.resolve(v);
-  }
-  working = loadWanted().finally(() => {
-    working = null;
-  });
-  return working;
-}
-
-async function loadWanted(): Promise<VoiceId | null> {
-  /** The last voice that worked: its files are on the phone. */
-  let had = loaded;
-  trouble = null;
-  while (wanted && (loaded !== wanted || !engine || stale)) {
+  initInFlight = true;
+  try {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const executorch = require('react-native-executorch') as typeof import('react-native-executorch');
+    const fetcher =
+      require('react-native-executorch-expo-resource-fetcher') as typeof import('react-native-executorch-expo-resource-fetcher');
+    const { EVA_TTS_CONFIG } = require('./kokoroConfig') as typeof import('./kokoroConfig');
+    const audioOut = require('./audioOut') as typeof import('./audioOut');
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    executorch.initExecutorch({ resourceFetcher: fetcher.ExpoResourceFetcher });
+    audioOut.configureAudioSession();
     setStatus({ state: 'downloading', progress: 0 });
-    // One engine at a time: a small iPhone has no room for two.
-    await unload();
-    const v = wanted;
-    if (tunedFor !== v) tuned = tuningOf(v);
-    tunedFor = v;
-    stale = false;
-    try {
-      engine = await load(v);
-      loaded = v;
-      had = v;
-    } catch (error) {
-      // The first reason, not that of the voice tried in its place.
-      trouble ??= `${v}: ${String(error)}`;
-      if (__DEV__) console.log(`[kokoro] ${v} failed: ${String(error)}`);
-      if (wanted !== v) continue;
-      if (had && had !== v) {
-        wanted = had;
-        continue;
-      }
-      setStatus({ state: 'error' });
-      return null;
-    }
+    engine = await executorch.TextToSpeechModule.fromModelName(EVA_TTS_CONFIG, (progress) => {
+      if (progress >= 1) setStatus({ state: 'loading' });
+      else if (status.state === 'downloading') setStatus({ state: 'downloading', progress });
+    });
+    setStatus({ state: 'ready' });
+  } catch (error) {
+    engine = null;
+    setStatus({ state: 'error', error });
+  } finally {
+    initInFlight = false;
   }
-  setStatus({ state: 'ready' });
-  return loaded;
-}
-
-async function load(v: VoiceId): Promise<TextToSpeechModule> {
-  /* eslint-disable @typescript-eslint/no-require-imports */
-  const executorch = require('react-native-executorch') as typeof import('react-native-executorch');
-  const fetcher =
-    require('react-native-executorch-expo-resource-fetcher') as typeof import('react-native-executorch-expo-resource-fetcher');
-  const audioOut = require('./audioOut') as typeof import('./audioOut');
-  /* eslint-enable @typescript-eslint/no-require-imports */
-  executorch.initExecutorch({ resourceFetcher: careful(fetcher.ExpoResourceFetcher) });
-  audioOut.configureAudioSession();
-  const recipe = recipeOf(v);
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { mixedVoice } = require('./mixed') as typeof import('./mixed');
-  // A made voice is Heart's model and American English with its own voice file.
-  const config = recipe
-    ? { ...executorch[CONSTANTS.heart], voiceSource: await mixedVoice(recipe, tuned.share) }
-    : executorch[CONSTANTS[v as PlainVoiceId]];
-  const e = await executorch.TextToSpeechModule.fromModelName(config, (progress) => {
-    if (progress >= 1) setStatus({ state: 'loading' });
-    else if (status.state === 'downloading') setStatus({ state: 'downloading', progress });
-  });
-  watchLoop(e);
-  return e;
-}
-
-async function unload(): Promise<void> {
-  const e = engine;
-  engine = null;
-  loaded = null;
-  if (!e) return;
-  stopKokoro(e);
-  // If the loop will not end, leaking the engine is better than the crash.
-  if (await quiet(e)) e.delete();
-}
-
-/** The native loop that is running, if any. */
-let loop: Promise<void> | null = null;
-
-/**
- * Keep hold of the native loop's own promise. The library's generator returns
- * as soon as it is told to stop, while the loop is still synthesizing its last
- * piece on another thread — and unload() takes no lock against that.
- */
-function watchLoop(e: TextToSpeechModule): void {
-  const holder = e as unknown as { nativeModule: { stream: (...args: unknown[]) => Promise<void> } & Record<string, (...args: unknown[]) => unknown> };
-  const native = holder.nativeModule;
-  holder.nativeModule = {
-    generate: (...args) => native.generate(...args),
-    streamInsert: (...args) => native.streamInsert(...args),
-    streamStop: (...args) => native.streamStop(...args),
-    unload: () => native.unload(),
-    stream: (...args) => {
-      const running = native.stream(...args);
-      const ended: Promise<void> = running.then(
-        () => {},
-        () => {},
-      ).then(() => {
-        if (loop === ended) loop = null;
-      });
-      loop = ended;
-      return running;
-    },
-  };
-}
-
-const QUIET_LIMIT_MS = 10_000;
-
-/** Wait for a stopped loop to be gone; false if it is not within the limit. */
-async function quiet(e: TextToSpeechModule): Promise<boolean> {
-  const deadline = Date.now() + QUIET_LIMIT_MS;
-  while (loop) {
-    if (Date.now() > deadline) return false;
-    try {
-      // Again each time round: a loop that was only just starting sets its
-      // "streaming" flag itself, and loses a stop that came before that.
-      e.streamStop(true);
-    } catch {
-      // stopping an idle stream is harmless
-    }
-    await Promise.race([loop, new Promise((r) => setTimeout(r, 100))]);
-  }
-  return true;
 }
 
 interface ActiveSpeech {
@@ -282,14 +135,7 @@ export interface KokoroStream {
  * still receiving pushes must survive the gaps between sentences; end()
  * closes that case explicitly via streamStop(false).
  */
-export function speakStreamWithKokoro(on: KokoroSpeakHandlers): KokoroStream {
-  const handlers: KokoroSpeakHandlers = {
-    ...on,
-    onError: (error, audioStarted) => {
-      trouble = `speaking: ${String(error)}`;
-      on.onError(error, audioStarted);
-    },
-  };
+export function speakStreamWithKokoro(handlers: KokoroSpeakHandlers): KokoroStream {
   const e = engine;
   if (!e || status.state !== 'ready') {
     handlers.onError(new Error('kokoro engine is not ready'), false);
@@ -336,8 +182,6 @@ export function speakStreamWithKokoro(on: KokoroSpeakHandlers): KokoroStream {
     // generator to actually exit, but never indefinitely: a hung stream must
     // not take future utterances down with it.
     await Promise.race([prev, new Promise((r) => setTimeout(r, 2000))]);
-    if (s.stopped) return;
-    await quiet(e);
     if (s.stopped) return;
     await runStream(
       e,
@@ -502,7 +346,7 @@ async function runStream(
       },
       // Not gated on s.stopped: a stopped stream's numbers are the interesting ones.
       onEnded: (stats) => handlers.onEnded?.(stats),
-    }, tuned.cents);
+    });
     prepare();
     // One utterance, one sink, and as many native loops as the text has
     // language runs (ASC-199): Kokoro decides per loop whether it phonemizes,
@@ -530,7 +374,7 @@ async function runStream(
       nativeRunning = true;
       for (const text of run.texts.splice(0)) insert(text);
       const stopAutomatically = run.closed;
-      for await (const chunk of e.stream({ speed: tuned.speed, phonemize: run.phonemize, stopAutomatically })) {
+      for await (const chunk of e.stream({ speed: 1.0, phonemize: run.phonemize, stopAutomatically })) {
         if (s.stopped) return;
         s.sink.enqueue(chunk);
       }
@@ -566,14 +410,14 @@ async function runStream(
 }
 
 /** Halt synthesis and playback. Silent: no handler fires after this returns. */
-export function stopKokoro(e: TextToSpeechModule | null = engine): void {
+export function stopKokoro(): void {
   const s = current;
   current = null;
   if (!s || s.stopped) return;
   s.stopped = true;
   s.wake();
   try {
-    e?.streamStop(true);
+    engine?.streamStop(true);
   } catch {
     // stopping an idle stream is harmless
   }

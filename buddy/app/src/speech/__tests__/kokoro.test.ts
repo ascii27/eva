@@ -1,5 +1,5 @@
 // Copied from Eva's src/speech/__tests__/kokoro.test.ts at 51e56a7.
-import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 // A stand-in for Kokoro's native engine (ASC-91), faithful to the two facts the
 // bug depends on (Kokoro.cpp, TextToSpeechModule.ts in react-native-executorch
@@ -48,13 +48,8 @@ async function nativeStream(
   native.loops -= 1;
 }
 
-const makeEngine = (voice: string) => ({
-  voice,
+const fakeEngine = {
   jsStreaming: false,
-  nativeModule: { stream: nativeStream },
-  delete() {
-    events.push(`delete ${voice}${native.loops ? ' WHILE SPEAKING' : ''}`);
-  },
   streamInsert(text: string) {
     native.buffer += text;
   },
@@ -68,13 +63,10 @@ const makeEngine = (voice: string) => ({
   async *stream({
     stopAutomatically = true,
     phonemize = true,
-    speed,
   }: {
-    speed?: number;
     stopAutomatically?: boolean;
     phonemize?: boolean;
   }): AsyncGenerator<Float32Array> {
-    speeds.push(speed);
     const queue: Float32Array[] = [];
     let waiter: (() => void) | null = null;
     let finished = false;
@@ -83,7 +75,7 @@ const makeEngine = (voice: string) => ({
       waiter?.();
       waiter = null;
     };
-    void this.nativeModule.stream((chunk) => {
+    void nativeStream((chunk) => {
       queue.push(chunk);
       wake();
     }, stopAutomatically, phonemize).then(() => {
@@ -100,12 +92,7 @@ const makeEngine = (voice: string) => ({
       await new Promise<void>((r) => (waiter = r));
     }
   },
-});
-
-/** What was loaded and deleted, in order. */
-const events: string[] = [];
-/** How the next loads go; a test may slow one down or fail it. */
-const loading = { ms: 0, fail: false as boolean | string };
+};
 
 interface Sink {
   cb: {
@@ -117,14 +104,10 @@ interface Sink {
   chunks: number[];
 }
 const sinks: Sink[] = [];
-/** What each stream was given: speed, and cents to its sink. */
-const speeds: (number | undefined)[] = [];
-const pitches: (number | undefined)[] = [];
 
 jest.mock('../audioOut', () => ({
   configureAudioSession: () => {},
-  beginUtterance: (cb: Sink['cb'], cents?: number) => {
-    pitches.push(cents);
+  beginUtterance: (cb: Sink['cb']) => {
     const sink: Sink = { cb, chunks: [] };
     sinks.push(sink);
     let finished = false;
@@ -153,28 +136,15 @@ jest.mock(
   'react-native-executorch',
   () => ({
     initExecutorch: () => {},
-    KOKORO_AMERICAN_ENGLISH_FEMALE_HEART: 'heart',
-    KOKORO_AMERICAN_ENGLISH_FEMALE_RIVER: 'river',
-    KOKORO_BRITISH_ENGLISH_MALE_DANIEL: 'daniel',
-    TextToSpeechModule: {
-      fromModelName: async (config: string | { voiceSource: string }, onProgress: (p: number) => void) => {
-        const voice = typeof config === 'string' ? config : config.voiceSource;
-        events.push(`load ${voice}`);
-        onProgress(0.5);
-        await pause(loading.ms);
-        if (loading.fail === true || loading.fail === voice) throw new Error('no network');
-        onProgress(1);
-        return makeEngine(voice);
-      },
-    },
+    TextToSpeechModule: { fromModelName: async () => fakeEngine },
   }),
   { virtual: true },
 );
-jest.mock('../mixed', () => ({ mixedVoice: async (r: { a: string; b?: string }, share: number) => `${r.a}+${r.b ?? ''}@${share}` }));
 jest.mock('react-native-executorch-expo-resource-fetcher', () => ({ ExpoResourceFetcher: {} }), { virtual: true });
+jest.mock('../kokoroConfig', () => ({ EVA_TTS_CONFIG: {} }));
 
 import { TurboModuleRegistry } from 'react-native';
-import { lastTrouble, loadedVoice, loadVoice, tune, tuning, speakStreamWithKokoro, stopKokoro, voiceState, type KokoroSpeakHandlers, type VoiceState } from '../kokoro';
+import { initKokoro, speakStreamWithKokoro, stopKokoro, type KokoroSpeakHandlers } from '../kokoro';
 
 function handlers(): KokoroSpeakHandlers & { done: boolean } {
   const h = {
@@ -198,7 +168,7 @@ async function until(cond: () => boolean, ms = 1500): Promise<void> {
 
 beforeAll(async () => {
   jest.spyOn(TurboModuleRegistry, 'get').mockReturnValue({} as never);
-  await loadVoice('heart', () => {});
+  await initKokoro();
 });
 
 afterEach(async () => {
@@ -315,112 +285,5 @@ describe('speakStreamWithKokoro', () => {
     t.end();
     await until(() => b.done);
     expect(sinks[1].chunks).toEqual([5]);
-  });
-});
-
-// Not in Eva, which has one voice and never deletes its engine.
-describe('loadVoice', () => {
-  const states: VoiceState[] = [];
-  const names = () => states.map((s) => s.state);
-  const watch = (s: VoiceState) => states.push(s);
-
-  beforeEach(async () => {
-    loading.ms = 0;
-    loading.fail = false;
-    await loadVoice('heart', () => {});
-    events.length = 0;
-    states.length = 0;
-    speeds.length = pitches.length = 0;
-  });
-
-  it('swaps one voice for another, never holding two', async () => {
-    await loadVoice('river', watch);
-    expect(events).toEqual(['delete heart', 'load river']);
-    expect(names()).toEqual(['downloading', 'downloading', 'loading', 'ready']);
-  });
-
-  it('does nothing for the voice she already has', async () => {
-    await loadVoice('heart', watch);
-    expect(events).toEqual([]);
-    expect(names()).toEqual(['ready']);
-  });
-
-  it('stops speech, and waits for the native loop before unloading under it', async () => {
-    const a = handlers();
-    speakStreamWithKokoro(a).push('one.');
-    await until(() => sinks[0]?.chunks.length === 1);
-    await loadVoice('river', watch);
-    expect(events).toEqual(['delete heart', 'load river']);
-    expect(a.done).toBe(false);
-  });
-
-  it('ends on the second of two quick choices', async () => {
-    loading.ms = 20;
-    const first = loadVoice('river', watch);
-    const second = loadVoice('daniel', watch);
-    await Promise.all([first, second]);
-    expect(voiceState()).toEqual({ state: 'ready' });
-    expect(events[events.length - 1]).toBe('load daniel');
-    expect(events.filter((e) => e.startsWith('delete'))).toHaveLength(events.filter((e) => e.startsWith('load')).length);
-  });
-
-  it('ends on the second choice when it comes in the middle of a download', async () => {
-    loading.ms = 40;
-    const first = loadVoice('river', () => {});
-    await until(() => events.includes('load river'));
-    await Promise.all([first, loadVoice('daniel', watch)]);
-    expect(events).toEqual(['delete heart', 'load river', 'delete river', 'load daniel']);
-    expect(names().filter((n) => n === 'ready')).toHaveLength(1);
-  });
-
-  it('goes back to the voice she had when a new one does not arrive', async () => {
-    loading.fail = 'river';
-    expect(await loadVoice('river', watch)).toBe('heart');
-    expect(events).toEqual(['delete heart', 'load river', 'load heart']);
-    expect(names().pop()).toBe('ready');
-    loading.fail = false;
-    expect(await loadVoice('river', watch)).toBe('river');
-  });
-
-  it('gives a made voice its own mix, speed and pitch, and a plain one none', async () => {
-    await loadVoice('i', watch);
-    expect(events).toEqual(['delete heart', 'load jf_nezumi+af_heart@0.5']);
-    expect(loadedVoice()).toBe('i');
-    speakStreamWithKokoro(handlers()).push('one.');
-    await until(() => speeds.length > 0 && pitches.length > 0);
-    expect([speeds.pop(), pitches.pop()]).toEqual([1.12, 200]);
-    await loadVoice('heart', watch);
-    expect(tuning()).toEqual({ speed: 1, cents: 0, share: 1 });
-  });
-
-  it('changes speed and pitch at once, but a new mix must be loaded', async () => {
-    await loadVoice('d', watch);
-    events.length = 0;
-    tune({ speed: 1.2, cents: 300 });
-    await loadVoice('d', watch);
-    expect(events).toEqual([]);
-    expect(tuning()).toEqual({ speed: 1.2, cents: 300, share: 0.7 });
-    tune({ share: 0.4 });
-    await loadVoice('d', watch);
-    expect(events).toEqual(['delete af_sky+af_bella@0.7', 'load af_sky+af_bella@0.4']);
-    expect(tuning()).toEqual({ speed: 1.2, cents: 300, share: 0.4 });
-  });
-
-  it('keeps the reason a voice failed, and forgets it once one works', async () => {
-    loading.fail = true;
-    await loadVoice('river', watch);
-    expect(lastTrouble()).toMatch(/^river: /);
-    loading.fail = false;
-    await loadVoice('river', watch);
-    expect(lastTrouble()).toBeNull();
-  });
-
-  it('reports a failed download, and tries again when asked', async () => {
-    loading.fail = true;
-    await loadVoice('river', watch);
-    expect(names().pop()).toBe('error');
-    loading.fail = false;
-    await loadVoice('river', watch);
-    expect(names().pop()).toBe('ready');
   });
 });

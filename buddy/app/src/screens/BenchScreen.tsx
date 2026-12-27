@@ -12,7 +12,7 @@ import { remember } from '../remembered';
 import { lastTrouble, loadedVoice, loadVoice, tune, tuning, voiceState, type VoiceState } from '../speech/kokoro';
 import { mouthNow, say } from '../speech/say';
 import { recipeOf, VOICES, type Tuning } from '../speech/voices';
-import { lastRun, runComparison, runEndurance, type Endurance } from './endurance';
+import { lastRun, runEndurance, type Endurance } from './endurance';
 import { helloFrom, replyTo } from './lines';
 
 /** The four poses the prototype's golden numbers were taken in, and every face. */
@@ -23,6 +23,13 @@ const POSES: Record<string, Partial<Pose>> = {
 };
 const ANGLES = [0, 0.1, 0.3, -0.3];
 const TEST_MINUTES = 3;
+/** Lines with the most feeling in them, and what a girl would say to hear each. */
+const FEELING_LINES = [
+  ['good news', 'I got 100 on my test!'],
+  ['sad', 'My friend was mean to me'],
+  ['story', 'Tell me a story'],
+  ['bedtime', "I'm tired"],
+] as const;
 const MODES: Mode[] = ['idle', 'listen', 'think', 'talk'];
 
 export interface BenchStart {
@@ -72,7 +79,6 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   const [result, setResult] = useState<string | null>(null);
   const [chosen, setChosen] = useState(loadedVoice);
   const [tuned, setTuned] = useState(tuning);
-  const [every, setEvery] = useState(1);
   const test = useRef<(Pick<Endurance, 'stop'> & Partial<Endurance>) | null>(null);
   const speech = useRef<{ stop(): void } | null>(null);
 
@@ -82,20 +88,6 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
     setAlive('idle');
     test.current = runEndurance(minutes, performer.current, {
       onCharacter: pick,
-      onProgress: setProgress,
-      onDone: (text) => {
-        test.current = null;
-        setProgress(null);
-        setResult(text);
-      },
-    });
-  };
-  const compareDrawing = () => {
-    speech.current?.stop();
-    setResult(null);
-    setAlive('idle');
-    test.current = runComparison(performer.current, {
-      onEvery: setEvery,
       onProgress: setProgress,
       onDone: (text) => {
         test.current = null;
@@ -179,7 +171,6 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
           return alive ? performer.current.frame(dt) : scene.current;
         }}
         onLag={test.current?.onLag}
-        every={every}
         onTouch={(e) => performer.current.touch(e)}
         style={styles.stage}
       />
@@ -188,10 +179,7 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
         {progress ? (
           <Chip label={`Stop the test (${progress})`} on press={() => test.current?.stop()} />
         ) : (
-          <>
-            <Chip label={`Run the test (${TEST_MINUTES} min)`} on={false} press={() => voiceState().state === 'ready' && runTest(TEST_MINUTES)} />
-            <Chip label="Why is her voice slow? (90 s)" on={false} press={() => voiceState().state === 'ready' && compareDrawing()} />
-          </>
+          <Chip label={`Run the test (${TEST_MINUTES} min)`} on={false} press={() => voiceState().state === 'ready' && runTest(TEST_MINUTES)} />
         )}
         {!progress && voice.state !== 'ready' && (
           <Text style={styles.result}>
@@ -206,14 +194,19 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
             {VOICES.map((v) => (
               <Chip key={v.id} label={v.label} on={v.id === chosen} press={() => void tryVoice(v.id)} />
             ))}
-            <Text style={styles.heading}>{`Speed ${tuned.speed.toFixed(2)}, pitch +${tuned.cents}${mix ? `, ${Math.round(tuned.share * 100)}% ${mix.a} + ${mix.b}` : ''}`}</Text>
+            <Text style={styles.heading}>{`Speed ${tuned.speed.toFixed(2)}, pitch +${tuned.cents}, feeling ${Math.round(tuned.feeling * 100)}%${mix ? `, ${Math.round(tuned.share * 100)}% ${mix.a} + ${mix.b}` : ''}`}</Text>
             <Chip label="Slower" on={false} press={() => nudge('speed', -0.04, 0.8, 1.4)} />
             <Chip label="Faster" on={false} press={() => nudge('speed', 0.04, 0.8, 1.4)} />
             <Chip label="Lower" on={false} press={() => nudge('cents', -50, 0, 600)} />
             <Chip label="Higher" on={false} press={() => nudge('cents', 50, 0, 600)} />
+            <Chip label="Less feeling" on={false} press={() => nudge('feeling', -0.25, 0, 1.5)} />
+            <Chip label="More feeling" on={false} press={() => nudge('feeling', 0.25, 0, 1.5)} />
             {mix && <Chip label={`More ${mix.a}`} on={false} press={() => nudge('share', 0.1, 0, 1)} />}
             {mix && <Chip label={`More ${mix.b}`} on={false} press={() => nudge('share', -0.1, 0, 1)} />}
             <Chip label="Say English" on={false} press={() => speakLine(helloFrom(character))} />
+            {FEELING_LINES.map(([label, asked]) => (
+              <Chip key={label} label={`Say ${label}`} on={false} press={() => speakLine(replyTo(asked))} />
+            ))}
             <Chip label="Say Japanese" on={false} press={() => speakLine(replyTo('明日'))} />
           </>
         )}

@@ -31,7 +31,7 @@ let speaking: Speaking | null = null;
 /** Says raw, silencing whatever was being said. No callback fires before this returns. */
 export function say(raw: string, on: SayHandlers): Speaking {
   speaking?.stop();
-  const { text, cues } = parseScript(raw);
+  const { text, parts, cues } = parseScript(raw);
   const letters = [...text];
   /** When each letter has been said, in seconds. */
   const due: number[] = [];
@@ -40,6 +40,10 @@ export function say(raw: string, on: SayHandlers): Speaking {
   // The clock runs only while there is sound, so words and cues wait out a gap in the speech. Stopping the speech at
   // each cue instead, as Eva does, leaves a gap you can hear.
   let clock = 0;
+  /** How fast it runs, and where it waits for the next sentence to begin. */
+  let pace = tuning().speed;
+  let until = Infinity;
+  const startOf = (letter: number) => due[letter - 1] ?? 0;
   let running = false;
   let last = Date.now();
   let started = false;
@@ -86,13 +90,15 @@ export function say(raw: string, on: SayHandlers): Speaking {
   /** The voice is missing or gave out: the rest is only shown. */
   const readOn = () => {
     voiced = false;
+    pace = 1;
+    until = Infinity;
     running = true;
     last = Date.now();
   };
 
   const timer = setInterval(() => {
     const now = Date.now();
-    if (running) clock += ((now - last) / 1000) * (voiced ? tuning().speed : 1);
+    if (running) clock = Math.min(until, clock + ((now - last) / 1000) * pace);
     last = now;
     if (!running) return;
     if (!voiced) {
@@ -109,8 +115,14 @@ export function say(raw: string, on: SayHandlers): Speaking {
   }
   voiced = true;
   let stalled = false;
-  speakWithKokoro(text, {
+  speakWithKokoro(parts, {
     onStart: start,
+    onPiece: ({ from, to, seconds }) => {
+      clock = startOf(from);
+      until = startOf(to);
+      pace = (until - clock) / seconds;
+      last = Date.now();
+    },
     onFlowing: (flowing) => {
       running = flowing;
       last = Date.now();

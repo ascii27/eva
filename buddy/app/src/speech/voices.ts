@@ -13,9 +13,11 @@ export interface Tuning {
   cents: number;
   /** How much of the first voice is in the mix, 0 to 1. */
   share: number;
+  /** How much of each face is heard, 0 to 1.5. */
+  feeling: number;
 }
 
-export interface Recipe extends Tuning {
+export interface Recipe extends Omit<Tuning, 'feeling'> {
   a: VoiceFile;
   b?: VoiceFile;
 }
@@ -51,7 +53,7 @@ export function recipeOf(id: VoiceId): Recipe | undefined {
 /** How a voice sounds until someone changes it in the bench. */
 export function tuningOf(id: VoiceId): Tuning {
   const { speed, cents, share } = recipeOf(id) ?? { speed: 1, cents: 0, share: 1 };
-  return { speed, cents, share };
+  return { speed, cents, share, feeling: 1 };
 }
 
 /** share of a, and the rest b. A voice file is a table of numbers, and a mix of two is a voice between them. */
