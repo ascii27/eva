@@ -1,6 +1,6 @@
-// The voices she can have: four made younger, which the girls chose from samples (Dec 25), then the eight English ones
+// The voices she can have: her own, recorded, which the girls chose on Dec 27 (recorded.ts); four made younger, which the girls chose from samples (Dec 25), then the eight English ones
 // the library ships.
-export type VoiceId = 'a' | 'c' | 'i' | 'd' | PlainVoiceId;
+export type VoiceId = 'buddy' | 'a' | 'c' | 'i' | 'd' | PlainVoiceId;
 export type PlainVoiceId = 'heart' | 'river' | 'sarah' | 'adam' | 'michael' | 'santa' | 'emma' | 'daniel';
 
 /** Kokoro's own voice files, in assets/voices. */
@@ -25,13 +25,15 @@ export interface Recipe extends Omit<Tuning, 'feeling'> {
 export interface Voice {
   id: VoiceId;
   label: string;
-  accent: 'American' | 'British' | 'Younger';
+  accent: 'American' | 'British' | 'Younger' | 'Her own';
   /** Passed a listening test in Japanese. Heart did in Eva; the others have not been heard yet. */
   japanese: boolean;
   recipe?: Recipe;
 }
 
 export const VOICES: readonly Voice[] = [
+  // For whatever is not recorded she has Voice A's.
+  { id: 'buddy', label: 'Buddy', accent: 'Her own', japanese: true, recipe: { a: 'af_heart', share: 1, speed: 1.12, cents: 200 } },
   { id: 'a', label: 'Voice A', accent: 'Younger', japanese: true, recipe: { a: 'af_heart', share: 1, speed: 1.12, cents: 200 } },
   { id: 'c', label: 'Voice C', accent: 'Younger', japanese: false, recipe: { a: 'af_bella', share: 1, speed: 1.12, cents: 200 } },
   { id: 'i', label: 'Voice I', accent: 'Younger', japanese: false, recipe: { a: 'jf_nezumi', b: 'af_heart', share: 0.5, speed: 1.12, cents: 200 } },

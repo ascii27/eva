@@ -143,6 +143,10 @@ understand. She can swap them from a fixed list.
   and remembers its last setting. The buddy answers in the language she was spoken to in, unless asked otherwise.
 - **Out:** Kokoro on the phone. The library ships eight English voices: Heart, River, Sarah, Adam, Michael and Santa
   (American), Emma and Daniel (British). All eight are offered, with one loaded at a time.
+- **Her own voice, "Buddy"** (27 Dec, chosen by the girls) comes first in the list. It is a designed Fish Audio voice. In
+  step 1 her fixed lines are recorded beforehand, with the feeling asked for sentence by sentence, and only played on
+  the phone; the recordings are not in this repository (`buddy/app/assets/spoken/README.md`). Any other line is said by
+  Kokoro in Voice A. Whether new replies are made live through the gateway is for step 2's plan.
 - **Four younger voices**, chosen by the girls from samples on 25 Dec, come first in the list: A (Heart), C (Bella), I (half
   Nezumi, half Heart), all 12% faster and 2 semitones higher, and D (70% Sky, 30% Bella), 12% faster and 4.5 semitones
   higher. Their voice files are in the app.
@@ -153,7 +157,7 @@ understand. She can swap them from a fixed list.
 - **Japanese** uses Eva's method of feeding Kokoro Japanese sounds directly. It is proven only for Heart. Each
   other voice must pass a listening test in Japanese before it is offered to a girl who uses Japanese.
 - The model is about 350 MB, downloaded once on Wi-Fi at first run with a progress screen. Until it is ready she
-  can chat in text. If it fails later, replies stay as text with an "I lost my voice" line. There is no other voice.
+  can chat in text. If it fails later, replies stay as text with an "I lost my voice" line. The system voice is never used.
 - Pressing talk while the buddy is speaking stops her at once.
 
 ## A conversation turn

@@ -1,10 +1,11 @@
-// One line, said: Kokoro speaks it while its words appear and her face and hands follow. With no voice, the words appear
+// One line, said: a recording or Kokoro speaks it while its words appear and her face and hands follow. With no voice, the words appear
 // by themselves at the speed they would have been read.
 import { parseScript, secondsToSay, type Cue } from '../behaviour/script';
 import type { MouthShape } from '../behaviour/performer';
 import type { PlaybackStats } from './audioOut';
-import { speakWithKokoro, stopKokoro, tuning, voiceState } from './kokoro';
+import { chosenVoice, speakWithKokoro, stopKokoro, tuning, voiceState, type KokoroSpeakHandlers } from './kokoro';
 import { liveViseme } from './mouth';
+import { playRecording, recordingOf } from './recorded';
 import { shapeOf } from './visemes';
 
 export interface Speaking {
@@ -52,11 +53,13 @@ export function say(raw: string, on: SayHandlers): Speaking {
   let shown = 0;
   let cued = 0;
 
+  let silence = () => stopKokoro();
+
   const self: Speaking = {
     stop: () => {
       if (over) return;
       close();
-      if (voiced) stopKokoro();
+      if (voiced) silence();
     },
   };
   const close = () => {
@@ -109,13 +112,8 @@ export function say(raw: string, on: SayHandlers): Speaking {
   }, TICK_MS);
   speaking = self;
 
-  if (voiceState().state !== 'ready' || !text.trim()) {
-    readOn();
-    return self;
-  }
-  voiced = true;
   let stalled = false;
-  speakWithKokoro(parts, {
+  const handlers: KokoroSpeakHandlers = {
     onStart: start,
     onPiece: ({ from, to, seconds }) => {
       clock = startOf(from);
@@ -140,7 +138,27 @@ export function say(raw: string, on: SayHandlers): Speaking {
       if (!over) readOn();
     },
     onEnded: (stats) => on.onPlayed?.(stats),
-  });
+  };
+  const make = () => {
+    if (voiceState().state !== 'ready' || !text.trim()) return readOn();
+    voiced = true;
+    silence = () => stopKokoro();
+    speakWithKokoro(parts, handlers);
+  };
+  const recording = chosenVoice() === 'buddy' ? recordingOf(text) : null;
+  if (!recording) make();
+  else {
+    voiced = true;
+    const playing = playRecording(recording, {
+      ...handlers,
+      onError: (error, audible) => {
+        if (over) return;
+        if (audible) handlers.onError(error, audible);
+        else make();
+      },
+    });
+    silence = () => playing.stop();
+  }
   return self;
 }
 

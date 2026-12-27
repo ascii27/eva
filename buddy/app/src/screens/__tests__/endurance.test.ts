@@ -23,7 +23,7 @@ test('the report says what state the voice was in, so that silence can be explai
   let text = '';
   const run = runEndurance(1, new Performer(CAST.luna), { onCharacter: () => {}, onProgress: () => {}, onDone: (t) => void (text = t) });
   run.stop();
-  expect(text).toContain('voice: unavailable');
+  expect(text).toContain('voice: none unavailable');
 });
 
 test('a short run still has all four characters and every kind of line', () => {

@@ -7,9 +7,10 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
-test('the four the girls chose come first, then the eight as they are', () => {
-  expect(VOICES.map((v) => v.id).slice(0, 5)).toEqual(['a', 'c', 'i', 'd', 'heart']);
-  expect(VOICES).toHaveLength(12);
+test('her own voice comes first, then the four made on the phone, then the eight as they are', () => {
+  expect(VOICES.map((v) => v.id).slice(0, 6)).toEqual(['buddy', 'a', 'c', 'i', 'd', 'heart']);
+  expect(VOICES).toHaveLength(13);
+  expect(tuningOf('buddy')).toEqual(tuningOf('a'));
   expect(tuningOf('a')).toEqual({ speed: 1.12, cents: 200, share: 1, feeling: 1 });
   expect(tuningOf('i')).toEqual({ speed: 1.12, cents: 200, share: 0.5, feeling: 1 });
   expect(tuningOf('d')).toEqual({ speed: 1.12, cents: 450, share: 0.7, feeling: 1 });

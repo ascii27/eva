@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import type { KokoroSpeakHandlers } from '../kokoro';
 
-const kokoro = { state: 'ready', speed: 1, spoken: [] as string[], stops: 0, on: null as unknown as KokoroSpeakHandlers };
+const kokoro = { voice: 'a', state: 'ready', speed: 1, spoken: [] as string[], stops: 0, on: null as unknown as KokoroSpeakHandlers };
+const tape = { on: null as unknown as KokoroSpeakHandlers, played: 0, stops: 0, has: true };
+jest.mock('../recorded', () => ({
+  recordingOf: (text: string) => (tape.has ? { text } : null),
+  playRecording: (_: unknown, on: KokoroSpeakHandlers) => {
+    tape.played++;
+    tape.on = on;
+    return { stop: () => void tape.stops++ };
+  },
+}));
 jest.mock('../kokoro', () => ({
+  chosenVoice: () => kokoro.voice,
   voiceState: () => ({ state: kokoro.state }),
   tuning: () => ({ speed: kokoro.speed, cents: 0, share: 1 }),
   speakWithKokoro: (parts: { text: string }[], on: KokoroSpeakHandlers) => {
@@ -33,7 +43,8 @@ const WORDS = 'Hi there! Bye now.';
 
 beforeEach(() => {
   jest.useFakeTimers();
-  Object.assign(kokoro, { state: 'ready', speed: 1, spoken: [], stops: 0 });
+  Object.assign(kokoro, { voice: 'a', state: 'ready', speed: 1, spoken: [], stops: 0 });
+  Object.assign(tape, { played: 0, stops: 0, has: true });
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -189,4 +200,41 @@ test('a sentence that begins early brings the words before it along', () => {
   jest.advanceTimersByTime(50);
   expect(l.shown.startsWith('Hi there! ')).toBe(true);
   expect(l.log).toEqual(['start', '"joy"', '"wave"']);
+});
+
+test("in Buddy's own voice a recorded line is played, even before the other voice is there", () => {
+  Object.assign(kokoro, { voice: 'buddy', state: 'downloading' });
+  const l = listener();
+  const s = say(LINE, l);
+  expect([tape.played, kokoro.spoken]).toEqual([1, []]);
+  tape.on.onStart();
+  tape.on.onFlowing?.(true);
+  tape.on.onPiece?.({ from: 0, to: 10, seconds: 1 });
+  jest.advanceTimersByTime(500);
+  expect(l.shown.length).toBeGreaterThan(2);
+  // Beginning a line silences whatever was left from before; only what comes after counts here.
+  const before = kokoro.stops;
+  s.stop();
+  expect([tape.stops, kokoro.stops - before]).toEqual([1, 0]);
+});
+
+test('a line that was not recorded, or another voice, is made on the phone', () => {
+  say(LINE, listener());
+  Object.assign(kokoro, { voice: 'buddy' });
+  tape.has = false;
+  say(LINE, listener());
+  expect(tape.played).toBe(0);
+  expect(kokoro.spoken).toHaveLength(2);
+});
+
+test('a recording that cannot be read is said by the voice on the phone', () => {
+  kokoro.voice = 'buddy';
+  const l = listener();
+  const s = say(LINE, l);
+  tape.on.onError(new Error('gone'), false);
+  expect(kokoro.spoken).toEqual([WORDS]);
+  kokoro.on.onStart();
+  kokoro.on.onDone();
+  expect(l.log.pop()).toBe('done true');
+  s.stop();
 });

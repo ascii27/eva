@@ -1,4 +1,4 @@
-// Choosing her voice: the first download, how it is going, and the eight to try.
+// Choosing her voice: the first download, how it is going, and the ones to try.
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { VoiceState } from '../speech/kokoro';
 import type { Lang } from '../speech/listen';
@@ -22,7 +22,7 @@ export function VoicePicker({ open, voice, state, lang, onPick, onClose }: Props
         <Text style={styles.title}>Pick a voice</Text>
         <Text style={styles.note}>{voiceNote(voice, state)}</Text>
         {!voice || state.state === 'error' ? (
-          <Button label={state.state === 'error' ? 'Retry' : 'Get my voice'} onPress={() => onPick(voice ?? 'heart')} />
+          <Button label={state.state === 'error' ? 'Retry' : 'Get my voice'} onPress={() => onPick(voice ?? 'buddy')} />
         ) : (
           <ScrollView contentContainerStyle={styles.voices}>
             {VOICES.map((v) => (

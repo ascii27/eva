@@ -1,5 +1,5 @@
 // Copied from Eva's src/speech/kokoro.ts at 51e56a7.
-// Changed: loadVoice (one of twelve, swapped by unloading the last) in place of initKokoro (one fixed voice), a voice
+// Changed: loadVoice (one of several, swapped by unloading the last) in place of initKokoro (one fixed voice), a voice
 // has its own speed, pitch and mix, and a line is made sentence by sentence (pieces.ts) instead of by the library's
 // stream, so that each has its own feeling and none is late.
 //
@@ -84,6 +84,11 @@ export function voiceState(): VoiceState {
 /** Whose voice she has now. */
 export function loadedVoice(): VoiceId | null {
   return loaded;
+}
+
+/** Whose voice was asked for last; it may still be on its way. */
+export function chosenVoice(): VoiceId | null {
+  return wanted;
 }
 
 export function tuning(): Tuning {

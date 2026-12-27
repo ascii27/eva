@@ -4,7 +4,7 @@ import { Dimensions, PixelRatio, Platform } from 'react-native';
 import type { Performer } from '../behaviour/performer';
 import { CAST } from '../character/cast';
 import type { CharacterId } from '../character/types';
-import { lastTrouble, tuning, voiceState } from '../speech/kokoro';
+import { chosenVoice, lastTrouble, tuning, voiceState } from '../speech/kokoro';
 import { say, type Speaking } from '../speech/say';
 import { helloFrom, replyTo } from './lines';
 import { report, type TestRun } from './stats';
@@ -55,7 +55,7 @@ interface Handlers {
 function where(): string {
   const { width, height } = Dimensions.get('screen');
   return `iOS ${Platform.Version}, screen ${width} x ${height} at ${PixelRatio.get()}, build ${__DEV__ ? 'development' : 'release'}
-voice: ${voiceState().state}, speed ${tuning().speed.toFixed(2)}, pitch +${tuning().cents}, feeling ${tuning().feeling.toFixed(2)}${lastTrouble() ? ` (${lastTrouble()})` : ''}`;
+voice: ${chosenVoice() ?? 'none'} ${voiceState().state}, speed ${tuning().speed.toFixed(2)}, pitch +${tuning().cents}, feeling ${tuning().feeling.toFixed(2)}${lastTrouble() ? ` (${lastTrouble()})` : ''}`;
 }
 
 export function runEndurance(minutes: number, performer: Performer, on: Handlers): Endurance {

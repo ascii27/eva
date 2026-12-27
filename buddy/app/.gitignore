@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# her recorded lines (assets/spoken/README.md)
+/assets/spoken/*
+!/assets/spoken/README.md
