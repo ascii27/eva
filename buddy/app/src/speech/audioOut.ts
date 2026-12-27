@@ -1,4 +1,5 @@
 // Copied from Eva's src/speech/audioOut.ts at b4152ae.
+// Changed: each chunk is a sentence with its own pitch, loudness and breath, and says how much lead it needs.
 // Streaming PCM playback for the Kokoro engine, on react-native-audio-api.
 //
 // One long-lived AudioContext at Kokoro's native 24 kHz (no resampling, no
@@ -10,7 +11,7 @@
 import { AudioContext, AudioManager } from 'react-native-audio-api';
 import { tone, type ToneSpec } from './earcon';
 import { drain, emptyJitter, offer, underrun, type JitterState } from './jitter';
-import { appendSegment, createLipSync, EMPTY_TIMELINE, type MouthTimeline } from '../face/lipsync';
+import { appendSegment, createLipSync, EMPTY_TIMELINE, type MouthTimeline } from './lipsync';
 import { clearMouth, publishMouth } from './mouth';
 
 const KOKORO_SAMPLE_RATE = 24000;
@@ -91,10 +92,27 @@ export interface PlaybackStats {
   playedS: number;
   chunks: number;
   underruns: number;
+  /** The longest silence an underrun made. */
+  longestGapMs: number;
+  /** Ms from opening until the last chunk had been made. */
+  madeInMs: number;
+}
+
+/** How one chunk is played. */
+export interface Shape {
+  /** How much higher, at the same speed; 100 is a semitone. */
+  cents: number;
+  /** Times the sound. */
+  loud: number;
+  /** Silence after it. */
+  pauseS: number;
+  /** It is what is heard now. */
+  onStart: () => void;
 }
 
 export interface UtteranceSink {
-  enqueue: (chunk: Float32Array) => void;
+  /** leadS: how much must be ready before she starts, or starts again. A second of waiting is worth a second of sound. */
+  enqueue: (chunk: Float32Array, shape: Shape, leadS: number) => void;
   /** No more chunks are coming; onDrained fires once playback empties. */
   finishInput: () => void;
   /**
@@ -135,12 +153,13 @@ export function playCue(spec: ToneSpec): void {
   }
 }
 
-export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
+/** shifted: some chunks are played higher or lower. */
+export function beginUtterance(cb: UtteranceCallbacks, shifted = false): UtteranceSink {
   const context = getContext();
   // An audio-session interruption (phone call, Siri) can leave the long-lived
   // context suspended; kick it back to running before scheduling anything.
   if (context.state === 'suspended') void context.resume();
-  const node = context.createBufferQueueSource();
+  const node = context.createBufferQueueSource(shifted ? { pitchCorrection: true } : undefined);
   node.connect(context.destination);
 
   let pending = 0;
@@ -148,7 +167,7 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   let started = false;
   let finished = false;
   // Chunks deliberately held back to build a lead; see jitter.ts.
-  let jitter: JitterState = emptyJitter();
+  let jitter: JitterState<{ chunk: Float32Array; shape: Shape }> = emptyJitter();
   let flowing = false;
   const openedAt = Date.now();
   // For the per-reply trace; see onEnded.
@@ -156,6 +175,9 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   let playedS = 0;
   let chunks = 0;
   let underruns = 0;
+  let dryAt: number | null = null;
+  let longestGapMs = 0;
+  let madeInMs = 0;
   // The mouth follows the audio itself; see face/lipsync.ts.
   const lipSync = createLipSync(KOKORO_SAMPLE_RATE);
   const mouthOwner = {};
@@ -172,7 +194,9 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   // never fires) — otherwise the face wedges in 'speaking' and the wake
   // watcher stays suspended, deafening the appliance. The watchdog re-arms on
   // every playback event with the remaining scheduled audio plus slack.
-  const chunkSeconds: number[] = [];
+  // A sentence and the silence after it are two entries: the pitch changes in
+  // the silence, where it cannot be heard.
+  const queue: { seconds: number; shape?: Shape }[] = [];
   let remainingSeconds = 0;
   // remainingSeconds only means anything once real audio has been scheduled
   // (enqueue maintains it incrementally from there); before that, this flag
@@ -182,6 +206,14 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   // would otherwise read a deliberate pause as a dead stream.
   let holding = false;
   let watchdog: ReturnType<typeof setTimeout> | null = null;
+
+  /** The first in the queue is what is heard now. */
+  const began = () => {
+    const [now, after] = queue;
+    const shape = now?.shape ?? after?.shape;
+    if (shifted && shape) node.detune.value = shape.cents;
+    now?.shape?.onStart();
+  };
 
   const rearmWatchdog = () => {
     if (watchdog) clearTimeout(watchdog);
@@ -222,7 +254,7 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
     }
     if (drained) cb.onDrained();
     try {
-      cb.onEnded?.({ how, synthesizedS, playedS, chunks, underruns });
+      cb.onEnded?.({ how, synthesizedS, playedS, chunks, underruns, longestGapMs, madeInMs });
     } catch {
       // Diagnostics only.
     }
@@ -230,7 +262,7 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
 
   node.onBufferEnded = () => {
     pending -= 1;
-    const played = chunkSeconds.shift() ?? 0;
+    const played = queue.shift()?.seconds ?? 0;
     remainingSeconds -= played;
     playedS += played;
     if (inputDone && pending <= 0) {
@@ -244,22 +276,33 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
       if (__DEV__) console.log('[audioOut] underrun — rebuilding the lead');
       jitter = underrun(jitter);
       underruns += 1;
+      dryAt = Date.now();
       setFlowing(false);
-    }
+    } else began();
     rearmWatchdog();
   };
 
   /** Hand one chunk to the player. Everything upstream of this is held back. */
-  const schedule = (chunk: Float32Array) => {
+  const schedule = ({ chunk: made, shape }: { chunk: Float32Array; shape: Shape }) => {
     awaitingFirstAudio = false;
-    const buffer = context.createBuffer(1, chunk.length, KOKORO_SAMPLE_RATE);
-    buffer.copyToChannel(chunk as Float32Array<ArrayBuffer>, 0);
-    pending += 1;
-    chunkSeconds.push(buffer.duration);
-    remainingSeconds += buffer.duration;
-    node.enqueueBuffer(buffer);
+    if (dryAt !== null) longestGapMs = Math.max(longestGapMs, Date.now() - dryAt);
+    dryAt = null;
+    const chunk = shape.loud === 1 ? made : made.map((x) => Math.max(-1, Math.min(1, x * shape.loud)));
+    const wasEmpty = queue.length === 0;
+    const push = (pcm: Float32Array, of?: Shape) => {
+      const buffer = context.createBuffer(1, pcm.length, KOKORO_SAMPLE_RATE);
+      buffer.copyToChannel(pcm as Float32Array<ArrayBuffer>, 0);
+      pending += 1;
+      queue.push({ seconds: buffer.duration, shape: of });
+      remainingSeconds += buffer.duration;
+      node.enqueueBuffer(buffer);
+    };
+    push(chunk, shape);
+    const silence = new Float32Array(Math.round(shape.pauseS * KOKORO_SAMPLE_RATE));
+    if (silence.length) push(silence);
     try {
-      mouth = appendSegment(mouth, lipSync.analyze(chunk), buffer.duration * 1000, Date.now());
+      mouth = appendSegment(mouth, lipSync.analyze(chunk), (chunk.length / KOKORO_SAMPLE_RATE) * 1000, Date.now());
+      if (silence.length) mouth = appendSegment(mouth, lipSync.analyze(silence), shape.pauseS * 1000, Date.now());
       publishMouth(mouthOwner, mouth);
     } catch {
       // The mouth is decoration; a failure here must never cost the audio.
@@ -276,6 +319,17 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
       cb.onFirstAudio();
     }
     setFlowing(true);
+    // Behind a silence that is already being heard, this one's pitch is not set yet either.
+    if (wasEmpty || !queue[0].shape) began();
+  };
+
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+  const release = () => {
+    if (finished) return;
+    const r = drain(jitter);
+    jitter = r.state;
+    for (const ready of r.flush) schedule(ready);
+    rearmWatchdog();
   };
 
   // Cover the pre-playback window too: every other rearm site needs a chunk or a
@@ -283,16 +337,20 @@ export function beginUtterance(cb: UtteranceCallbacks): UtteranceSink {
   rearmWatchdog();
 
   return {
-    enqueue: (chunk) => {
+    enqueue: (chunk, shape, leadS) => {
       if (finished || chunk.length === 0) return;
-      synthesizedS += chunk.length / KOKORO_SAMPLE_RATE;
+      synthesizedS += chunk.length / KOKORO_SAMPLE_RATE + shape.pauseS;
       chunks += 1;
-      const r = offer(jitter, chunk, chunk.length / KOKORO_SAMPLE_RATE);
+      madeInMs = Date.now() - openedAt;
+      const r = offer(jitter, { chunk, shape }, chunk.length / KOKORO_SAMPLE_RATE + shape.pauseS, leadS);
       jitter = r.state;
       for (const ready of r.flush) schedule(ready);
+      if (waiting) clearTimeout(waiting);
+      if (jitter.held.length) waiting = setTimeout(release, (leadS - jitter.heldSeconds) * 1000);
       rearmWatchdog();
     },
     finishInput: () => {
+      if (waiting) clearTimeout(waiting);
       // Whatever is still held plays now, however short of a lead it is: a
       // two-word reply must not wait for audio that is never coming.
       const r = drain(jitter);

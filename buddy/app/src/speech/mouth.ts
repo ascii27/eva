@@ -11,8 +11,8 @@
 // voice, which plays inside iOS where no PCM is visible — and the face falls
 // back to its canned loop.
 
-import { visemeOnTimeline, type MouthTimeline } from '../face/lipsync';
-import type { VisemeKey } from '../face/visemes';
+import { visemeOnTimeline, type MouthTimeline } from './lipsync';
+import type { VisemeKey } from './visemes';
 
 let owner: object | null = null;
 let timeline: MouthTimeline | null = null;

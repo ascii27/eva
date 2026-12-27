@@ -1,4 +1,5 @@
 // Copied from Eva's src/speech/jitter.ts at 3d1fc5c.
+// Changed: a chunk may carry more than its sound.
 // How much synthesized audio to hold before letting it play — pure, no I/O.
 //
 // Kokoro streams audio out in small chunks, and audioOut used to hand each one
@@ -24,20 +25,20 @@
  */
 export const PREBUFFER_SECONDS = 0.8;
 
-export interface JitterState {
+export interface JitterState<T = Float32Array> {
   /** Chunks received but deliberately not handed to the player yet. */
-  held: Float32Array[];
+  held: T[];
   heldSeconds: number;
   /** True while a lead is being built — before the first note and after a dry queue. */
   buffering: boolean;
 }
 
-export function emptyJitter(): JitterState {
+export function emptyJitter<T = Float32Array>(): JitterState<T> {
   return { held: [], heldSeconds: 0, buffering: true };
 }
 
 /** Nothing held, nothing buffering: the state after everything is released. */
-function flushed(buffering: boolean): JitterState {
+function flushed<T>(buffering: boolean): JitterState<T> {
   return { held: [], heldSeconds: 0, buffering };
 }
 
@@ -45,12 +46,12 @@ function flushed(buffering: boolean): JitterState {
  * Take one synthesized chunk. `flush` is what should go to the player now, in
  * arrival order — empty while the lead is still being built.
  */
-export function offer(
-  state: JitterState,
-  chunk: Float32Array,
+export function offer<T>(
+  state: JitterState<T>,
+  chunk: T,
   seconds: number,
   threshold: number = PREBUFFER_SECONDS,
-): { state: JitterState; flush: Float32Array[] } {
+): { state: JitterState<T>; flush: T[] } {
   const held = [...state.held, chunk];
   const heldSeconds = state.heldSeconds + seconds;
   if (state.buffering && heldSeconds < threshold) {
@@ -63,7 +64,7 @@ export function offer(
  * The queue ran dry while more audio is still coming. Rebuild the lead rather
  * than feeding the player the next chunk the instant it appears.
  */
-export function underrun(state: JitterState): JitterState {
+export function underrun<T>(state: JitterState<T>): JitterState<T> {
   return { ...state, buffering: true };
 }
 
@@ -71,6 +72,6 @@ export function underrun(state: JitterState): JitterState {
  * No more input is coming: release whatever is held, however short. A reply of
  * two words must not sit waiting for a lead that will never arrive.
  */
-export function drain(state: JitterState): { state: JitterState; flush: Float32Array[] } {
+export function drain<T>(state: JitterState<T>): { state: JitterState<T>; flush: T[] } {
   return { state: flushed(false), flush: state.held };
 }

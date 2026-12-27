@@ -10,7 +10,7 @@ import {
   smooth,
   visemeOnTimeline,
 } from '../lipsync';
-import { VIS } from '../visemes';
+import { shapeOf } from '../visemes';
 
 const FS = 24000;
 const FRAME = (FS * LIPSYNC_FRAME_MS) / 1000;
@@ -99,7 +99,7 @@ describe('classifyFrame', () => {
     for (const rms of [0, 0.01, 0.05, 0.1, 0.2, 0.3])
       for (const zcr of [0, 0.1, 0.3, 0.7])
         for (const c of [0, 300, 700, 1000, 3000, 8000])
-          for (const b of [0, 1000, 2200, 3000, 8000]) expect(VIS[classifyFrame({ rms, zcr, centroid: c, bright: b }, peak)]).toBeDefined();
+          for (const b of [0, 1000, 2200, 3000, 8000]) expect(shapeOf(classifyFrame({ rms, zcr, centroid: c, bright: b }, peak))).toBeDefined();
   });
 });
 
