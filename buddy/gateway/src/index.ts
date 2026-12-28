@@ -13,6 +13,7 @@ import { RealtimeSession, type SessionOptions } from './openai/session.ts';
 import { JoinGuard, People, type Person } from './people.ts';
 import { Spend } from './spend.ts';
 import { summarise } from './summary.ts';
+import { FishVoice } from './voice/fish.ts';
 import { instructionsFor } from './who/instructions.ts';
 import { readFromPhone } from './wire.ts';
 
@@ -33,6 +34,8 @@ export function startServer(config: Config, { now = Date.now, connect, pingMs = 
   const people = new People(config.dataDir, now);
   const guard = new JoinGuard(now);
   const spend = new Spend(config.dataDir, now);
+  const { fishKey, fishVoice, privateWords } = config;
+  const voice = config.liveVoice ? new FishVoice({ key: fishKey!, voice: fishVoice!, privateWords, now }) : null;
 
   const purge = () => {
     try {
@@ -96,7 +99,7 @@ export function startServer(config: Config, { now = Date.now, connect, pingMs = 
     const safetyId = createHash('sha256').update(config.idSalt + person.id).digest('hex');
     const diary = new Diary(config.dataDir, person.id, now);
     const conversation = new Conversation({
-      person, diary, spend, now, voice: null,
+      person, diary, spend, now, voice,
       openSession: ({ seed, ...about }) =>
         new RealtimeSession({ key: config.openaiKey, model: TALK_MODEL, safetyId, instructions: instructionsFor(about), seed, connect }),
       summarise: (before, turns) => summarise(config.openaiKey, safetyId, before, turns),

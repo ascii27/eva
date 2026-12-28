@@ -18,6 +18,8 @@ registerHooks({
 });
 const { ALL_LINES } = await import('../src/screens/lines.ts');
 const { parseScript } = await import('../src/behaviour/script.ts');
+// How each face is asked for, the same as when she speaks live.
+const { CUES } = await import('../../gateway/src/voice/cues.ts');
 
 const [voice, only] = process.argv.slice(2);
 if (!voice) throw new Error('which voice?');
@@ -26,12 +28,6 @@ const OUT = fileURLToPath(new URL('../assets/spoken/', import.meta.url));
 const RATE = 24_000;
 const SHORTEST_S = 0.3;
 
-/** How each face is asked for. */
-const CUES = {
-  calm: '[calm]', happy: '[happy]', joy: '[delighted]', excited: '[very excited]', surprised: '[surprised]',
-  sad: '[sad][soft tone]', care: '[empathetic][soft tone]', curious: '[curious]', think: '[uncertain]',
-  shy: '[embarrassed][soft tone]', proud: '[proud]', pout: '[disappointed]', sleepy: '[yawning]', wink: '[playful]',
-};
 /** Sentences that want something more particular than their face. */
 const SPECIAL = {
   'Once there was': '[mysterious]',

@@ -25,6 +25,7 @@ npm start           # needs the environment below
 | First word on an open connection (`npm run probe`, ten turns) | middle 0.51 s, slowest 0.55 s |
 | Input cached from turn three on | 93 to 96% |
 | Cost of a turn | US$0.0005 |
+| Fish's first sound (`npm run probe:voice`, ten sentences) | middle 0.24 s; 1.3 s for the first request of all |
 
 ## Adding a phone
 

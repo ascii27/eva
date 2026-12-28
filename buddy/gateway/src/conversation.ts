@@ -8,6 +8,7 @@ import { nameOf } from './names.ts';
 import { SentenceCutter } from './sentences.ts';
 import type { Spend } from './spend.ts';
 import type { CharacterId, FromGateway, FromPhone, Lang, LineId } from './wire.ts';
+import { Aloud } from './voice/aloud.ts';
 import { turnNote } from './who/instructions.ts';
 
 const MINUTE = 60_000;
@@ -53,6 +54,7 @@ interface Asked {
   at: number;
   /** The sentences sent so far. */
   sent: string[];
+  aloud: Aloud;
   stuck?: NodeJS.Timeout;
 }
 
@@ -60,6 +62,7 @@ export class Conversation {
   private readonly o: ConversationOptions;
   private readonly now: () => number;
   private character: CharacterId = 'luna';
+  private ownVoice = false;
   private line: Line | null = null;
   private opening: Promise<Line> | null = null;
   private current: Asked | null = null;
@@ -78,6 +81,7 @@ export class Conversation {
     switch (m.type) {
       case 'hello':
         this.character = m.character;
+        this.ownVoice = m.ownVoice;
         void this.greet();
         break;
       case 'say':
@@ -110,7 +114,7 @@ export class Conversation {
 
   private async answer({ id, text, lang }: Extract<FromPhone, { type: 'say' }>): Promise<void> {
     this.interrupt();
-    const asked: Asked = { id, said: text, lang, at: this.now(), sent: [] };
+    const asked: Asked = { id, said: text, lang, at: this.now(), sent: [], aloud: this.aloud(id) };
     if (!this.o.spend.modelAllowed(this.o.person.id)) {
       this.keep(asked, false);
       this.send({ type: 'limit', line: 'limit' });
@@ -137,9 +141,8 @@ export class Conversation {
     const watch = () => {
       clearTimeout(asked.stuck);
       asked.stuck = setTimeout(() => {
-        if (!wanted()) return;
-        this.fail('lost');
-        this.hangUpOpenAI();
+        // Ends the reply below, as a line that dropped by itself does.
+        if (wanted()) this.hangUpOpenAI();
       }, STUCK_MS);
     };
     let first = 0;
@@ -153,11 +156,17 @@ export class Conversation {
       },
     });
     if (usage) this.o.spend.addModel(this.o.person.id, TALK_MODEL, usage);
+    clearTimeout(asked.stuck);
     if (wanted() && status !== 'failed') this.sentences(asked, cutter.end());
     console.log(`[turn] ${this.who} ${id} ${lang}: ${status}, first word ${first} ms, all ${this.now() - asked.at} ms, `
       + `${asked.sent.length} sentences, ${usage ? `${usage.input} in (${usage.cached} cached) ${usage.output} out` : 'no usage'}`);
     if (!wanted()) return;
-    if (status === 'failed') return this.fail(line.session.alive ? 'muddled' : 'lost');
+    const alive = line.session.alive;
+    // She finishes what she has before she says that she lost the rest.
+    await asked.aloud.finished();
+    if (asked.sent.length) console.log(`[turn] ${this.who} ${id}: ${asked.aloud.how}`);
+    if (!wanted()) return;
+    if (status === 'failed') return this.fail(alive ? 'muddled' : 'lost');
     if (!asked.sent.length) return this.fail('muddled');
     this.finish(false);
     this.send({ type: 'done', id });
@@ -166,9 +175,19 @@ export class Conversation {
 
   private sentences(asked: Asked, texts: string[]): void {
     for (const text of texts) {
-      this.send({ type: 'sentence', id: asked.id, n: asked.sent.length, text, voice: 'phone' });
+      asked.aloud.sentence(text);
       asked.sent.push(text);
     }
+  }
+
+  private aloud(id: number): Aloud {
+    const { spend, person, voice, sendSound } = this.o;
+    return new Aloud({
+      id, character: this.character, voice: this.ownVoice ? voice : null, sendSound,
+      affordable: () => spend.voiceAllowed(person.id),
+      spent: (bytes) => spend.addVoice(person.id, bytes),
+      send: (m) => this.send(m),
+    });
   }
 
   /** She was interrupted: nothing more of that reply is sent. */
@@ -189,6 +208,7 @@ export class Conversation {
   private finish(cut: boolean): void {
     const asked = this.current!;
     clearTimeout(asked.stuck);
+    asked.aloud.silence();
     this.current = null;
     this.keep(asked, cut);
   }

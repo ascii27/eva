@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
-import { Conversation, type ConversationOptions } from './conversation.ts';
+import { Conversation, type ConversationOptions, type Voice } from './conversation.ts';
 import { Diary, type Turn } from './diary.ts';
 import { FakeSocket, flush } from './openai/fakes.ts';
 import { TALK_MODEL } from './openai/prices.ts';
 import { RealtimeSession } from './openai/session.ts';
 import { Spend } from './spend.ts';
 import { tempDir } from './temp.ts';
-import type { FromGateway, FromPhone } from './wire.ts';
+import { unpackSound, type FromGateway, type FromPhone } from './wire.ts';
 
 const MINUTE = 60_000;
 const clock = { now: 0 };
@@ -45,7 +45,7 @@ function setup(o: Partial<ConversationOptions> = {}) {
       } });
     },
     summarise: async () => ({ text: 'zz summary', usage: { input: 0, cached: 0, output: 0 } }),
-    send: (m) => sent.push(m), sendSound: () => {},
+    send: (m) => sent.push(m), sendSound: (f) => sent.push(soundOf(f) as never),
     ...o,
   });
   const line = () => sockets.at(-1)!;
@@ -55,8 +55,8 @@ function setup(o: Partial<ConversationOptions> = {}) {
     line().emit({ type: 'session.updated' });
     await flush();
   };
-  const hello = async (character: 'luna' | 'mochi' = 'luna') => {
-    c.hear({ type: 'hello', character, ownVoice: false });
+  const hello = async (character: 'luna' | 'mochi' = 'luna', ownVoice = false) => {
+    c.hear({ type: 'hello', character, ownVoice });
     await connect();
   };
   const say = async (id: number, text: string, lang: 'en' | 'ja' = 'en') => {
@@ -71,6 +71,12 @@ function setup(o: Partial<ConversationOptions> = {}) {
   };
   const turns = () => diary.recent(50).map((t) => [t.said, t.replied, t.cut]);
   return { c, diary, spend, sent, sockets, opened, line, connect, hello, say, delta, tick, turns };
+}
+
+/** A sound frame, in the list of what was sent. */
+function soundOf(frame: Uint8Array) {
+  const { id, n, pcm } = unpackSound(frame.slice().buffer as ArrayBuffer)!;
+  return { sound: [id, n, ...pcm] };
 }
 
 const sentence = (id: number, n: number, text: string) => ({ type: 'sentence', id, n, text, voice: 'phone' });
@@ -369,4 +375,132 @@ test('how long she waited is logged', () => {
   const { c } = setup();
   c.hear({ type: 'timing', id: 7, releaseToSoundMs: 1234.5 });
   assert.ok(logged.some((l) => l.includes('1235')));
+});
+
+/** Fish, one sentence at a time and by hand. */
+class FakeVoice implements Voice {
+  readonly said: { text: string; signal: AbortSignal; sound(n: number): void; end(how: 'ok' | 'failed'): void }[] = [];
+  allows(text: string) {
+    return !text.includes('private');
+  }
+  say({ text, signal }: { text: string; signal: AbortSignal }, on: { sound(pcm: Uint8Array): void }) {
+    return new Promise<'ok' | 'failed'>((end) => {
+      this.said.push({ text, signal, end, sound: (n) => on.sound(new Uint8Array(Int16Array.of(n).buffer)) });
+    });
+  }
+}
+
+async function speaking(o: Partial<ConversationOptions> = {}, ownVoice = true) {
+  const voice = new FakeVoice();
+  const all = setup({ voice, ...o });
+  await all.hello('luna', ownVoice);
+  await all.say(1, 'zz a');
+  all.sent.length = 0;
+  const { said } = voice;
+  return { ...all, voice, said };
+}
+const how = (sent: FromGateway[]) => sent.flatMap((m) => (m.type === 'sentence' ? [m.voice] : []));
+
+test('her own voice: two sentences at a time, heard in order, then done', async () => {
+  const { sent, line, said } = await speaking();
+  line().reply('[[face joy]]zzone. zztwo. zzthree.');
+  await flush();
+  assert.deepEqual(how(sent), ['live', 'live', 'live']);
+  assert.deepEqual(said.map((s) => s.text), ['[[face joy]] zzone.', '[[face joy]] zztwo.'], 'the face stays until it changes');
+  sent.length = 0;
+  said[1].sound(21);
+  said[1].end('ok');
+  await flush();
+  assert.deepEqual(sent, [], 'the second waits for the first');
+  assert.equal(said.length, 3, 'but the third may begin');
+  said[0].sound(11);
+  said[0].sound(12);
+  assert.deepEqual(sent, [{ sound: [1, 0, 11] }, { sound: [1, 0, 12] }], 'passed on as it comes');
+  said[0].end('ok');
+  await flush();
+  said[2].sound(31);
+  said[2].end('ok');
+  await flush();
+  assert.deepEqual(sent.slice(2), [
+    { type: 'soundEnd', id: 1, n: 0, ok: true }, { sound: [1, 1, 21] }, { type: 'soundEnd', id: 1, n: 1, ok: true },
+    { sound: [1, 2, 31] }, { type: 'soundEnd', id: 1, n: 2, ok: true }, { type: 'done', id: 1 },
+  ]);
+});
+
+test('without the wish for it, or past its cap, the phone speaks', async () => {
+  const unasked = await speaking({}, false);
+  unasked.line().reply('zzone.');
+  await flush();
+  assert.deepEqual(how(unasked.sent), ['phone']);
+  const spent = await speaking();
+  spent.spend.addVoice('aa11', 20_100);
+  spent.line().reply('zzone.');
+  await flush();
+  assert.deepEqual(how(spent.sent), ['phone']);
+  assert.equal(unasked.said.length + spent.said.length, 0);
+});
+
+test('what Fish may not hear, and all after it, the phone says', async () => {
+  const { sent, line, said, tick } = await speaking();
+  line().reply('zzone. zz private. zzthree.');
+  await flush();
+  assert.deepEqual(how(sent), ['live', 'phone', 'phone']);
+  assert.deepEqual(said.map((s) => s.text), ['zzone.']);
+  said[0].end('ok');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 1 });
+  await tick(0);
+});
+
+test('when Fish fails, the phone says the rest', async () => {
+  const { sent, line, delta, said } = await speaking();
+  delta('zzone. zztwo. zzthree. zz');
+  sent.length = 0;
+  said[0].end('failed');
+  await flush();
+  assert.deepEqual(sent, [0, 1, 2].map((n) => ({ type: 'soundEnd', id: 1, n, ok: false })));
+  assert.equal(said[1].signal.aborted, true);
+  assert.equal(said.length, 2);
+  said[1].sound(9);
+  delta('four. ');
+  assert.deepEqual(sent.at(-1), sentence(1, 3, 'zzfour.'));
+  line().done('completed');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 1 });
+});
+
+test('an interruption silences Fish, even when the words were all written', async () => {
+  const { c, sent, line, said, turns } = await speaking();
+  line().reply('zzone. zztwo.');
+  await flush();
+  said[0].sound(1);
+  c.hear({ type: 'cancel', id: 1 });
+  sent.length = 0;
+  assert.ok(said.every((s) => s.signal.aborted));
+  said[0].sound(2);
+  said[0].end('failed');
+  await flush();
+  assert.deepEqual(sent, []);
+  assert.deepEqual(turns(), [['zz a', 'zzone. zztwo.', true]]);
+});
+
+test('a line that dies does not take back the sound of what was sent', async () => {
+  const { sent, line, delta, said } = await speaking();
+  delta('zzone. zz');
+  sent.length = 0;
+  line().drop();
+  await flush();
+  assert.deepEqual(sent, []);
+  said[0].sound(1);
+  said[0].end('ok');
+  await flush();
+  assert.deepEqual(sent, [{ sound: [1, 0, 1] }, { type: 'soundEnd', id: 1, n: 0, ok: true }, { type: 'error', id: 1, line: 'lost' }]);
+});
+
+test('her voice is paid for by the byte', async () => {
+  const { line, spend } = await speaking();
+  const paid = mock.method(spend, 'addVoice');
+  line().reply('zzé.');
+  await flush();
+  assert.deepEqual(paid.mock.calls.map((call) => call.arguments), [['aa11', 5]]);
 });
