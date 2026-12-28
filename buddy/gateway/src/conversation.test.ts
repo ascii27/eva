@@ -1,0 +1,372 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import { Conversation, type ConversationOptions } from './conversation.ts';
+import { Diary, type Turn } from './diary.ts';
+import { FakeSocket, flush } from './openai/fakes.ts';
+import { TALK_MODEL } from './openai/prices.ts';
+import { RealtimeSession } from './openai/session.ts';
+import { Spend } from './spend.ts';
+import { tempDir } from './temp.ts';
+import type { FromGateway, FromPhone } from './wire.ts';
+
+const MINUTE = 60_000;
+const clock = { now: 0 };
+let logged: string[] = [];
+
+beforeEach(() => {
+  clock.now = 1_800_000_000_000;
+  logged = [];
+  mock.timers.enable({ apis: ['setTimeout'] });
+  for (const how of ['log', 'error', 'warn', 'info'] as const) mock.method(console, how, (...a: unknown[]) => logged.push(a.join(' ')));
+});
+// Nothing any of these tests says or hears may be in the log: every word of theirs begins with "zz".
+afterEach(() => {
+  mock.timers.reset();
+  mock.restoreAll();
+  assert.ok(!logged.some((l) => /zz/i.test(l)), `logged: ${logged.join('\n')}`);
+});
+
+function setup(o: Partial<ConversationOptions> = {}) {
+  const dir = tempDir();
+  const now = () => clock.now;
+  const diary = new Diary(dir, 'aa11', now);
+  const spend = new Spend(dir, now);
+  const sent: FromGateway[] = [];
+  const sockets: FakeSocket[] = [];
+  const opened: { seed: Turn[]; summary: string | null; character: string }[] = [];
+  const c = new Conversation({
+    person: { id: 'aa11', label: 'Parent one', kind: 'adult' }, diary, spend, now, voice: null,
+    openSession: (s) => {
+      opened.push(s);
+      const instructions = 'rules';
+      return new RealtimeSession({ key: 'k', model: 'm', safetyId: 's', instructions, seed: s.seed, connect: () => {
+        sockets.push(new FakeSocket());
+        return sockets.at(-1)!;
+      } });
+    },
+    summarise: async () => ({ text: 'zz summary', usage: { input: 0, cached: 0, output: 0 } }),
+    send: (m) => sent.push(m), sendSound: () => {},
+    ...o,
+  });
+  const line = () => sockets.at(-1)!;
+  const connect = async () => {
+    await flush();
+    line().open();
+    line().emit({ type: 'session.updated' });
+    await flush();
+  };
+  const hello = async (character: 'luna' | 'mochi' = 'luna') => {
+    c.hear({ type: 'hello', character, ownVoice: false });
+    await connect();
+  };
+  const say = async (id: number, text: string, lang: 'en' | 'ja' = 'en') => {
+    c.hear({ type: 'say', id, text, lang });
+    await flush();
+  };
+  const delta = (text: string) => line().emit({ type: 'response.output_text.delta', item_id: 'm', delta: text });
+  const tick = async (ms: number) => {
+    clock.now += ms;
+    mock.timers.tick(ms);
+    await flush();
+  };
+  const turns = () => diary.recent(50).map((t) => [t.said, t.replied, t.cut]);
+  return { c, diary, spend, sent, sockets, opened, line, connect, hello, say, delta, tick, turns };
+}
+
+const sentence = (id: number, n: number, text: string) => ({ type: 'sentence', id, n, text, voice: 'phone' });
+
+test('hello opens the line before anything is said', async () => {
+  const { sent, sockets, hello, opened } = setup();
+  await hello();
+  assert.equal(sockets.length, 1);
+  assert.equal(opened[0].character, 'luna');
+  assert.deepEqual(sent, [{ type: 'ready' }]);
+});
+
+test('a reply comes a sentence at a time, then done, and is kept', async () => {
+  const { sent, hello, say, line, turns } = setup();
+  await hello();
+  sent.length = 0;
+  await say(1, 'zz hi');
+  assert.deepEqual(line().items().map(([role]) => role), ['system', 'user']);
+  assert.match(line().items()[0][1], /English/);
+  line().reply('[[face joy]]zzo', 'ne. zztwo', '. zzthree');
+  await flush();
+  assert.deepEqual(sent, [sentence(1, 0, '[[face joy]] zzone.'), sentence(1, 1, 'zztwo.'), sentence(1, 2, 'zzthree'), { type: 'done', id: 1 }]);
+  assert.deepEqual(turns(), [['zz hi', '[[face joy]] zzone. zztwo. zzthree', false]]);
+});
+
+test('a cancel stops it at once, and what was sent is kept', async () => {
+  const { c, sent, hello, say, delta, line, turns } = setup();
+  await hello();
+  await say(1, 'zz hi');
+  line().emit({ type: 'response.created' });
+  delta('zzone. zztwo');
+  c.hear({ type: 'cancel', id: 1 });
+  sent.length = 0;
+  delta('. zzthree. ');
+  line().done('cancelled');
+  await flush();
+  assert.deepEqual(sent, []);
+  assert.deepEqual(turns(), [['zz hi', 'zzone.', true]]);
+});
+
+test('a cancel for another reply is ignored', async () => {
+  const { c, sent, hello, say, line } = setup();
+  await hello();
+  await say(2, 'zz hi');
+  c.hear({ type: 'cancel', id: 1 });
+  line().reply('zzone.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 2 });
+});
+
+test('speaking again stops the reply before it, which is still paid for', async () => {
+  const { sent, spend, hello, say, delta, line, turns } = setup();
+  const paid = mock.method(spend, 'addModel');
+  await hello();
+  await say(1, 'zz a');
+  line().emit({ type: 'response.created' });
+  delta('zzold. ');
+  await say(2, 'zz b');
+  delta('zzlate. ');
+  line().done('cancelled');
+  await flush();
+  line().reply('zznew.');
+  await flush();
+  assert.deepEqual(sent.slice(1), [sentence(1, 0, 'zzold.'), sentence(2, 0, 'zznew.'), { type: 'done', id: 2 }]);
+  assert.deepEqual(turns(), [['zz a', 'zzold.', true], ['zz b', 'zznew.', false]]);
+  assert.equal(paid.mock.callCount(), 2);
+});
+
+test('three questions in a hurry: only the last is answered, all are kept', async () => {
+  const { sent, hello, say, line, turns } = setup();
+  await hello();
+  for (const [i, t] of ['zz a', 'zz b', 'zz c'].entries()) await say(i + 1, t);
+  line().emit({ type: 'response.created' });
+  line().done('cancelled');
+  await flush();
+  line().reply('zzyes.');
+  await flush();
+  assert.deepEqual(sent.slice(1), [sentence(3, 0, 'zzyes.'), { type: 'done', id: 3 }]);
+  assert.deepEqual(turns().map(([said]) => said), ['zz a', 'zz b', 'zz c']);
+});
+
+test('a cancel OpenAI does not answer costs two seconds, not the reply', async () => {
+  const { sent, sockets, hello, say, line, connect, tick } = setup();
+  await hello();
+  await say(1, 'zz a');
+  await say(2, 'zz b');
+  await tick(2000);
+  assert.equal(sockets.length, 2);
+  await connect();
+  line().reply('zzyes.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 2 });
+});
+
+test('after ninety quiet seconds the line to OpenAI closes, and is opened again from the diary', async () => {
+  const { sent, sockets, opened, hello, say, line, connect, tick } = setup();
+  await hello();
+  await say(1, 'zz a');
+  line().reply('zzyes.');
+  await flush();
+  await tick(89_000);
+  assert.equal(line().closed, false);
+  await tick(1000);
+  assert.equal(line().closed, true);
+  await say(2, 'zz b');
+  assert.equal(sockets.length, 2);
+  assert.deepEqual(opened[1].seed.map((t) => t.said), ['zz a']);
+  await connect();
+  line().reply('zzagain.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 2 });
+});
+
+test('a line that died in the quiet is opened again first', async () => {
+  const { sent, hello, say, line, connect } = setup();
+  await hello();
+  line().drop();
+  await say(1, 'zz a');
+  await connect();
+  line().reply('zzyes.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 1 });
+});
+
+test('hello again wakes a line that was closed', async () => {
+  const { sent, sockets, hello, tick } = setup();
+  await hello();
+  await tick(90_000);
+  await hello();
+  assert.equal(sockets.length, 2);
+  assert.equal(sent.filter((m) => m.type === 'ready').length, 2);
+});
+
+test('a line that dies in the middle of a reply is reported and never tried again', async () => {
+  const { sent, sockets, hello, say, delta, line, turns } = setup();
+  await hello();
+  await say(1, 'zz a');
+  delta('zzone. zz');
+  line().drop();
+  await flush();
+  assert.deepEqual(sent.slice(1), [sentence(1, 0, 'zzone.'), { type: 'error', id: 1, line: 'lost' }]);
+  assert.equal(sockets.length, 1);
+  assert.deepEqual(turns(), [['zz a', 'zzone.', true]]);
+});
+
+test('fifteen seconds of nothing is the same', async () => {
+  const { sent, hello, say, delta, line, tick } = setup();
+  await hello();
+  await say(1, 'zz a');
+  await tick(14_000);
+  delta('zzone. ');
+  await tick(14_000);
+  assert.equal(sent.at(-1)!.type, 'sentence');
+  await tick(1000);
+  assert.deepEqual(sent.at(-1), { type: 'error', id: 1, line: 'lost' });
+  assert.equal(line().closed, true);
+});
+
+test('a reply OpenAI fails, or an empty one, is a muddle', async () => {
+  const { sent, hello, say, line, sockets } = setup();
+  await hello();
+  await say(1, 'zz a');
+  line().done('failed');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'error', id: 1, line: 'muddled' });
+  await say(2, 'zz b');
+  line().reply('😀');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'error', id: 2, line: 'muddled' });
+  assert.equal(sockets.length, 1);
+});
+
+test('when OpenAI cannot be reached she is asleep, and what was said is kept', async () => {
+  const { c, sent, say, line, turns } = setup();
+  c.hear({ type: 'hello', character: 'luna', ownVoice: false });
+  await flush();
+  line().drop();
+  await flush();
+  assert.deepEqual(sent, [{ type: 'ready' }]);
+  await say(1, 'zz a');
+  line().drop();
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'error', id: 1, line: 'asleep' });
+  assert.deepEqual(turns(), [['zz a', '', true]]);
+});
+
+test('a new character opens a new line, after the reply that is running', async () => {
+  const { c, sent, sockets, opened, hello, say, line, connect } = setup();
+  await hello('luna');
+  await say(1, 'zz a');
+  c.hear({ type: 'hello', character: 'mochi', ownVoice: false });
+  await flush();
+  assert.equal(sockets.length, 1);
+  line().reply('zzyes.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 1 });
+  assert.equal(sockets[0].closed, true);
+  await connect();
+  assert.equal(opened[1].character, 'mochi');
+  assert.deepEqual(opened[1].seed.map((t) => t.said), ['zz a']);
+});
+
+test('at the limit nothing is asked, and what was said is kept', async () => {
+  const { sent, spend, hello, say, line, turns } = setup();
+  await hello();
+  spend.addModel('aa11', TALK_MODEL, { input: 1e6, cached: 0, output: 0 });
+  const before = line().sent.length;
+  await say(1, 'zz a');
+  assert.deepEqual(sent.at(-1), { type: 'limit', line: 'limit' });
+  assert.equal(line().sent.length, before);
+  assert.deepEqual(turns(), [['zz a', '', false]]);
+});
+
+test('a long conversation is summarised between turns and opened again', async () => {
+  let finish = (_: { text: string; usage: { input: number; cached: number; output: number } }) => {};
+  const asked: { before: string | null; turns: Turn[] }[] = [];
+  const { sent, diary, opened, sockets, hello, say, line, connect } = setup({
+    summarise: (before, turns) => {
+      asked.push({ before, turns });
+      return new Promise((resolve) => (finish = resolve));
+    },
+  });
+  for (let i = 0; i < 10; i++) diary.add({ lang: 'en', said: `zz ${i}`, replied: 'zz', cut: false });
+  await hello();
+  await say(1, 'zz a');
+  line().emit({ type: 'response.output_text.delta', item_id: 'm', delta: 'zzyes.' });
+  line().emit({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 8001, output_tokens: 1 } } });
+  await flush();
+  assert.deepEqual(asked[0].turns.map((t) => t.said), ['zz 0', 'zz 1', 'zz 2', 'zz 3', 'zz 4'], 'the last six stay as they are');
+  await say(2, 'zz b');
+  finish({ text: 'zz so far', usage: { input: 100, cached: 0, output: 10 } });
+  await flush();
+  assert.equal(sockets.length, 1, 'not in the middle of a turn');
+  line().reply('zzmore.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 2 });
+  await connect();
+  assert.equal(sockets.length, 2);
+  assert.equal(opened[1].summary, 'zz so far');
+  assert.deepEqual(opened[1].seed.map((t) => t.said), ['zz 5', 'zz 6', 'zz 7', 'zz 8', 'zz 9', 'zz a', 'zz b']);
+  assert.equal(asked.length, 1);
+});
+
+test('a summary that fails changes nothing', async () => {
+  const { sent, diary, hello, say, line } = setup({ summarise: () => Promise.reject(new Error('zz secret')) });
+  for (let i = 0; i < 10; i++) diary.add({ lang: 'en', said: 'zz', replied: 'zz', cut: false });
+  await hello();
+  await say(1, 'zz a');
+  line().emit({ type: 'response.output_text.delta', item_id: 'm', delta: 'zzyes.' });
+  line().emit({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 8001, output_tokens: 1 } } });
+  await flush();
+  await say(2, 'zz b');
+  line().reply('zzmore.');
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 2 });
+});
+
+test('after fifty minutes the line is opened again, before OpenAI cuts it', async () => {
+  const { sockets, hello, say, line, tick } = setup();
+  await hello();
+  for (let i = 1; i <= 50; i++) {
+    await say(i, 'zz a');
+    line().reply('zzyes.');
+    await flush();
+    assert.equal(sockets.length, 1);
+    await tick(MINUTE);
+  }
+  await say(51, 'zz a');
+  line().reply('zzyes.');
+  await flush();
+  assert.equal(sockets.length, 2);
+});
+
+test('hanging up closes the line and keeps what was sent', async () => {
+  const { c, sent, hello, say, delta, line, turns } = setup();
+  await hello();
+  await say(1, 'zz a');
+  delta('zzone. ');
+  c.hangUp();
+  assert.equal(line().closed, true);
+  sent.length = 0;
+  await flush();
+  assert.deepEqual(sent, []);
+  assert.deepEqual(turns(), [['zz a', 'zzone.', true]]);
+});
+
+test('hanging up while the line is opening closes it too', async () => {
+  const { c, connect, line } = setup();
+  c.hear({ type: 'hello', character: 'luna', ownVoice: false } satisfies FromPhone);
+  c.hangUp();
+  await connect();
+  assert.equal(line().closed, true);
+});
+
+test('how long she waited is logged', () => {
+  const { c } = setup();
+  c.hear({ type: 'timing', id: 7, releaseToSoundMs: 1234.5 });
+  assert.ok(logged.some((l) => l.includes('1235')));
+});
