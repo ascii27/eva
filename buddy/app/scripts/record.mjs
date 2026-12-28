@@ -19,7 +19,7 @@ registerHooks({
 const { ALL_LINES } = await import('../src/screens/lines.ts');
 const { parseScript } = await import('../src/behaviour/script.ts');
 // How each face is asked for, the same as when she speaks live.
-const { CUES } = await import('../../gateway/src/voice/cues.ts');
+const { CUES } = await import(new URL('../../gateway/src/voice/cues.ts', import.meta.url).href);
 
 const [voice, only] = process.argv.slice(2);
 if (!voice) throw new Error('which voice?');
