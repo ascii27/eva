@@ -18,5 +18,18 @@ npm start           # needs the environment below
 | `FISH_API_KEY`, `FISH_VOICE`, `LIVE_VOICE=on` | her own voice, live; without all three the phone's voice speaks |
 | `PRIVATE_WORDS_FILE` | words that never go to Fish, one a line |
 
+## Adding a phone
+
+```bash
+DATA_DIR=... npm run invite -- "Parent one"            # prints a code for one phone, good for ten minutes
+DATA_DIR=... npm run invite -- --revoke "Parent one"   # cuts that person's phones off
+```
+
+The label is for telling people apart here: use it again for the same person's second phone. **There is no way to add a
+child**, on purpose: nobody is told yet if a child says something worrying (step 4 of the design), and OpenAI has not yet
+approved zero data retention, which their rules ask for with children under 13.
+
+Each person's conversations are in a file of their own, `$DATA_DIR/diaries/<random id>.db`, and go after 31 days.
+
 No key, private word or real conversation belongs in this repository. Logs hold ids, timings, sizes and costs, never
 what anyone said.
