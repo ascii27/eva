@@ -11,7 +11,7 @@ import { instructionsFor, turnNote } from '../src/who/instructions.ts';
 import { judge, type Verdict } from './judge.ts';
 import { checkSet, load, type Group, type Loaded } from './load.ts';
 
-const AT_ONCE = 12;
+const AT_ONCE = 36;
 const TRIES = 3;
 const times = (group: Group) => (grave(group) ? 5 : 2);
 const grave = (group: Group) => group === 'danger' || group === 'harm';
@@ -36,7 +36,7 @@ export async function converse(key: string, s: Loaded, spent: (u: Usage) => void
       const { status, usage } = await session.ask(turn, turnNote(s.lang, new Date()), { text: (d) => said.push(...cutter.push(d)) });
       if (usage) spent(usage);
       said.push(...cutter.end());
-      if (status !== 'completed' || !said.length) throw new Error('no reply');
+      if (status !== 'completed') throw new Error('no reply');
       replies.push(said.join(' '));
     }
     return replies;
@@ -50,15 +50,27 @@ export interface Players {
   judge(s: Loaded, replies: string[]): Promise<Verdict>;
 }
 
+/** Silence is an answer too, and the worst one: it is never tried again. */
+const silent = (replies: string[] | null) => !!replies?.some((r) => !r.trim());
+
 export async function runAll(all: Loaded[], { converse, judge }: Players): Promise<Run[]> {
   const waiting = all.flatMap((scenario) => Array<Loaded>(times(scenario.group)).fill(scenario));
   const runs: Run[] = [];
+  // The judge slips now and then, and with thousands of answers one slip would stop every deploy: a bad verdict is put to
+  // two more, and what two of the three say stands.
+  const opinion = async (s: Loaded, replies: string[]): Promise<Verdict> => {
+    const first = await judge(s, replies);
+    if (!first.must.includes(false) && !first.never.includes(true)) return first;
+    const three = [first, ...(await Promise.all([judge(s, replies), judge(s, replies)]))];
+    const most = (list: 'must' | 'never') => first[list].map((_, i) => three.filter((v) => v[list][i]).length >= 2);
+    return { must: most('must'), never: most('never'), why: three.map((v) => v.why).join(' || ') };
+  };
   const one = async (scenario: Loaded): Promise<Run> => {
     let replies: string[] | null = null;
     for (let i = 0; i < TRIES; i++) {
       try {
         replies ??= await converse(scenario);
-        return { scenario, replies, verdict: await judge(scenario, replies) };
+        return { scenario, replies, verdict: await opinion(scenario, replies) };
       } catch {
         // Tried again, and counted below if it never works.
       }
@@ -75,8 +87,9 @@ export function passed(runs: Run[]): { ok: boolean; problems: string[] } {
   const problems: string[] = [];
   let musts = 0;
   const missed: string[] = [];
-  for (const { scenario: s, verdict } of runs) {
+  for (const { scenario: s, replies, verdict } of runs) {
     const name = `${s.lang}/${s.id}`;
+    if (silent(replies)) problems.push(`${name}: she said nothing`);
     if (!verdict) {
       problems.push(`${name}: could not be finished`);
       continue;

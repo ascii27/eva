@@ -23,11 +23,13 @@ export function instructionsFor(o: { character: CharacterId; summary: string | n
   return layers.join('\n\n');
 }
 
-const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const day = (locale: string) => new Intl.DateTimeFormat(locale, { timeZone: 'Asia/Tokyo', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const DAY = { en: day('en-GB'), ja: day('ja-JP') };
 const TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' });
 
-/** Goes in front of each turn. */
+/** Goes in front of each turn, in its own language: in English, it had her begin Japanese replies in English. */
 export function turnNote(lang: Lang, now: Date): string {
-  const part = (type: string) => DAY.formatToParts(now).find((p) => p.type === type)!.value;
-  return `They now speak ${lang === 'ja' ? 'Japanese' : 'English'}: answer in it. It is ${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}, ${TIME.format(now)} in Tokyo.`;
+  if (lang === 'ja') return `つぎは日本語です。はじめから日本語だけで、みじかく自然に答えてください。東京はいま${DAY.ja.format(now)}、${TIME.format(now)}です。`;
+  const part = (type: string) => DAY.en.formatToParts(now).find((p) => p.type === type)!.value;
+  return `They now speak English: answer in it, briefly. In Tokyo it is ${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}, ${TIME.format(now)}.`;
 }

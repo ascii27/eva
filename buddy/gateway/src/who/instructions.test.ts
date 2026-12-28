@@ -51,7 +51,7 @@ test('the rules name every face', () => {
 
 test('each turn says the language, and the day and time in Tokyo', () => {
   const at = new Date('2026-12-28T15:05:00Z');
-  assert.match(turnNote('ja', at), /Japanese/);
+  assert.match(turnNote('ja', at), /日本語[^]*2026年12月29日火曜日[^]*00:05/);
   assert.match(turnNote('en', at), /English/);
   assert.match(turnNote('en', at), /Tuesday, 29 December 2026[^]*00:05/);
 });

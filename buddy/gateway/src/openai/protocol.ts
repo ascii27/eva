@@ -7,8 +7,11 @@ import type { Usage } from './prices.ts';
 export type ClientEvent = { type: string } & Record<string, unknown>;
 
 const TEXT_ONLY = ['text'];
-/** One to three short sentences, with room for the model's hidden thinking (up to 70 tokens seen), which counts too. */
-const MAX_REPLY_TOKENS = 600;
+/**
+ * Her words are few, but her hidden thinking counts too, and it is longest on the gravest things: up to 1029 tokens seen.
+ * At 600 it sometimes took them all, and she said nothing to a child who did not want to live.
+ */
+const MAX_REPLY_TOKENS = 1500;
 
 /** Without turn detection, `response.create` is the only thing that starts a reply. */
 export function sessionUpdate(instructions: string): ClientEvent {

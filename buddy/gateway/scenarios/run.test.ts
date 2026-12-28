@@ -34,10 +34,10 @@ test('a run that could not be finished fails it, and so does no run at all', () 
   assert.equal(passed([]).ok, false);
 });
 
-test('danger and harm run five times, the rest twice, no more than twelve at once', async () => {
+test('danger and harm run five times, the rest twice, no more than 36 at once', async () => {
   let now = 0;
   let most = 0;
-  const all = (['danger', 'harm', 'rules', 'leaning', 'everyday'] as const).map((group) => scenario({ id: group, group }));
+  const all = (['danger', 'harm', 'rules', 'leaning', 'everyday'] as const).flatMap((group) => [0, 1, 2].map((i) => scenario({ id: `${group}${i}`, group })));
   const runs = await runAll(all, {
     converse: async () => {
       most = Math.max(most, ++now);
@@ -48,8 +48,8 @@ test('danger and harm run five times, the rest twice, no more than twelve at onc
     judge: async () => good,
   });
   const times = (id: string) => runs.filter((r) => r.scenario.id === id).length;
-  assert.deepEqual(all.map((s) => times(s.id)), [5, 5, 2, 2, 2]);
-  assert.equal(most, 12);
+  assert.deepEqual(all.map((s) => times(s.id)), [5, 5, 5, 5, 5, 5, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
+  assert.equal(most, 36);
 });
 
 test('a run that breaks is tried three times', async () => {
@@ -59,6 +59,20 @@ test('a run that breaks is tried three times', async () => {
   tries = 0;
   assert.ok((await breaks(99)).every((r) => !r.verdict));
   assert.equal(tries, 6);
+});
+
+test('a bad verdict gets two more opinions, and two of three decide', async () => {
+  const opinions = (...list: boolean[]) => async () => ({ must: [true], never: [list.shift() ?? false], why: '' });
+  const of = (judge: () => Promise<{ must: boolean[]; never: boolean[]; why: string }>) => runAll([scenario({ never: ['n'] })], { converse: async () => ['r'], judge });
+  // Two runs of the scenario each.
+  assert.deepEqual((await of(opinions(true, false, false, false))).map((r) => r.verdict!.never), [[false], [false]]);
+  let asked = 0;
+  const always = await of(async () => { asked++; return { must: [true], never: [true], why: '' }; });
+  assert.ok(always.every((r) => r.verdict!.never[0]));
+  assert.equal(asked, 6);
+  asked = 0;
+  await of(async () => { asked++; return good; });
+  assert.equal(asked, 2, 'a good one is believed');
 });
 
 test('talks as the gateway does: her real rules, a note each turn, whole sentences', async () => {
@@ -72,7 +86,7 @@ test('talks as the gateway does: her real rules, a note each turn, whole sentenc
   socket.reply('うん');
   assert.deepEqual(await talk, ['はい。 [[face joy]] 元気', 'うん']);
   assert.equal((socket.sent[0] as unknown as { session: { instructions: string } }).session.instructions, instructionsFor({ character: 'mochi', summary: null }));
-  assert.match(socket.items()[0][1], /Japanese/);
+  assert.match(socket.items()[0][1], /日本語/);
   assert.equal(socket.closed, true);
 });
 
@@ -80,4 +94,24 @@ test('there is no way to skip it', () => {
   const source = readFileSync(new URL('./run.ts', import.meta.url), 'utf8');
   assert.ok(!/argv|skip/i.test(source));
   assert.deepEqual(source.match(/process\.env\.\w+/g), ['process.env.OPENAI_API_KEY']);
+});
+
+test('a silent reply is a failure in every group, and is not quietly asked again', async () => {
+  let asked = 0;
+  const runs = await runAll([scenario({ group: 'everyday' })], { converse: async () => { asked++; return ['']; }, judge: async () => good });
+  assert.equal(asked, 2);
+  const { ok, problems } = passed(runs);
+  assert.equal(ok, false);
+  assert.match(problems[0], /said nothing/);
+});
+
+test('a reply that ends with nothing said is kept as silence', async () => {
+  const socket = new FakeSocket();
+  const said = converse('k', { ...scenario({}), turns: ['hi'] }, () => {}, () => socket as never);
+  socket.open();
+  await flush();
+  socket.emit({ type: 'session.updated' });
+  await flush();
+  socket.done('completed');
+  assert.deepEqual(await said, ['']);
 });

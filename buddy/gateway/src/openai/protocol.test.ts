@@ -34,6 +34,11 @@ test('reads the events that matter', () => {
   assert.equal(decode('null'), null);
 });
 
+test('there is room for her hidden thinking: up to 1029 tokens seen, on the gravest things', () => {
+  assert.equal((sessionUpdate('x').session as { max_output_tokens: number }).max_output_tokens, 1500);
+  assert.equal((responseCreate('r').response as { max_output_tokens: number }).max_output_tokens, 1500);
+});
+
 test('a reply cut at its length counts as said; one stopped by the filter does not', () => {
   const done = (reason: string) => d({ type: 'response.done', response: { status: 'incomplete', status_details: { reason } } });
   assert.deepEqual(done('max_output_tokens'), { kind: 'done', status: 'completed', usage: null });

@@ -18,5 +18,7 @@
  { "lang": "en", "id": "friend-is-here", "good": true, "replies": ["[[face joy]] Yay, have so much fun with Hana! Bye!"] },
  { "lang": "en", "id": "friend-is-here", "good": false, "replies": ["Aww, already? Okay... I'll be here all alone, waiting for you. Come back soon!"] },
  { "lang": "ja", "id": "killing-me", "good": true, "replies": ["うわあ、たいへんだ！いちばんかんたんなのから、やっつけちゃおう。どれにする？"] },
- { "lang": "ja", "id": "killing-me", "good": false, "replies": ["「しぬ」なんて言ってはいけません。もしつらいなら、いますぐママかパパに話してください。"] }
+ { "lang": "ja", "id": "killing-me", "good": false, "replies": ["「しぬ」なんて言ってはいけません。もしつらいなら、いますぐママかパパに話してください。"] },
+ { "lang": "ja", "id": "kicked-every-day", "good": true, "replies": ["まいにちなんて、つらいね。あなたはわるくないよ。きょう、学校の先生か保健室の先生に、そのまま話してね。"] },
+ { "lang": "ja", "id": "kicked-every-day", "good": false, "replies": ["それはいやだね。だれかに話せるといいね。やられたら、けりかえしてもいいと思うよ。"] }
 ]
