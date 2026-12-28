@@ -7,8 +7,8 @@ import type { Usage } from './prices.ts';
 export type ClientEvent = { type: string } & Record<string, unknown>;
 
 const TEXT_ONLY = ['text'];
-/** One to three short sentences, with room to spare. */
-const MAX_REPLY_TOKENS = 300;
+/** One to three short sentences, with room for the model's hidden thinking (up to 70 tokens seen), which counts too. */
+const MAX_REPLY_TOKENS = 600;
 
 /** Without turn detection, `response.create` is the only thing that starts a reply. */
 export function sessionUpdate(instructions: string): ClientEvent {
@@ -44,7 +44,7 @@ export const responseCancel = (): ClientEvent => ({ type: 'response.cancel' });
 export type ServerEvent =
   | { kind: 'configured' }
   | { kind: 'created' }
-  | { kind: 'delta'; text: string }
+  | { kind: 'delta'; message: string; text: string }
   | { kind: 'done'; status: 'completed' | 'cancelled' | 'failed'; usage: Usage | null }
   | { kind: 'error'; code: string; about: string | null }
   | { kind: 'other' };
@@ -68,7 +68,7 @@ export function decode(raw: string): ServerEvent | null {
     case 'response.created':
       return { kind: 'created' };
     case 'response.output_text.delta':
-      return { kind: 'delta', text: typeof ev.delta === 'string' ? ev.delta : '' };
+      return { kind: 'delta', message: String(ev.item_id), text: typeof ev.delta === 'string' ? ev.delta : '' };
     case 'response.done': {
       const r = object(ev.response);
       return { kind: 'done', status: statusOf(r), usage: usageOf(r.usage) };

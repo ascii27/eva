@@ -40,6 +40,8 @@ interface Running {
   settle(r: Reply): void;
   /** Settled, and never a failure. */
   over: Promise<Reply>;
+  /** The message being written. An answer can come as a remark and then the answer itself. */
+  message: string | null;
   begun: boolean;
   cancelled: boolean;
 }
@@ -108,7 +110,7 @@ export class RealtimeSession {
     if (!this.ready) throw new Error('the line is closed');
     if (this.running) throw new Error('a reply is still running');
     const { promise, resolve } = Promise.withResolvers<Reply>();
-    const running: Running = { name: `reply-${++this.asked}`, text: on.text, over: promise, settle: resolve, begun: false, cancelled: false };
+    const running: Running = { name: `reply-${++this.asked}`, text: on.text, over: promise, settle: resolve, message: null, begun: false, cancelled: false };
     this.running = running;
     if (note) this.send(systemText(note));
     this.send(userText(text));
@@ -152,7 +154,9 @@ export class RealtimeSession {
         if (r.cancelled) this.send(responseCancel());
         break;
       case 'delta':
-        if (!r.cancelled) r.text(e.text);
+        if (r.cancelled) break;
+        r.text(r.message !== null && r.message !== e.message ? `\n${e.text}` : e.text);
+        r.message = e.message;
         break;
       case 'done':
         this.settle(e);

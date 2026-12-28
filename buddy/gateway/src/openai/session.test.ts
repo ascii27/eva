@@ -93,6 +93,17 @@ test('a reply comes a piece at a time, and is counted', async () => {
   assert.deepEqual(got, ['Hi', ' there']);
 });
 
+test('an answer in two messages has a break between them', async () => {
+  const { s, socket } = await opened();
+  let got = '';
+  const reply = s.ask('a', '', { text: (d) => (got += d) });
+  await flush();
+  for (const [item_id, delta] of [['m1', 'What fun!'], ['m2', 'Sure'], ['m2', '. A cloud.']]) socket.emit({ type: 'response.output_text.delta', item_id, delta });
+  socket.done('completed');
+  await reply;
+  assert.equal(got, 'What fun!\nSure. A cloud.');
+});
+
 test('refuses a second question while one is being answered', async () => {
   const { s, socket } = await opened();
   const first = s.ask('a', '', { text: () => {} });

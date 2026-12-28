@@ -26,7 +26,7 @@ test('a reply is asked for by a name of ours, so an error about it is recognised
 test('reads the events that matter', () => {
   assert.deepEqual(d({ type: 'session.updated' }), { kind: 'configured' });
   assert.deepEqual(d({ type: 'response.created', response: { id: 'r' } }), { kind: 'created' });
-  assert.deepEqual(d({ type: 'response.output_text.delta', delta: 'hi' }), { kind: 'delta', text: 'hi' });
+  assert.deepEqual(d({ type: 'response.output_text.delta', item_id: 'm', delta: 'hi' }), { kind: 'delta', message: 'm', text: 'hi' });
   assert.deepEqual(d({ type: 'response.done', response: { status: 'completed', usage: { input_tokens: 9, output_tokens: 2, input_token_details: { cached_tokens: 4 } } } }),
     { kind: 'done', status: 'completed', usage: { input: 9, cached: 4, output: 2 } });
   assert.deepEqual(d({ type: 'rate_limits.updated' }), { kind: 'other' });

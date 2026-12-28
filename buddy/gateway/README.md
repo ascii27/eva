@@ -18,6 +18,14 @@ npm start           # needs the environment below
 | `FISH_API_KEY`, `FISH_VOICE`, `LIVE_VOICE=on` | her own voice, live; without all three the phone's voice speaks |
 | `PRIVATE_WORDS_FILE` | words that never go to Fish, one a line |
 
+## Measured
+
+| 28 December 2026, from Michael's Mac | |
+|---|---|
+| First word on an open connection (`npm run probe`, ten turns) | middle 0.51 s, slowest 0.55 s |
+| Input cached from turn three on | 93 to 96% |
+| Cost of a turn | US$0.0005 |
+
 ## Adding a phone
 
 ```bash
