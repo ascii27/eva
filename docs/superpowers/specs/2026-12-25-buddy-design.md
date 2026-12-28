@@ -146,7 +146,11 @@ understand. She can swap them from a fixed list.
 - **Her own voice, "Buddy"** (27 Dec, chosen by the girls) comes first in the list. It is a designed Fish Audio voice. In
   step 1 her fixed lines are recorded beforehand, with the feeling asked for sentence by sentence, and only played on
   the phone; the recordings are not in this repository (`buddy/app/assets/spoken/README.md`). Any other line is said by
-  Kokoro in Voice A. Whether new replies are made live through the gateway is for step 2's plan.
+  Kokoro in Voice A.
+- **New replies in her own voice** (Michael, 28 Dec): the gateway has Fish Audio say each sentence and streams the sound.
+  Fish's terms let it train on what it is sent, and no way to opt out was found, so this is **for adults in step 2**.
+  Sentences that look identifying stay with the phone's voice, though no filter catches everything. The gateway can turn
+  Fish off without an app update. Whether the girls' replies may use it is decided before step 7.
 - **Four younger voices**, chosen by the girls from samples on 25 Dec, come first in the list: A (Heart), C (Bella), I (half
   Nezumi, half Heart), all 12% faster and 2 semitones higher, and D (70% Sky, 30% Bella), 12% faster and 4.5 semitones
   higher. Their voice files are in the app.
@@ -407,7 +411,13 @@ a turn with 90% cached and 100 tokens out. The gateway counts real spend and sto
 per girl or **US$10 a month for both**, whichever comes first, with a friendly line and a note to the parents. Reviews
 keep running.
 
+**Her own voice is counted apart** (Michael, 28 Dec). At 100 replies a day of about 145 bytes, Fish costs about US$6.50 a
+month per girl, which does not fit in the US$10. Its own cap is US$0.30 a day per person and US$15 a month in all. Past
+it she uses the phone's voice until the next day or month.
+
 ## Before the girls use it
+
+Until step 4 is finished and 1 is approved, the gateway has **no way to add a child's account** (Michael, 28 Dec).
 
 1. **Zero data retention approved by OpenAI.** Their under-18 guide says not to process under-13s' personal data
    without it. It needs an application through sales, so it should go in now. Until then only adults test. If it is
