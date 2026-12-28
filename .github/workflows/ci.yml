@@ -44,6 +44,25 @@ jobs:
       - run: npm run typecheck
       - run: node --experimental-test-coverage --test 'server/**/*.test.ts' 'web/**/*.test.js'
 
+  # Buddy, the girls' app, is its own Expo project (root jest, tsc and Metro exclude it).
+  buddy-app:
+    name: Buddy app (typecheck + lint + jest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: buddy/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: buddy/app/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx jest --ci
+
   # hermes-side scripts (standard library only), run on the hermes host.
   hermes:
     name: hermes scripts (unittest)

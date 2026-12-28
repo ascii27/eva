@@ -1,0 +1,9 @@
+{
+  "name": "eva-listening",
+  "version": "1.0.0",
+  "description": "Whether iOS can recognize a given language entirely on this device. Records nothing.",
+  "license": "MIT",
+  "author": "Michael Galloway",
+  "homepage": "https://github.com/ascii27/eva",
+  "private": true
+}

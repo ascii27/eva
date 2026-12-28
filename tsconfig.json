@@ -8,6 +8,6 @@
     // the real file extension in the import specifier.
     "allowImportingTsExtensions": true
   },
-  // The kitchen wallboard is its own Node project with its own tsconfig.
-  "exclude": ["node_modules", "wallboard"]
+  // The kitchen wallboard and Buddy are their own projects with their own tsconfigs.
+  "exclude": ["node_modules", "wallboard", "buddy"]
 }

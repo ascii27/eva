@@ -1,0 +1,642 @@
+[
+ {
+  "text": "東京は今日とても寒いです。",
+  "misaki": "toːkʲoː βa kʲoː totemo samɯi desɨ.",
+  "tokens": [
+   {
+    "text": "東京",
+    "kana": "トウキョウ",
+    "pron": "トーキョー"
+   },
+   {
+    "text": "は",
+    "kana": "ハ",
+    "pron": "ワ"
+   },
+   {
+    "text": "今日",
+    "kana": "キョウ",
+    "pron": "キョー"
+   },
+   {
+    "text": "とても",
+    "kana": "トテモ",
+    "pron": "トテモ"
+   },
+   {
+    "text": "寒い",
+    "kana": "サムイ",
+    "pron": "サムイ"
+   },
+   {
+    "text": "です",
+    "kana": "デス",
+    "pron": "デス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "こんにちは、エヴァです。",
+  "misaki": "koɲɲiʨiβa, eba desɨ.",
+  "tokens": [
+   {
+    "text": "こんにちは",
+    "kana": "コンニチハ",
+    "pron": "コンニチワ"
+   },
+   {
+    "text": "、",
+    "kana": "",
+    "pron": ""
+   },
+   {
+    "text": "エヴァ",
+    "kana": "エヴァ",
+    "pron": "エバ"
+   },
+   {
+    "text": "です",
+    "kana": "デス",
+    "pron": "デス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "ちょっと待ってください。",
+  "misaki": "ʨoʔto maʔte kɯdasai.",
+  "tokens": [
+   {
+    "text": "ちょっと",
+    "kana": "チョット",
+    "pron": "チョット"
+   },
+   {
+    "text": "待っ",
+    "kana": "マッ",
+    "pron": "マッ"
+   },
+   {
+    "text": "て",
+    "kana": "テ",
+    "pron": "テ"
+   },
+   {
+    "text": "ください",
+    "kana": "クダサイ",
+    "pron": "クダサイ"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "明日の会議は午後三時からです。",
+  "misaki": "asɨ no kaiɡʲi βa ɡoɡo saɲʥi kaɾa desɨ.",
+  "tokens": [
+   {
+    "text": "明日",
+    "kana": "アス",
+    "pron": "アス"
+   },
+   {
+    "text": "の",
+    "kana": "ノ",
+    "pron": "ノ"
+   },
+   {
+    "text": "会議",
+    "kana": "カイギ",
+    "pron": "カイギ"
+   },
+   {
+    "text": "は",
+    "kana": "ハ",
+    "pron": "ワ"
+   },
+   {
+    "text": "午後",
+    "kana": "ゴゴ",
+    "pron": "ゴゴ"
+   },
+   {
+    "text": "三",
+    "kana": "サン",
+    "pron": "サン"
+   },
+   {
+    "text": "時",
+    "kana": "ジ",
+    "pron": "ジ"
+   },
+   {
+    "text": "から",
+    "kana": "カラ",
+    "pron": "カラ"
+   },
+   {
+    "text": "です",
+    "kana": "デス",
+    "pron": "デス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "日本語を話せますよ。",
+  "misaki": "ɲiʔpoŋɡo o hanase masɨ jo.",
+  "tokens": [
+   {
+    "text": "日本",
+    "kana": "ニッポン",
+    "pron": "ニッポン"
+   },
+   {
+    "text": "語",
+    "kana": "ゴ",
+    "pron": "ゴ"
+   },
+   {
+    "text": "を",
+    "kana": "ヲ",
+    "pron": "オ"
+   },
+   {
+    "text": "話せ",
+    "kana": "ハナセ",
+    "pron": "ハナセ"
+   },
+   {
+    "text": "ます",
+    "kana": "マス",
+    "pron": "マス"
+   },
+   {
+    "text": "よ",
+    "kana": "ヨ",
+    "pron": "ヨ"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "お疲れ様でした、また明日。",
+  "misaki": "oʦɨkaɾesama deɕi ta, mata asɨ.",
+  "tokens": [
+   {
+    "text": "お",
+    "kana": "オ",
+    "pron": "オ"
+   },
+   {
+    "text": "疲れ",
+    "kana": "ツカレ",
+    "pron": "ツカレ"
+   },
+   {
+    "text": "様",
+    "kana": "サマ",
+    "pron": "サマ"
+   },
+   {
+    "text": "でし",
+    "kana": "デシ",
+    "pron": "デシ"
+   },
+   {
+    "text": "た",
+    "kana": "タ",
+    "pron": "タ"
+   },
+   {
+    "text": "、",
+    "kana": "",
+    "pron": ""
+   },
+   {
+    "text": "また",
+    "kana": "マタ",
+    "pron": "マタ"
+   },
+   {
+    "text": "明日",
+    "kana": "アス",
+    "pron": "アス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "コーヒーを一杯いかがですか？",
+  "misaki": "koːçiː o iʔpai ikaɡa desɨ ka?",
+  "tokens": [
+   {
+    "text": "コーヒー",
+    "kana": "コーヒー",
+    "pron": "コーヒー"
+   },
+   {
+    "text": "を",
+    "kana": "ヲ",
+    "pron": "オ"
+   },
+   {
+    "text": "一杯",
+    "kana": "イッパイ",
+    "pron": "イッパイ"
+   },
+   {
+    "text": "いかが",
+    "kana": "イカガ",
+    "pron": "イカガ"
+   },
+   {
+    "text": "です",
+    "kana": "デス",
+    "pron": "デス"
+   },
+   {
+    "text": "か",
+    "kana": "カ",
+    "pron": "カ"
+   },
+   {
+    "text": "？",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "新しいメッセージが二件あります。",
+  "misaki": "ataɾaɕiː meʔseːʥi ɡa ɲi keɴ aɾʲimasɨ.",
+  "tokens": [
+   {
+    "text": "新しい",
+    "kana": "アタラシイ",
+    "pron": "アタラシー"
+   },
+   {
+    "text": "メッセージ",
+    "kana": "メッセージ",
+    "pron": "メッセージ"
+   },
+   {
+    "text": "が",
+    "kana": "ガ",
+    "pron": "ガ"
+   },
+   {
+    "text": "二",
+    "kana": "ニ",
+    "pron": "ニ"
+   },
+   {
+    "text": "件",
+    "kana": "ケン",
+    "pron": "ケン"
+   },
+   {
+    "text": "あり",
+    "kana": "アリ",
+    "pron": "アリ"
+   },
+   {
+    "text": "ます",
+    "kana": "マス",
+    "pron": "マス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "学校へ行きます。",
+  "misaki": "ɡaʔkoː e ikʲimasɨ.",
+  "tokens": [
+   {
+    "text": "学校",
+    "kana": "ガッコウ",
+    "pron": "ガッコー"
+   },
+   {
+    "text": "へ",
+    "kana": "ヘ",
+    "pron": "エ"
+   },
+   {
+    "text": "行き",
+    "kana": "イキ",
+    "pron": "イキ"
+   },
+   {
+    "text": "ます",
+    "kana": "マス",
+    "pron": "マス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "私の名前はエヴァです。よろしくお願いします。",
+  "misaki": "βatakɯɕi no namae βa eba desɨ. joɾoɕikɯ oneɡai ɕi masɨ.",
+  "tokens": [
+   {
+    "text": "私",
+    "kana": "ワタクシ",
+    "pron": "ワタクシ"
+   },
+   {
+    "text": "の",
+    "kana": "ノ",
+    "pron": "ノ"
+   },
+   {
+    "text": "名前",
+    "kana": "ナマエ",
+    "pron": "ナマエ"
+   },
+   {
+    "text": "は",
+    "kana": "ハ",
+    "pron": "ワ"
+   },
+   {
+    "text": "エヴァ",
+    "kana": "エヴァ",
+    "pron": "エバ"
+   },
+   {
+    "text": "です",
+    "kana": "デス",
+    "pron": "デス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   },
+   {
+    "text": "よろしく",
+    "kana": "ヨロシク",
+    "pron": "ヨロシク"
+   },
+   {
+    "text": "お",
+    "kana": "オ",
+    "pron": "オ"
+   },
+   {
+    "text": "願い",
+    "kana": "ネガイ",
+    "pron": "ネガイ"
+   },
+   {
+    "text": "し",
+    "kana": "シ",
+    "pron": "シ"
+   },
+   {
+    "text": "ます",
+    "kana": "マス",
+    "pron": "マス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "ありがとうございます！",
+  "misaki": "aɾʲiɡatoː ɡoʣaimasɨ!",
+  "tokens": [
+   {
+    "text": "ありがとう",
+    "kana": "アリガトウ",
+    "pron": "アリガトー"
+   },
+   {
+    "text": "ござい",
+    "kana": "ゴザイ",
+    "pron": "ゴザイ"
+   },
+   {
+    "text": "ます",
+    "kana": "マス",
+    "pron": "マス"
+   },
+   {
+    "text": "！",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "もう少しゆっくり話してください。",
+  "misaki": "moː sɨkoɕi jɯʔkɯɾʲi hanaɕite kɯdasai.",
+  "tokens": [
+   {
+    "text": "もう",
+    "kana": "モウ",
+    "pron": "モー"
+   },
+   {
+    "text": "少し",
+    "kana": "スコシ",
+    "pron": "スコシ"
+   },
+   {
+    "text": "ゆっくり",
+    "kana": "ユックリ",
+    "pron": "ユックリ"
+   },
+   {
+    "text": "話し",
+    "kana": "ハナシ",
+    "pron": "ハナシ"
+   },
+   {
+    "text": "て",
+    "kana": "テ",
+    "pron": "テ"
+   },
+   {
+    "text": "ください",
+    "kana": "クダサイ",
+    "pron": "クダサイ"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "今日は晴れのち曇りでしょう。",
+  "misaki": "kʲoː βa haɾe noʨi kɯmoɾʲi deɕoː.",
+  "tokens": [
+   {
+    "text": "今日",
+    "kana": "キョウ",
+    "pron": "キョー"
+   },
+   {
+    "text": "は",
+    "kana": "ハ",
+    "pron": "ワ"
+   },
+   {
+    "text": "晴れ",
+    "kana": "ハレ",
+    "pron": "ハレ"
+   },
+   {
+    "text": "のち",
+    "kana": "ノチ",
+    "pron": "ノチ"
+   },
+   {
+    "text": "曇り",
+    "kana": "クモリ",
+    "pron": "クモリ"
+   },
+   {
+    "text": "でしょう",
+    "kana": "デショウ",
+    "pron": "デショー"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "これは本当に面白いですね。",
+  "misaki": "koɾe βa hontoː ɲi omoɕiɾoi desɨ ne.",
+  "tokens": [
+   {
+    "text": "これ",
+    "kana": "コレ",
+    "pron": "コレ"
+   },
+   {
+    "text": "は",
+    "kana": "ハ",
+    "pron": "ワ"
+   },
+   {
+    "text": "本当",
+    "kana": "ホントウ",
+    "pron": "ホントー"
+   },
+   {
+    "text": "に",
+    "kana": "ニ",
+    "pron": "ニ"
+   },
+   {
+    "text": "面白い",
+    "kana": "オモシロイ",
+    "pron": "オモシロイ"
+   },
+   {
+    "text": "です",
+    "kana": "デス",
+    "pron": "デス"
+   },
+   {
+    "text": "ね",
+    "kana": "ネ",
+    "pron": "ネ"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ },
+ {
+  "text": "ちょっとシャワーを浴びてきます。",
+  "misaki": "ʨoʔto ɕaβaː o abʲite kʲimasɨ.",
+  "tokens": [
+   {
+    "text": "ちょっと",
+    "kana": "チョット",
+    "pron": "チョット"
+   },
+   {
+    "text": "シャワー",
+    "kana": "シャワー",
+    "pron": "シャワー"
+   },
+   {
+    "text": "を",
+    "kana": "ヲ",
+    "pron": "オ"
+   },
+   {
+    "text": "浴び",
+    "kana": "アビ",
+    "pron": "アビ"
+   },
+   {
+    "text": "て",
+    "kana": "テ",
+    "pron": "テ"
+   },
+   {
+    "text": "き",
+    "kana": "キ",
+    "pron": "キ"
+   },
+   {
+    "text": "ます",
+    "kana": "マス",
+    "pron": "マス"
+   },
+   {
+    "text": "。",
+    "kana": "",
+    "pron": ""
+   }
+  ]
+ }
+]

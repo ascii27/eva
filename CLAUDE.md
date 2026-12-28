@@ -208,6 +208,16 @@ If a step fails (ancestor check, tests, SSH, the deploy, or either check), fix w
 - If deployed: the commit deployed, the `healthz` build time (and that it is just after the deploy), and that the rsync dry run printed nothing.
 - What Michael should look at on the wall (which view, what changed), since the visual check is his.
 
+## Buddy (`buddy/`)
+
+The girls' companion app, being built in steps. The design is `docs/superpowers/specs/2026-12-25-buddy-design.md`; the movement reference is `buddy/design/prototype/`, whose numbers are the spec: don't invent new ones.
+
+- **`buddy/app/` is a separate Expo app** (portrait, iPhone only, `dev.galloway.buddy`) with its own `package.json`, lockfile and Expo project, **Eva Buddy**. Run everything from inside it: `npm test`, `npm run typecheck`, `npm run lint`, `npx expo start`, `eas build --profile preview --platform ios`. Never run `eas` for Buddy at the repo root: the root is Eva's own app. Root jest, tsc and Metro exclude `buddy/`.
+- **Her fixed lines are recordings that are not in git** (`buddy/app/assets/spoken/`, ignored; see its README). Run `eas update` for Buddy only on a computer that has them: from any other checkout she silently falls back to Kokoro. After editing a line in `lines.ts`, record it again with `scripts/record.mjs`, which sends the lines to Fish Audio.
+- **No keys, tokens or secrets in the app**, unlike Eva's. Anything put in the bundle can be read by whoever has the phone.
+- This repository is public: never write the girls' names or anything they really said, in code, tests, commits or PRs.
+- Speech and native modules are *copied* from Eva, with the source commit in each file's first line. A fix in one may be needed in the other.
+
 ## Constraints
 
 - Orientation is locked landscape in `app.json`; keep-awake is on in `App.tsx`. Don't add portrait handling.
