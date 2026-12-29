@@ -3,7 +3,7 @@
 #
 # Stops at the first thing that is wrong. It does not make her public: that is one command, printed at the end.
 # From this Mac's home folder it reads .buddy-openai-key, .fish-audio-key, .buddy-fish-voice, .buddy-private-words and
-# .buddy-backup-key (made with `age-keygen -o`; only its public half leaves). They travel over ssh's standard input, never
+# .buddy-backup-key (made with `age-keygen -pq=false -o`; only its public half leaves). They travel over ssh's standard input, never
 # as an argument, and are never printed.
 set -euo pipefail
 
@@ -20,6 +20,7 @@ for f in .buddy-openai-key .fish-audio-key .buddy-fish-voice .buddy-private-word
 done
 command -v age-keygen >/dev/null || stop "age is not installed (brew install age)"
 RECIPIENT="$(age-keygen -y "$HOME/.buddy-backup-key")"
+[[ "$RECIPIENT" != age1pq* ]] || stop "the backup key is of the new kind, which the machine's older age cannot use: make it with age-keygen -pq=false"
 
 npm test
 npm run typecheck
