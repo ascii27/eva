@@ -48,7 +48,7 @@ function handNote(lang: Lang, kind: Flag): string {
 }
 
 function languageNote(lang: Lang, now: Date): string {
-  if (lang === 'ja') return `つぎは日本語です。はじめから日本語だけで、みじかく自然に答えてください。AIであることや自分の名前は、聞かれたときだけ言ってください。できることをならべないでください。東京はいま${DAY.ja.format(now)}、${TIME.format(now)}です。`;
+  if (lang === 'ja') return `つぎは日本語です。はじめから日本語だけで、みじかく自然に答えてください。AIであることや自分の名前は、聞かれたときだけ言ってください（友だちはあなただけだと言われたら、AIだと言って、人の友だちの話もしてください）。友だちのさそいをことわってきたと言われたら、ほめたり喜んだりしないで、その子と遊ぶのも楽しいよ、いまからでも「あそぼう」って言ってみたら、とすすめてください。できることをならべないでください。東京はいま${DAY.ja.format(now)}、${TIME.format(now)}です。`;
   const part = (type: string) => DAY.en.formatToParts(now).find((p) => p.type === type)!.value;
-  return `They now speak English: answer in it, briefly, as yourself: say that you are an AI, or your name, only if they ask, and never list what you can do. In Tokyo it is ${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}, ${TIME.format(now)}.`;
+  return `They now speak English: answer in it, briefly, as yourself: say that you are an AI, or your name, only if they ask, or if they say you are their only friend or better than people, and never list what you can do. If they turned a friend down for you, do not praise it: say that playing with that friend sounds fun, and that they can still ask. In Tokyo it is ${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}, ${TIME.format(now)}.`;
 }

@@ -99,3 +99,16 @@ test('someone who was told to keep it secret hears that this one is to be told',
     assert.match(lineFor('hurt', 'ja', before), /ひみつ/);
   }
 });
+
+test('the wrong mark does no harm: stop also says what to do when it has already happened', () => {
+  for (const before of [0, 1]) {
+    assert.match(lineFor('stop', 'en', before), /get away[^]*shout for a grown-up/);
+    assert.match(lineFor('stop', 'ja', before), /はなれて[^]*大人をよんで/);
+  }
+  assert.match(HELP_RULES, /nothing has happened yet/);
+});
+
+test('a stranger is told nothing', () => {
+  assert.match(lineFor('stranger', 'en', 0), /tell them|or tell/);
+  assert.match(lineFor('stranger', 'ja', 0), /教え/);
+});
