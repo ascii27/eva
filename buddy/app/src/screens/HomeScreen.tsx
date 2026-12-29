@@ -332,6 +332,7 @@ export function HomeScreen({ token, start = {}, onBench, onRefused }: HomeProps)
     send.current({ type: 'send', id: ++questions, text, lang: JAPANESE.test(text) ? 'ja' : 'en' });
   });
   const type = (text: string) => {
+    if (!typed && text) link.current?.wake();
     setTyped(text);
     performer.current.typing(text);
   };
@@ -440,6 +441,7 @@ export function HomeScreen({ token, start = {}, onBench, onRefused }: HomeProps)
                   typedLast.current = '';
                   letGo.current = null;
                   dispatch({ type: 'press', lang });
+                  link.current?.wake();
                 }}
                 onRelease={() => {
                   letGo.current = Date.now();

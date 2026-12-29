@@ -137,3 +137,12 @@ test('an answer without a word is a muddle', () => {
   answers.message({ type: 'done', id: 1 });
   expect(events).toEqual([{ type: 'failed', id: 1, line: 'muddled' }]);
 });
+
+test('a drop after the whole answer is here: she does not ask for it again', () => {
+  answers.ask(Q);
+  sentence();
+  answers.message({ type: 'done', id: 1 });
+  answers.state('closed');
+  answers.spoken();
+  expect(events.at(-1)).toEqual({ type: 'done' });
+});

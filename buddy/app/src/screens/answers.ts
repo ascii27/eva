@@ -28,6 +28,8 @@ export interface AnswersOptions {
 interface Asked extends Question {
   sent: boolean;
   voice: LiveSpeaking | null;
+  /** All of the answer is here; what happens to the line now does not matter. */
+  whole: boolean;
   /** What went wrong while she was talking, told when she has said what she had. */
   trouble: LineId | null;
 }
@@ -45,7 +47,7 @@ export class Answers {
 
   ask(q: Question): void {
     this.cancel();
-    this.now = { ...q, sent: false, voice: null, trouble: null };
+    this.now = { ...q, sent: false, voice: null, whole: false, trouble: null };
     this.slow = setTimeout(() => this.o.slow(), SLOW_MS);
     if (this.send()) return;
     if (this.link === 'opening') this.opening = setTimeout(() => this.fail('asleep'), OPENING_MS);
@@ -63,7 +65,7 @@ export class Answers {
 
   state(s: LinkState): void {
     this.link = s;
-    if (!this.now) return;
+    if (!this.now || this.now.whole) return;
     if (s === 'ready' && !this.now.sent) this.send();
     else if (s === 'closed' || s === 'refused') this.fail(this.now.sent ? 'lost' : 'asleep');
   }
@@ -86,8 +88,10 @@ export class Answers {
         now.voice?.soundEnd(m.n, m.ok);
         return;
       case 'done':
-        if (now.voice) now.voice.end();
-        else this.fail('muddled');
+        if (now.voice) {
+          now.whole = true;
+          now.voice.end();
+        } else this.fail('muddled');
         return;
       case 'error':
         this.fail(m.line);

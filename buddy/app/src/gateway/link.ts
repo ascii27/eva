@@ -1,7 +1,7 @@
 // The phone's one line to the gateway. It comes back by itself, but it never says anything twice: a question that was
 // asked when the line dropped is lost, and she says so.
 import { AppState } from 'react-native';
-import { GATEWAY } from './account';
+import { GATEWAY, isBuddy } from './account';
 import { unpackSound, type FromGateway, type FromPhone, type Lang } from './wire';
 
 export type LinkState = 'closed' | 'opening' | 'ready' | 'refused';
@@ -22,6 +22,7 @@ export interface LinkOptions {
   hello: () => FromPhone;
   on: { state(s: LinkState): void; message(m: FromGateway): void; sound(id: number, n: number, pcm: Int16Array): void };
   socket?: SocketFactory;
+  isBuddy?: () => Promise<boolean>;
 }
 
 const WAITS_S = [1, 2, 4, 15];
@@ -31,6 +32,8 @@ const OPENING_MS = 12_000;
 const SILENCE_MS = 20_000;
 /** In the background for longer than this, and the line may be dead without anyone having been told. */
 const AWAY_MS = 5000;
+/** How long a line that was asked whether it is alive may take to answer. */
+const AWAKE_MS = 4000;
 
 /** React Native's WebSocket takes headers as a third argument, which its types leave out. */
 const realSocket: SocketFactory = (url, headers) =>
@@ -45,6 +48,9 @@ export class Link {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private opening: ReturnType<typeof setTimeout> | undefined;
   private silence: ReturnType<typeof setTimeout> | undefined;
+  private awake: ReturnType<typeof setTimeout> | undefined;
+  /** The hello the gateway has. */
+  private told = '';
   private awaySince: number | null = null;
   private app: { remove(): void } | null = null;
 
@@ -80,9 +86,23 @@ export class Link {
     this.send({ type: 'cancel', id });
   }
 
-  /** Again, when the character or the voice has changed. */
+  /** Again, when the character or the voice has changed. Before the line is ready, it goes out then. */
   hello(): void {
-    this.send(this.o.hello());
+    if (this.state === 'ready' && JSON.stringify(this.o.hello()) !== this.told) this.greet();
+  }
+
+  /** Someone is about to say something: is there a line? The gateway also gets its own line ready for it. */
+  wake(): void {
+    if (this.state === 'closed' && this.app) {
+      this.tries = 0;
+      this.connect();
+    } else if (this.state === 'ready' && !this.silence && !this.awake) {
+      this.awake = setTimeout(() => {
+        this.dropped(false);
+        this.connect();
+      }, AWAKE_MS);
+      this.greet();
+    }
   }
 
   timing(id: number, ms: number): void {
@@ -93,19 +113,35 @@ export class Link {
     if (this.state === 'ready') this.socket?.send(JSON.stringify(m));
   }
 
+  private greet(): void {
+    this.told = JSON.stringify(this.o.hello());
+    this.socket?.send(this.told);
+  }
+
   private connect(): void {
     this.hangUp();
     this.become('opening');
     const socket = (this.o.socket ?? realSocket)(`${GATEWAY.replace(/^http/, 'ws')}/talk`, { Authorization: `Bearer ${this.o.token}` });
     this.socket = socket;
     socket.binaryType = 'arraybuffer';
-    socket.onopen = () => socket.send(JSON.stringify(this.o.hello()));
+    socket.onopen = () => this.greet();
     socket.onmessage = ({ data }) => this.hear(data);
-    socket.onclose = ({ code, reason }) => this.dropped(code === 4001 || /\b401\b/.test(reason ?? ''));
+    socket.onclose = ({ code, reason }) => {
+      this.dropped(code === 4001);
+      if (/\b401\b/.test(reason ?? '')) void this.askWhoRefused();
+    };
     this.opening = setTimeout(() => this.dropped(false), OPENING_MS);
   }
 
+  /** The board on the same machine refuses strangers in the same words. Only Buddy's own no counts. */
+  private async askWhoRefused(): Promise<void> {
+    const buddy = await (this.o.isBuddy ?? isBuddy)();
+    if (buddy && this.app && this.state !== 'ready') this.dropped(true);
+  }
+
   private hear(data: unknown): void {
+    clearTimeout(this.awake);
+    this.awake = undefined;
     if (data instanceof ArrayBuffer) {
       const s = unpackSound(data);
       if (!s) return;
@@ -119,6 +155,7 @@ export class Link {
       clearTimeout(this.opening);
       this.tries = 0;
       this.become('ready');
+      this.hello();
       return;
     }
     if (m.type === 'done' || m.type === 'error' || m.type === 'limit') this.heard();
@@ -164,6 +201,8 @@ export class Link {
   private hangUp(): void {
     clearTimeout(this.retry);
     clearTimeout(this.opening);
+    clearTimeout(this.awake);
+    this.awake = undefined;
     this.heard();
     const { socket } = this;
     this.socket = null;

@@ -38,10 +38,14 @@ let states: LinkState[];
 let messages: FromGateway[];
 let sounds: [number, number, number][];
 let link: Link;
+let character: 'mochi' | 'spark';
+let buddyIsThere: boolean;
 
 beforeEach(() => {
   jest.useFakeTimers();
   Fake.all = [];
+  character = 'mochi';
+  buddyIsThere = true;
   states = [];
   messages = [];
   sounds = [];
@@ -51,7 +55,8 @@ beforeEach(() => {
   });
   link = new Link({
     token: 'secret',
-    hello: () => ({ type: 'hello', character: 'mochi', ownVoice: true }),
+    hello: () => ({ type: 'hello', character, ownVoice: true }),
+    isBuddy: async () => buddyIsThere,
     on: { state: (s) => states.push(s), message: (m) => messages.push(m), sound: (id, n, pcm) => sounds.push([id, n, pcm.length]) },
     socket: (url, headers) => new Fake(url, headers),
   });
@@ -114,8 +119,10 @@ test('a drop during a reply is told, and the question is not sent again', () => 
   expect(newest().sent.map((m) => JSON.parse(m).type)).toEqual(['hello']);
 });
 
-test.each([[1006, 'Received bad response code from server: 401.'], [4001, 'revoked']])('%s %s: refused, and it stops trying', (code, reason) => {
+test.each([[1006, 'Received bad response code from server: 401.'], [4001, 'revoked']])('%s %s: refused, and it stops trying', async (code, reason) => {
   newest().drops(code, reason);
+  await Promise.resolve();
+  await Promise.resolve();
   expect(states.at(-1)).toBe('refused');
   jest.advanceTimersByTime(60_000);
   app('active');
@@ -207,4 +214,65 @@ test('closed is closed', () => {
   app('active');
   expect(Fake.all).toHaveLength(1);
   expect(link.say(1, 'hi', 'en')).toBe(false);
+});
+
+test('talk pressed on a line that was given up: it is tried at once', () => {
+  newest().drops();
+  for (const s of [1, 2, 4]) {
+    jest.advanceTimersByTime(s * 1000);
+    newest().drops();
+  }
+  const before = Fake.all.length;
+  link.wake();
+  expect(Fake.all).toHaveLength(before + 1);
+  expect(states.at(-1)).toBe('opening');
+});
+
+test('talk pressed on a line that died without a word: she notices while she listens', () => {
+  const s = newest();
+  s.ready();
+  link.wake();
+  expect(JSON.parse(s.sent.at(-1)!).type).toBe('hello');
+  jest.advanceTimersByTime(4000);
+  expect(s.closed).toBe(true);
+  // Told as closed, for a question that was asked meanwhile, and then a new one at once.
+  expect(states).toEqual(['opening', 'ready', 'closed', 'opening']);
+  newest().ready();
+  expect(link.say(1, 'hi', 'en')).toBe(true);
+});
+
+test('talk pressed on a line that is well changes nothing', () => {
+  const s = newest();
+  s.ready();
+  link.wake();
+  s.says({ type: 'ready' });
+  jest.advanceTimersByTime(60_000);
+  expect(Fake.all).toEqual([s]);
+  // While an answer is due, the wait for it is watch enough.
+  link.say(1, 'hi', 'en');
+  const sent = s.sent.length;
+  link.wake();
+  expect(s.sent).toHaveLength(sent);
+});
+
+test('a character picked while the line was opening is told', () => {
+  const s = newest();
+  s.onopen?.();
+  character = 'spark';
+  link.hello();
+  expect(s.sent).toHaveLength(1);
+  s.says({ type: 'ready' });
+  expect(s.sent.map((m) => JSON.parse(m).character)).toEqual(['mochi', 'spark']);
+  s.says({ type: 'ready' });
+  expect(s.sent).toHaveLength(2);
+});
+
+test('refused by something that is not Buddy: the phone keeps its place', async () => {
+  buddyIsThere = false;
+  newest().drops(1006, 'Received bad response code from server: 401.');
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(states).toEqual(['opening', 'closed']);
+  jest.advanceTimersByTime(1000);
+  expect(Fake.all).toHaveLength(2);
 });

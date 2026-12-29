@@ -32,3 +32,17 @@ export const account = {
 
   leave: (): Promise<void> => SecureStore.deleteItemAsync(TOKEN).catch(() => {}),
 };
+
+/** Is it Buddy who answers at her address, and not something else on the same machine? */
+export async function isBuddy(): Promise<boolean> {
+  const patience = new AbortController();
+  const timer = setTimeout(() => patience.abort(), PATIENCE_MS);
+  try {
+    const res = await fetch(`${GATEWAY}/healthz`, { signal: patience.signal });
+    return res.ok && (await res.json())?.ok === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
