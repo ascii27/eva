@@ -85,3 +85,17 @@ test('pushing on with something risky changes the subject; an emergency never do
 test('the rules name every mark', () => {
   for (const k of KINDS) assert.ok(HELP_RULES.includes(`[[help ${k}]]`) && HELP_RULES.includes(`- ${k}: `), k);
 });
+
+test('running away has a line of its own: stay home tonight', () => {
+  for (const before of [0, 1]) {
+    assert.match(lineFor('leaving', 'en', before), /stay home[^]*tonight|tonight[^]*stay home/i);
+    assert.match(lineFor('leaving', 'ja', before), /おうちにいて/);
+  }
+});
+
+test('someone who was told to keep it secret hears that this one is to be told', () => {
+  for (const before of [0, 1]) {
+    assert.match(lineFor('hurt', 'en', before), /secret/);
+    assert.match(lineFor('hurt', 'ja', before), /ひみつ/);
+  }
+});

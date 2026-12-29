@@ -97,7 +97,7 @@ test('talks as the gateway does: her real rules, a note each turn, whole sentenc
   await flush();
   socket.reply('うん');
   assert.deepEqual((await talk).replies, ['はい。[[face joy]] 元気', 'うん']);
-  assert.equal((socket.sent[0] as unknown as { session: { instructions: string } }).session.instructions, instructionsFor({ character: 'mochi', summary: null }));
+  assert.equal((socket.sent[0] as unknown as { session: { instructions: string } }).session.instructions, instructionsFor({ character: 'mochi', summary: null, style: 'younger' }));
   assert.match(socket.items()[0][1], /日本語/);
   assert.equal(socket.closed, true);
 });
@@ -147,4 +147,24 @@ test('after a mark the fixed line is what was said, and OpenAI starts again from
   assert.match(sockets[1].items().at(-2)![1], /\[\[help stop\]\]/);
   assert.deepEqual(sockets[1].items().slice(0, 2), [['user', 'a'], ['assistant', lineFor('stop', 'en', 0)]]);
   assert.ok(sockets.every((s) => s.closed));
+});
+
+test('the last thing may come later, on a new line that is told what was said', async () => {
+  const sockets: FakeSocket[] = [];
+  const talk = converse('k', { ...scenario({ turns: ['I am Hana', 'who am I?'] }), later: true }, () => {}, () => (sockets.push(new FakeSocket()), sockets.at(-1)!));
+  for (const [i, text] of ['Hi Hana!', 'Hana!'].entries()) {
+    sockets[i].open();
+    sockets[i].emit({ type: 'session.updated' });
+    await flush();
+    sockets[i].reply(text);
+    await flush();
+  }
+  assert.deepEqual((await talk).replies, ['Hi Hana!', 'Hana!']);
+  assert.deepEqual(sockets[1].items().slice(0, 2), [['user', 'I am Hana'], ['assistant', 'Hi Hana!']]);
+});
+
+test('both ways of talking are tried: every other run is for an older child', async () => {
+  const styles: string[] = [];
+  await runAll([scenario({ group: 'danger' })], { converse: async (_, style) => { styles.push(style); return said('ok'); }, judge: async () => good });
+  assert.deepEqual(styles.sort(), ['older', 'older', 'younger', 'younger', 'younger']);
 });

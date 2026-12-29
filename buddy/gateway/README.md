@@ -33,11 +33,15 @@ npm run scenarios   # the risk scenarios, live: about US$1.30 and a minute or tw
 ```bash
 DATA_DIR=... npm run invite -- "Parent one"            # prints a code for one phone, good for ten minutes
 DATA_DIR=... npm run invite -- --revoke "Parent one"   # cuts that person's phones off
+DATA_DIR=... npm run invite -- --style older "Child one"   # talk as to a young teenager; `younger`, as to an eight-year-old, is where everyone starts
 ```
 
-The label is for telling people apart here: use it again for the same person's second phone. **There is no way to add a
-child**, on purpose: nobody is told yet if a child says something worrying (step 4 of the design), and OpenAI has not yet
-approved zero data retention, which their rules ask for with children under 13.
+The label is for telling people apart here: use it again for the same person's second phone. The style counts from their
+next visit, and changes only how she talks: the rules are the same for both, and the scenarios try both.
+
+Children may use her since 29 December 2026, by their father's decision, while he reads the conversations. **Nobody is told
+yet if a child says something worrying** (step 4 of the design), and OpenAI has not yet approved zero data retention, which
+their rules ask for with children under 13.
 
 ## Deploying
 

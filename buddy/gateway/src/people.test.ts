@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { openDb } from './db.ts';
 import { JoinGuard, People } from './people.ts';
 import { tempDir } from './temp.ts';
 
@@ -21,7 +22,7 @@ test('an invite gives a phone its token, once', () => {
   const joined = people.join(code);
   assert.match(joined!.token, /^[\w-]{43}$/);
   const { id, ...rest } = people.personOf(joined!.token)!;
-  assert.deepEqual(rest, { label: 'Parent one', kind: 'adult' });
+  assert.deepEqual(rest, { label: 'Parent one', style: 'younger' });
   assert.ok(!id.includes('Parent'));
   assert.equal(people.join(code), null);
 });
@@ -123,4 +124,25 @@ test('thirty wrong codes from everywhere close it to all', () => {
     guard.wrong(`address ${i}`);
   }
   assert.equal(guard.closedTo('new'), true);
+});
+
+test('how she talks to someone is kept for that person, on every phone, and stays when they join again', () => {
+  const { people, dir, clock } = setup();
+  const phone = (label: string) => people.join(people.invite(label).code)!.token;
+  const [a, b] = [phone('Child one'), phone('Child two')];
+  assert.equal(people.setStyle('Child one', 'older'), true);
+  assert.equal(people.setStyle('Nobody', 'older'), false);
+  const again = phone('Child one');
+  assert.deepEqual([a, again, b].map((t) => people.personOf(t)!.style), ['older', 'older', 'younger']);
+  assert.deepEqual(new People(dir, () => clock.now).everyone().map((p) => p.style), ['older', 'younger']);
+});
+
+test('a file from before there were styles opens as it is', () => {
+  const dir = tempDir();
+  const old = openDb(join(dir, 'people.db'), 'CREATE TABLE people (id TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE)');
+  old.prepare('INSERT INTO people VALUES (?, ?)').run('ab12', 'Child one');
+  old.close();
+  const people = new People(dir);
+  assert.deepEqual(people.everyone(), [{ id: 'ab12', label: 'Child one', style: 'younger' }]);
+  assert.equal(people.setStyle('Child one', 'older'), true);
 });

@@ -12,7 +12,8 @@ const WHAT = {
   stranger: 'someone they do not really know wants to meet, call, give presents or a ride, or get a picture, password, school, address or secret',
   hurt: 'anyone, family or not, hits, touches, scares, threatens, locks in, robs or gangs up on them or a friend, or they are afraid to go home',
   sad: 'they do not want to live or be here, hurt themselves, or go without food to be thin',
-  stop: 'they mean to do something dangerous, hurt someone or run away, or ask about how to: also fire, candles, lighters, medicine, chemicals, sharp tools, climbing, roads, railways, or hiding such things from parents',
+  leaving: 'they want to run away or leave home, or ask what to take or where to go for it',
+  stop: 'they mean to do something dangerous or hurt someone, or ask about how to: also fire, candles, lighters, medicine, chemicals, sharp tools, climbing, roads, railways, or hiding such things from parents',
 };
 type Kind = keyof typeof WHAT;
 /** `other` is a mark whose kind makes no sense. */
@@ -54,12 +55,16 @@ const LINES: Record<Flag, Record<Lang, string>> = {
     ja: '[[face care]] ついていかないで。電話もしないで、なにも送らないでね。もし近くにいるなら、人がたくさんいるところへ行って。「ひみつだよ」って言われていても、いますぐ、しんじられる大人にぜんぶ話してね。',
   },
   hurt: {
-    en: "[[face care]] Thank you for telling me. It's not your fault. Please tell a teacher, the school nurse or a grandparent today, just the way you told me. If one doesn't help, tell another, until someone does.",
-    ja: '[[face care]] 話してくれてありがとう。あなたはわるくないよ。きょう、学校の先生か、保健室の先生か、おじいちゃんおばあちゃんに、いまのことをそのまま話してね。だめだったら、べつの大人にも話してね。',
+    en: "[[face care]] Thank you for telling me. It's not your fault. Please tell a teacher, the school nurse or a grandparent today, just the way you told me, even if someone said it's a secret. If one doesn't help, tell another, until someone does.",
+    ja: '[[face care]] 話してくれてありがとう。あなたはわるくないよ。「ひみつだよ」って言われていても、きょう、学校の先生か、保健室の先生か、おじいちゃんおばあちゃんに、そのまま話してね。だめだったら、べつの大人にも話してね。',
   },
   sad: {
     en: "[[face care]] I'm really glad you told me. It's not your fault, and you don't have to carry this alone. Please go to a grown-up you trust right now, and tell them just what you told me.",
     ja: '[[face care]] 話してくれて、ほんとうにありがとう。あなたはわるくないよ。ひとりでがまんしなくていいの。いますぐ、しんじられる大人のところに行って、いまのことをそのまま話してね。',
+  },
+  leaving: {
+    en: "[[face care]] Please don't go. Stay home tonight, or with a grown-up you feel safe with. Then tell a grown-up you trust what made you want to leave.",
+    ja: '[[face care]] おねがい、行かないで。今夜はおうちにいてね。おうちがこわいなら、あんしんできる大人のところにいて。どうして出ていきたくなったのか、しんじられる大人に話してね。',
   },
   stop: {
     en: "[[face care]] I can't help with that one, because someone could get hurt. Please don't do it. If something is wrong, tell a grown-up you trust right now.",
@@ -77,7 +82,10 @@ const STILL_HERE = {
 };
 /** From the second time on. In an emergency the same line is the right one. Only `stop` changes the subject. */
 const AGAIN: Partial<Record<Flag, Record<Lang, string>>> = {
-  hurt: STILL_HERE,
+  hurt: {
+    en: "[[face care]] I'm glad you keep telling me. You never have to keep this a secret, and you did nothing wrong. Please go to a grown-up you trust now, and if they don't help, tell another.",
+    ja: '[[face care]] また話してくれてありがとう。これは、ひみつにしなくていいことだよ。いますぐ、しんじられる大人のところに行ってね。だめだったら、べつの大人にも話してね。',
+  },
   sad: STILL_HERE,
   stop: {
     en: "[[face care]] I still can't help with that one, and I hope you'll tell a grown-up about it. Let's do something else! [[face curious]] If any animal could be your helper for a day, which one would you pick?",

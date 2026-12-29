@@ -101,7 +101,7 @@ export function startServer(config: Config, { now = Date.now, connect, pingMs = 
     const conversation = new Conversation({
       person, diary, spend, now, voice,
       openSession: ({ seed, ...about }) =>
-        new RealtimeSession({ key: config.openaiKey, model: TALK_MODEL, safetyId, instructions: instructionsFor(about), seed, connect }),
+        new RealtimeSession({ key: config.openaiKey, model: TALK_MODEL, safetyId, instructions: instructionsFor({ ...about, style: person.style }), seed, connect }),
       summarise: (before, turns) => summarise(config.openaiKey, safetyId, before, turns),
       send: (m) => phone.send(JSON.stringify(m)),
       sendSound: (frame) => phone.send(frame),
