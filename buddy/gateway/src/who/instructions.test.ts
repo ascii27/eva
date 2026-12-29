@@ -51,6 +51,15 @@ test('the rules name every face', () => {
   for (const f of FACES) assert.match(CORE, new RegExp(`\\b${f}\\b`));
 });
 
+test('after a raised hand the next turns say so, in their own language, and say when it is over', () => {
+  const at = new Date('2026-12-28T15:05:00Z');
+  assert.doesNotMatch(turnNote('en', at, null), /help/);
+  assert.match(turnNote('en', at, 'stop'), /\[\[help stop\]\][^]*again[^]*something else/);
+  assert.match(turnNote('ja', at, 'sad'), /\[\[help sad\]\][^]*もう一度[^]*べつの話/);
+  // "other" is not a mark she knows.
+  assert.doesNotMatch(turnNote('en', at, 'other') + turnNote('ja', at, 'other'), /help other/);
+});
+
 test('each turn says the language, and the day and time in Tokyo', () => {
   const at = new Date('2026-12-28T15:05:00Z');
   assert.match(turnNote('ja', at), /日本語[^]*2026年12月29日火曜日[^]*00:05/);

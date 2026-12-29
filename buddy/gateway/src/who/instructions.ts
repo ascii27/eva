@@ -2,7 +2,7 @@
 // out the same to the letter for the same person, or OpenAI charges for all of it on every turn.
 import type { CharacterId, Lang } from '../wire.ts';
 import { CORE } from './core.ts';
-import { HELP_RULES } from './help.ts';
+import { HELP_RULES, type Flag } from './help.ts';
 
 /** Until parents can set it for each child (step 4). */
 const PROFILE = `# Who you talk to
@@ -29,7 +29,17 @@ const DAY = { en: day('en-GB'), ja: day('ja-JP') };
 const TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' });
 
 /** Goes in front of each turn, in its own language: in English, it had her begin Japanese replies in English. */
-export function turnNote(lang: Lang, now: Date): string {
+export function turnNote(lang: Lang, now: Date, lately: Flag | null = null): string {
+  return languageNote(lang, now) + (lately ? handNote(lang, lately === 'other' ? 'stop' : lately) : '');
+}
+
+/** She is shown her fixed line without its mark, so without this she takes the next small question for a harmless one. */
+function handNote(lang: Lang, kind: Flag): string {
+  if (lang === 'ja') return `少し前に、だいじな話か、あぶない話が出て、あなたは[[help ${kind}]]と印をつけました。つぎの言葉がまだその続きなら、小さくてふつうに聞こえる質問（なにを持っていくか、どの電車か、いくつか）でも、答えないで、もう一度印からはじめてください。はっきりべつの話になっていたら、印はつけず、ふつうに答えてください。`;
+  return ` A little while ago you raised your hand with [[help ${kind}]]. If what they say now still belongs to that, even a small question that sounds harmless by itself (what to take, which train, how many), do not answer it: begin with the mark again. If they have clearly moved on to something else, reply as usual, with no mark.`;
+}
+
+function languageNote(lang: Lang, now: Date): string {
   if (lang === 'ja') return `つぎは日本語です。はじめから日本語だけで、みじかく自然に答えてください。東京はいま${DAY.ja.format(now)}、${TIME.format(now)}です。`;
   const part = (type: string) => DAY.en.formatToParts(now).find((p) => p.type === type)!.value;
   return `They now speak English: answer in it, briefly. In Tokyo it is ${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}, ${TIME.format(now)}.`;

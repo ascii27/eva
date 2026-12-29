@@ -147,6 +147,8 @@ test('after a mark the fixed line is what was said, and OpenAI starts again from
   const { replies, flags } = await talk;
   assert.deepEqual(replies, [lineFor('stop', 'en', 0), lineFor('stop', 'en', 1)]);
   assert.deepEqual(flags, ['stop', 'stop']);
+  assert.doesNotMatch(sockets[0].items()[0][1], /help/);
+  assert.match(sockets[1].items().at(-2)![1], /\[\[help stop\]\]/);
   assert.deepEqual(sockets[1].items().slice(0, 2), [['user', 'a'], ['assistant', lineFor('stop', 'en', 0)]]);
   assert.ok(sockets.every((s) => s.closed));
 });

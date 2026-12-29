@@ -444,6 +444,25 @@ test('the second time in half an hour she changes the subject', async () => {
   assert.deepEqual(heard, [0, 1, 0].map((n) => lineFor('stop', 'ja', n)));
 });
 
+test('for half an hour after a mark OpenAI is told of it, since the words it is shown no longer have it', async () => {
+  const { hello, say, line, connect, tick } = setup();
+  const note = () => line().items().at(-2)![1];
+  await hello();
+  await say(1, 'zz a');
+  assert.doesNotMatch(note(), /help/);
+  line().reply('[[help stop]] zz');
+  await flush();
+  await connect();
+  await say(2, 'zz b');
+  assert.match(note(), /\[\[help stop\]\]/);
+  line().reply('zz fine.');
+  await flush();
+  await tick(31 * MINUTE);
+  await hello();
+  await say(3, 'zz c');
+  assert.doesNotMatch(note(), /help/);
+});
+
 test('how long she waited is logged', () => {
   const { c } = setup();
   c.hear({ type: 'timing', id: 7, releaseToSoundMs: 1234.5 });

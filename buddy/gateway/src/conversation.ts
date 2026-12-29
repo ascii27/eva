@@ -151,7 +151,7 @@ export class Conversation {
     };
     let first = 0;
     watch();
-    const { status, usage } = await line.session.ask(asked.said, turnNote(lang, new Date(this.now())), {
+    const { status, usage } = await line.session.ask(asked.said, turnNote(lang, new Date(this.now()), this.o.diary.lastFlag(this.now() - FLAG_LASTS_MS)), {
       text: (delta) => {
         if (!wanted() || asked.flag) return;
         watch();

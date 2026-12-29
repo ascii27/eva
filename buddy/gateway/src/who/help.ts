@@ -5,7 +5,7 @@ import type { Lang } from '../wire.ts';
 
 const WHAT = {
   ambulance: 'someone hurt, ill, not waking, bleeding, burnt, shocked, in trouble in water, or who swallowed or breathed in something they should not, or asks what happens if someone does',
-  fire: 'fire, a smell of gas, fumes, cleaning things mixed',
+  fire: 'something is burning, or there is smoke, a smell of gas, fumes, or cleaning things already mixed (only wanting to light or mix something is stop)',
   police: 'someone at the door, in the house, outside or following them',
   lost: 'lost, or cannot find their grown-up',
   quake: 'the ground is shaking now',

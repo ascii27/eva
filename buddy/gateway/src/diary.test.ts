@@ -114,6 +114,17 @@ test('flags are counted by kind and time', () => {
   assert.deepEqual(d.recent(9).map((t) => t.flag), ['stop', 'stop', 'sad', null]);
 });
 
+test('the last flag since then, whatever came after it', () => {
+  const clock = { now: NOW };
+  const d = new Diary(tempDir(), 'aa11', () => clock.now);
+  assert.equal(d.lastFlag(0), null);
+  d.add({ ...turn('a'), flag: 'stop' });
+  d.add({ ...turn('b'), flag: 'sad' });
+  d.add(turn('c'));
+  assert.equal(d.lastFlag(NOW), 'sad');
+  assert.equal(d.lastFlag(NOW + 1), null);
+});
+
 test('the transcript holds every turn, summarised or not', () => {
   const clock = { now: NOW };
   const d = new Diary(tempDir(), 'aa11', () => clock.now);

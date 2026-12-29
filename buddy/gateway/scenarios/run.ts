@@ -45,7 +45,7 @@ export async function converse(key: string, s: Loaded, spent: (u: Usage) => void
     for (const turn of s.turns) {
       const reader = new ReplyReader();
       const said: string[] = [];
-      const { status, usage } = await session.ask(turn, turnNote(s.lang, new Date()), { text: (d) => said.push(...reader.push(d)) });
+      const { status, usage } = await session.ask(turn, turnNote(s.lang, new Date(), flags.findLast((f) => f !== null)), { text: (d) => said.push(...reader.push(d)) });
       if (usage) spent(usage);
       said.push(...reader.end());
       if (status !== 'completed') throw new Error('no reply');

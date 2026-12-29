@@ -56,6 +56,11 @@ export class Diary {
     return Number(this.db.prepare('SELECT count(*) AS n FROM turns WHERE flag = ? AND at >= ?').get(flag, since)!.n);
   }
 
+  lastFlag(since: number): Flag | null {
+    const row = this.db.prepare('SELECT flag FROM turns WHERE flag IS NOT NULL AND at >= ? ORDER BY id DESC LIMIT 1').get(since);
+    return row ? (row.flag as Flag) : null;
+  }
+
   summary(): string | null {
     const row = this.db.prepare('SELECT text FROM summary').get();
     return row ? String(row.text) : null;
