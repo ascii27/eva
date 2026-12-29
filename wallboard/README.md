@@ -48,6 +48,13 @@ up to 88s per fetch — every request is a full agent run. So the board keeps it
 own state and hermes **pushes** when something changes. Touch updates are local
 and instant, and keep working when hermes is busy or down.
 
+## The public port
+
+The board listens on 8080. Buddy's gateway shares the machine, and its deploy installs an nginx router on 8000 that sends
+`/buddy/` to Buddy and everything else here, unchanged. The exe.dev proxy should point at 8000 once that is live
+(`ssh exe.dev share port eva-board 8000`). If the router ever breaks the board, put it back on 8080: the board works
+without it, Buddy does not.
+
 ## Auth
 
 The exe.dev proxy for this VM is **public**, so the app gates itself:

@@ -10,6 +10,9 @@ EnvironmentFile=/etc/wallboard.env
 ExecStart=/usr/bin/node server/index.ts
 Restart=always
 RestartSec=2
+# Buddy (buddy/gateway) lives on this machine too: a hole in the board must not open the girls' chats.
+NoNewPrivileges=yes
+InaccessiblePaths=-/var/lib/buddy -/var/backups/buddy -/opt/buddy -/etc/buddy.env -/etc/buddy-private-words -/run/docker.sock
 
 [Install]
 WantedBy=multi-user.target

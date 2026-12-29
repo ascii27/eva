@@ -39,6 +39,35 @@ The label is for telling people apart here: use it again for the same person's s
 child**, on purpose: nobody is told yet if a child says something worrying (step 4 of the design), and OpenAI has not yet
 approved zero data retention, which their rules ask for with children under 13.
 
+## Deploying
+
+```bash
+npm run deploy                                                          # tests, scenarios, copy, restart, compare
+ssh eva-board.exe.xyz 'sudo bash /opt/buddy/deploy/check-live.sh'       # the router and the board's limits, from inside
+```
+
+It needs a clean tree that contains `origin/main`, `age` (`brew install age`), and these files in the home folder of this
+Mac, each `chmod 600`: `.buddy-openai-key`, `.fish-audio-key`, `.buddy-fish-voice` (the voice's id),
+`.buddy-private-words`, and `.buddy-backup-key` (made once with `age-keygen -o ~/.buddy-backup-key`). The scenarios are a
+gate: nothing is copied if they fail. They add a line to `scenarios/HISTORY.md`; commit it.
+
+On the machine she is her own user, `buddy`: code in `/opt/buddy` (root's, she can only read it), data in
+`/var/lib/buddy`, settings in `/etc/buddy.env`. Run the commands of this file there as her:
+
+```bash
+sudo -u buddy env DATA_DIR=/var/lib/buddy node /opt/buddy/src/transcripts.ts --flagged
+sudo -u buddy env DATA_DIR=/var/lib/buddy node /opt/buddy/src/invite.ts "Parent one"
+```
+
+**Backups:** 03:30 in Tokyo, encrypted, the last 14 nights, in `/var/backups/buddy` on the same machine, so they help
+against a mistake, not against losing the machine. What was said can therefore live 31 days and 14 more. To open one, on this Mac:
+
+```bash
+age -d -i ~/.buddy-backup-key buddy-<time>.tar.gz.age | tar -xz
+```
+
+**Lose `~/.buddy-backup-key` and no backup can be opened.** Keep a copy in the password manager.
+
 ## Reading what was said
 
 ```bash
