@@ -71,3 +71,16 @@ export function report(run: TestRun): string {
     line(lag <= PASS.lagMs, `picture behind: at most ${Math.round(lag)} ms, middle ${Math.round(percentile(run.lags, 0.5))} ms`),
   ].join('\n');
 }
+
+/** How long she took to answer, from letting go of the button to her first sound; for the bench. */
+const TIMES = 20;
+let times: number[] = [];
+
+export const talkTimes = {
+  add: (ms: number) => void (times = [...times, ms].slice(-TIMES)),
+  report: (): string | null => {
+    if (!times.length) return null;
+    const s = (ms: number, digits: number) => (ms / 1000).toFixed(digits);
+    return `letting go to first sound: middle ${s(percentile(times, 0.5), 2)} s, slowest ${s(Math.max(...times), 2)} s\nlast ${times.length}: ${times.map((t) => s(t, 1)).join(' ')}`;
+  },
+};

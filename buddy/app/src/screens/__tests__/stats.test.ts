@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { frameStats, report, type TestRun } from '../stats';
+import { frameStats, report, talkTimes, type TestRun } from '../stats';
 
 const even = (n: number, ms = 16.7) => Array<number>(n).fill(ms);
 
@@ -53,4 +53,10 @@ test.each<[string, Partial<TestRun>]>([
 
 test('slow frames while idle are shown but are not the test', () => {
   expect(report({ ...GOOD, idle: even(100, 40) })).not.toContain('FAIL');
+});
+
+test('the last twenty waits from letting go to her first sound', () => {
+  expect(talkTimes.report()).toBeNull();
+  for (let i = 1; i <= 25; i++) talkTimes.add(i * 100);
+  expect(talkTimes.report()).toBe('letting go to first sound: middle 1.60 s, slowest 2.50 s\nlast 20: 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0 2.1 2.2 2.3 2.4 2.5');
 });

@@ -21,13 +21,18 @@ import { Performer } from '../behaviour/performer';
 import { CAST, WORLD } from '../character/cast';
 import { Stage } from '../character/Stage';
 import type { CharacterId } from '../character/types';
+import { Link } from '../gateway/link';
+import type { LineId } from '../gateway/wire';
 import { remember, remembered } from '../remembered';
-import { loadVoice, voiceState, type VoiceState } from '../speech/kokoro';
+import { chosenVoice, loadVoice, voiceState, type VoiceState } from '../speech/kokoro';
 import { listen, type Blocked, type Lang, type Listening } from '../speech/listen';
-import { mouthNow, say, type Speaking } from '../speech/say';
+import { sayLive } from '../speech/live';
+import { mouthNow, say, type SayHandlers, type Speaking } from '../speech/say';
 import type { VoiceId } from '../speech/voices';
-import { helloFrom, replyTo } from './lines';
+import { Answers } from './answers';
+import { fixedLine, helloFrom } from './lines';
 import { dialogue, next, type RoundEffect, type RoundEvent, type RoundState } from './round';
+import { talkTimes } from './stats';
 import { BLACK, BOLD, INK, LILAC, YELLOW } from './theme';
 import { VoicePicker } from './VoicePicker';
 
@@ -51,7 +56,23 @@ export interface HomeStart {
   send?: string;
 }
 
-export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench: () => void }) {
+/** What is typed says for itself which language it is. */
+const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
+const LINES: Partial<Record<RoundEffect, LineId>> = { sayLost: 'lost', sayAsleep: 'asleep', sayLimit: 'limit', sayMuddled: 'muddled' };
+
+/** One count for as long as the app runs, so that no late answer has the number of a newer question. */
+let questions = 0;
+
+interface HomeProps {
+  /** Null only in development, from a link: nobody answers. */
+  token: string | null;
+  start?: HomeStart;
+  onBench: () => void;
+  /** The gateway does not know this phone any more. */
+  onRefused: () => void;
+}
+
+export function HomeScreen({ token, start = {}, onBench, onRefused }: HomeProps) {
   const insets = useSafeAreaInsets();
   const [character, setCharacter] = useState<CharacterId>(start.character ?? 'luna');
   const [round, setRound] = useState<RoundState>({ at: 'idle' });
@@ -72,28 +93,63 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
   const state = useRef<RoundState>(round);
   const mic = useRef<Listening | null>(null);
   const speaking = useRef<Speaking | null>(null);
-  /** The answer on its way; one at a time. */
-  const answer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const link = useRef<Link | null>(null);
+  /** When she let go of the button, until her answer is heard. */
+  const letGo = useRef<number | null>(null);
+  /** The language spoken last: her own lines are in it. */
+  const spokenIn = useRef<Lang>('en');
+  const typedLast = useRef('');
 
-  const speak = (raw: string) => {
+  const acting = (onDone: (spoken: boolean) => void): SayHandlers => {
     const p = performer.current;
-    const hadVoice = voiceState().state === 'ready';
     setShown('');
-    speaking.current = say(raw, {
+    return {
       onStart: () => p.setMode('talk'),
       onCue: (cue) => p.act(cue),
       onWords: (words) => {
         setShown(words);
         p.saying(words);
       },
-      onDone: (spoken) => {
-        if (hadVoice && !spoken) setNote('I lost my voice.');
-        dispatch({ type: 'done' });
-      },
-    });
+      onDone,
+    };
   };
+  const speak = (raw: string) => {
+    const hadVoice = voiceState().state === 'ready';
+    speaking.current = say(raw, acting((spoken) => {
+      if (hadVoice && !spoken) setNote('I lost my voice.');
+      dispatch({ type: 'done' });
+    }));
+  };
+  const answers = useRef<Answers>(null!);
+  answers.current ??= new Answers({
+    line: () => link.current,
+    on: (e) => send.current(e),
+    slow: () => setShown('Hmm, let me think…'),
+    speak: () => {
+      const how = acting((spoken) => {
+        if (!spoken) setNote('I lost my voice.');
+        answers.current.spoken();
+      });
+      const { current: s } = state;
+      const live = sayLive({
+        ...how,
+        onStart: () => {
+          how.onStart();
+          if (letGo.current === null || s.at !== 'talking' || !s.id) return;
+          const ms = Date.now() - letGo.current;
+          letGo.current = null;
+          talkTimes.add(ms);
+          link.current?.timing(s.id, ms);
+        },
+      });
+      speaking.current = live;
+      return live;
+    },
+  });
 
-  const ask = (text: string) => {
+  const reaction = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const ask = (q: Extract<RoundState, { at: 'waiting' }>) => {
+    const { text } = q;
     const p = performer.current;
     const topic = topicOf(text);
     setShown('');
@@ -104,13 +160,9 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
       p.wear(topic.face, 1.3);
       if (topic.face === 'excited') p.hop();
     } else p.setMode('think');
-    answer.current = setTimeout(
-      () => {
-        dispatch({ type: 'reply' });
-        speak(replyTo(text));
-      },
-      reacts ? 750 : 800 + Math.random() * 500,
-    );
+    if (reacts) reaction.current = setTimeout(() => state.current.at === 'waiting' && p.setMode('think'), 1300);
+    spokenIn.current = q.lang;
+    answers.current.ask(q);
   };
 
   const run = (effect: RoundEffect, now: RoundState) => {
@@ -122,7 +174,7 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
             performer.current.hearing(text);
             dispatch({ type: 'partial', text });
           },
-          onEnd: (text) => dispatch({ type: 'final', text }),
+          onEnd: (text) => dispatch({ type: 'final', id: ++questions, text }),
           onBlocked: (why) => {
             dispatch({ type: 'fail' });
             setNote(BLOCKED[why]);
@@ -142,8 +194,19 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
         setShown("I didn't catch that. Hold the button while you talk!");
         return;
       case 'ask':
-        if (now.at === 'waiting') ask(now.text);
+        if (now.at === 'waiting') ask(now);
+        return;
+      case 'cancel':
+        answers.current.cancel();
+        return;
+      case 'sayAsleep':
+        // What she typed was never sent: it is still hers.
+        setTyped((now) => now || typedLast.current);
     }
+    const line = LINES[effect];
+    if (!line) return;
+    dispatch({ type: 'greet' });
+    speak(fixedLine(line, spokenIn.current));
   };
 
   const dispatch = (e: RoundEvent) => {
@@ -152,9 +215,8 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
     if (step.state === before && !step.effects.length) return;
     state.current = step.state;
     setRound(step.state);
-    if (before.at === 'waiting' && step.state.at !== 'waiting') clearTimeout(answer.current);
     if (step.state.at !== before.at || step.effects.includes('ask')) {
-      clearTimeout(answer.current);
+      clearTimeout(reaction.current);
       if (step.state.at !== 'idle') setNote('');
       // Talking begins with the first sound (speak), and thinking with the question (ask).
       if (step.state.at === 'idle') performer.current.setMode('idle');
@@ -179,6 +241,8 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
     p.setCharacter(CAST[id]);
     p.hop(1.1);
     p.puff('star', 4);
+    characterNow.current = id;
+    link.current?.hello();
     greet(id);
   };
 
@@ -187,7 +251,10 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
   const giveVoice = useCallback(async (v: VoiceId): Promise<boolean> => {
     wanted.current = v;
     setVoice(v);
-    const got = await loadVoice(v, setVoiceNow);
+    const loading = loadVoice(v, setVoiceNow);
+    // The gateway need not make sound for a phone that has another voice.
+    link.current?.hello();
+    const got = await loading;
     if (wanted.current !== v || !got) return false;
     setVoice(got);
     if (got === v) await remember.voice(v);
@@ -202,14 +269,42 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
   const characterNow = useRef(character);
   characterNow.current = character;
 
+  const refused = useRef(onRefused);
+  refused.current = onRefused;
+  useEffect(() => {
+    if (!token) return;
+    const line = new Link({
+      token,
+      // Her own voice comes from the gateway, unless another was chosen for this phone.
+      hello: () => ({ type: 'hello', character: characterNow.current, ownVoice: (chosenVoice() ?? 'buddy') === 'buddy' }),
+      on: {
+        state: (s) => {
+          answers.current.state(s);
+          if (s === 'refused') refused.current();
+        },
+        message: (m) => answers.current.message(m),
+        sound: (id, n, pcm) => answers.current.sound(id, n, pcm),
+      },
+    });
+    link.current = line;
+    line.open();
+    return () => {
+      line.close();
+      link.current = null;
+    };
+  }, [token]);
+
   useEffect(() => {
     const p = performer.current;
     p.onSay = (line) => {
       if (state.current.at === 'idle') setShown(line);
     };
-    void remembered.lang().then(setLang);
+    void remembered.lang().then((l) => {
+      setLang(l);
+      spokenIn.current = l;
+    });
     void remembered.voice().then((v) => v && giveVoice(v));
-    if (start.send) send.current({ type: 'send', text: start.send });
+    if (start.send) sendTyped.current(start.send);
     const calm = (on: boolean) => p.setCalm(on ? CALM : 1);
     void AccessibilityInfo.isReduceMotionEnabled().then(calm);
     const subs = [
@@ -231,15 +326,19 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
     // oxlint-disable-next-line react/exhaustive-deps -- start is only the beginning
   }, [giveVoice]);
 
+  const sendTyped = useRef((text: string) => {
+    typedLast.current = text;
+    letGo.current = null;
+    send.current({ type: 'send', id: ++questions, text, lang: JAPANESE.test(text) ? 'ja' : 'en' });
+  });
   const type = (text: string) => {
     setTyped(text);
     performer.current.typing(text);
   };
   const submit = () => {
     if (!typed.trim()) return;
-    const text = typed;
     type('');
-    dispatch({ type: 'send', text });
+    sendTyped.current(typed);
   };
   const chooseLang = (l: Lang) => {
     setLang(l);
@@ -337,8 +436,15 @@ export function HomeScreen({ start = {}, onBench }: { start?: HomeStart; onBench
               <TalkButton
                 name={c.name}
                 listening={round.at === 'listening'}
-                onPress={() => dispatch({ type: 'press', lang })}
-                onRelease={() => dispatch({ type: 'release' })}
+                onPress={() => {
+                  typedLast.current = '';
+                  letGo.current = null;
+                  dispatch({ type: 'press', lang });
+                }}
+                onRelease={() => {
+                  letGo.current = Date.now();
+                  dispatch({ type: 'release' });
+                }}
                 onSlideAway={() => dispatch({ type: 'slideAway' })}
               />
             </View>
@@ -362,7 +468,13 @@ function voiceLabel(voice: VoiceId | null, s: VoiceState): string {
 function Words({ text }: { text: string }) {
   const scroll = useRef<ScrollView>(null);
   return (
-    <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+    // The note under it takes a line away, so its own size counts too.
+    <ScrollView
+      ref={scroll}
+      style={styles.fill}
+      onLayout={() => scroll.current?.scrollToEnd({ animated: false })}
+      onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+    >
       <Text style={styles.words}>{text}</Text>
     </ScrollView>
   );

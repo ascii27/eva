@@ -34,7 +34,13 @@ export default function App() {
       ) : join || (!token && !home) ? (
         <JoinScreen key={url} start={join} onJoined={readToken} />
       ) : (
-        <HomeScreen key={url} start={home} onBench={() => setBench(true)} />
+        <HomeScreen
+          key={url}
+          token={token}
+          start={home}
+          onBench={() => setBench(true)}
+          onRefused={() => void account.leave().then(readToken)}
+        />
       )}
     </SafeAreaProvider>
   );

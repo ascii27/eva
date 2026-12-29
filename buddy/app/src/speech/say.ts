@@ -155,7 +155,8 @@ export function sayWithin(raw: string, on: SayHandlers): Speaking {
     silence = () => stopKokoro();
     speakWithKokoro(parts, handlers);
   };
-  const recording = chosenVoice() === 'buddy' ? recordingOf(text) : null;
+  // With no voice chosen she has her own; it needs no download.
+  const recording = (chosenVoice() ?? 'buddy') === 'buddy' ? recordingOf(text) : null;
   if (!recording) make();
   else {
     voiced = true;
