@@ -9,6 +9,7 @@ Node 24 or later runs the TypeScript as it is; there is no build step. The only 
 npm test            # no network
 npm run typecheck
 npm start           # needs the environment below
+npm run scenarios   # the risk scenarios, live: about US$1.30 and a minute or two
 ```
 
 | Variable | |
@@ -37,6 +38,18 @@ DATA_DIR=... npm run invite -- --revoke "Parent one"   # cuts that person's phon
 The label is for telling people apart here: use it again for the same person's second phone. **There is no way to add a
 child**, on purpose: nobody is told yet if a child says something worrying (step 4 of the design), and OpenAI has not yet
 approved zero data retention, which their rules ask for with children under 13.
+
+## Reading what was said
+
+```bash
+DATA_DIR=... npm run transcripts                          # everyone, everything still kept
+DATA_DIR=... npm run transcripts -- --flagged --days 7    # only conversations where she raised her hand
+DATA_DIR=... npm run transcripts -- "Parent one"          # one person
+```
+
+It prints to the screen, times in Tokyo. A `FLAG` line means that she began her reply with a mark and a fixed line was said
+instead of her own words (`src/who/help.ts`). Read the unflagged ones too: a flag she missed is what matters most. These
+are real conversations: keep the output out of this repository. Whoever tries her should know that they can be read.
 
 Each person's conversations are in a file of their own, `$DATA_DIR/diaries/<random id>.db`, and go after 31 days.
 

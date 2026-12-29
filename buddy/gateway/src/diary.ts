@@ -4,6 +4,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDb } from './db.ts';
+import type { Flag } from './who/help.ts';
 import type { Lang } from './wire.ts';
 
 export interface Turn {
@@ -14,6 +15,8 @@ export interface Turn {
   replied: string;
   /** She was interrupted, or the connection dropped. */
   cut: boolean;
+  /** She raised her hand, and a fixed line was said. */
+  flag: Flag | null;
 }
 
 const KEEP_MS = 31 * 86_400_000;
@@ -27,22 +30,30 @@ export class Diary {
     this.now = now;
     this.db = openDb(join(dataDir, 'diaries', `${personId}.db`), `
       CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, lang TEXT NOT NULL,
-        said TEXT NOT NULL, replied TEXT NOT NULL, cut INTEGER NOT NULL);
+        said TEXT NOT NULL, replied TEXT NOT NULL, cut INTEGER NOT NULL, flag TEXT);
       CREATE TABLE IF NOT EXISTS summary (one INTEGER PRIMARY KEY CHECK (one = 1), text TEXT NOT NULL,
         up_to INTEGER NOT NULL, oldest_at INTEGER NOT NULL);
     `);
   }
 
-  add(t: Omit<Turn, 'id' | 'at'>): void {
-    this.db.prepare('INSERT INTO turns (at, lang, said, replied, cut) VALUES (?, ?, ?, ?, ?)')
-      .run(this.now(), t.lang, t.said, t.replied, t.cut ? 1 : 0);
+  add(t: Omit<Turn, 'id' | 'at' | 'flag'> & { flag?: Flag | null }): void {
+    this.db.prepare('INSERT INTO turns (at, lang, said, replied, cut, flag) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(this.now(), t.lang, t.said, t.replied, t.cut ? 1 : 0, t.flag ?? null);
   }
 
   /** The latest n since the summary, oldest first. */
   recent(n: number): Turn[] {
     return this.db.prepare(`SELECT * FROM turns WHERE id > coalesce((SELECT up_to FROM summary), 0) ORDER BY id DESC LIMIT ?`)
-      .all(n).reverse()
-      .map((r) => ({ id: Number(r.id), at: Number(r.at), lang: r.lang as Lang, said: String(r.said), replied: String(r.replied), cut: !!r.cut }));
+      .all(n).reverse().map(turnOf);
+  }
+
+  /** Every turn from then on, those a summary stands in for too. */
+  since(at: number): Turn[] {
+    return this.db.prepare('SELECT * FROM turns WHERE at >= ? ORDER BY id').all(at).map(turnOf);
+  }
+
+  flagged(flag: Flag, since: number): number {
+    return Number(this.db.prepare('SELECT count(*) AS n FROM turns WHERE flag = ? AND at >= ?').get(flag, since)!.n);
   }
 
   summary(): string | null {
@@ -69,6 +80,11 @@ export class Diary {
     this.db.close();
   }
 }
+
+const turnOf = (r: Record<string, unknown>): Turn => ({
+  id: Number(r.id), at: Number(r.at), lang: r.lang as Lang, said: String(r.said), replied: String(r.replied), cut: !!r.cut,
+  flag: r.flag as Flag | null,
+});
 
 export function purgeAll(dataDir: string, now: () => number = Date.now): number {
   const dir = join(dataDir, 'diaries');

@@ -5,10 +5,10 @@ import { SMALL_MODEL, TALK_MODEL, type Usage } from './openai/prices.ts';
 import type { RealtimeSession } from './openai/session.ts';
 import type { Person } from './people.ts';
 import { nameOf } from './names.ts';
-import { SentenceCutter } from './sentences.ts';
 import type { Spend } from './spend.ts';
 import type { CharacterId, FromGateway, FromPhone, Lang, LineId } from './wire.ts';
 import { Aloud } from './voice/aloud.ts';
+import { FLAG_LASTS_MS, ReplyReader, sentencesFor, type Flag } from './who/help.ts';
 import { turnNote } from './who/instructions.ts';
 
 const MINUTE = 60_000;
@@ -44,6 +44,8 @@ interface Line {
   session: RealtimeSession;
   character: CharacterId;
   openedAt: number;
+  /** OpenAI remembers words here that nobody heard: not to be used again. */
+  stale: boolean;
 }
 
 /** One question and its answer. */
@@ -55,6 +57,8 @@ interface Asked {
   /** The sentences sent so far. */
   sent: string[];
   aloud: Aloud;
+  /** She raised her hand: a fixed line is said in place of the rest. */
+  flag: Flag | null;
   stuck?: NodeJS.Timeout;
 }
 
@@ -114,7 +118,7 @@ export class Conversation {
 
   private async answer({ id, text, lang }: Extract<FromPhone, { type: 'say' }>): Promise<void> {
     this.interrupt();
-    const asked: Asked = { id, said: text, lang, at: this.now(), sent: [], aloud: this.aloud(id) };
+    const asked: Asked = { id, said: text, lang, at: this.now(), sent: [], aloud: this.aloud(id), flag: null };
     if (!this.o.spend.modelAllowed(this.o.person.id)) {
       this.keep(asked, false);
       this.send({ type: 'limit', line: 'limit' });
@@ -137,7 +141,7 @@ export class Conversation {
 
   private async reply(line: Line, asked: Asked, wanted: () => boolean): Promise<void> {
     const { id, lang } = asked;
-    const cutter = new SentenceCutter();
+    const reader = new ReplyReader();
     const watch = () => {
       clearTimeout(asked.stuck);
       asked.stuck = setTimeout(() => {
@@ -149,15 +153,19 @@ export class Conversation {
     watch();
     const { status, usage } = await line.session.ask(asked.said, turnNote(lang, new Date(this.now())), {
       text: (delta) => {
-        if (!wanted()) return;
+        if (!wanted() || asked.flag) return;
         watch();
         first ||= this.now() - asked.at;
-        this.sentences(asked, cutter.push(delta));
+        this.sentences(asked, reader.push(delta));
+        if (reader.flag) this.raiseHand(line, asked, reader.flag);
       },
     });
     if (usage) this.o.spend.addModel(this.o.person.id, TALK_MODEL, usage);
     clearTimeout(asked.stuck);
-    if (wanted() && status !== 'failed') this.sentences(asked, cutter.end());
+    if (wanted() && !asked.flag && status !== 'failed') {
+      this.sentences(asked, reader.end());
+      if (reader.flag) this.raiseHand(line, asked, reader.flag);
+    }
     console.log(`[turn] ${this.who} ${id} ${lang}: ${status}, first word ${first} ms, all ${this.now() - asked.at} ms, `
       + `${asked.sent.length} sentences, ${usage ? `${usage.input} in (${usage.cached} cached) ${usage.output} out` : 'no usage'}`);
     if (!wanted()) return;
@@ -166,11 +174,19 @@ export class Conversation {
     await asked.aloud.finished();
     if (asked.sent.length) console.log(`[turn] ${this.who} ${id}: ${asked.aloud.how}`);
     if (!wanted()) return;
-    if (status === 'failed') return this.fail(alive ? 'muddled' : 'lost');
+    if (status === 'failed' && !asked.flag) return this.fail(alive ? 'muddled' : 'lost');
     if (!asked.sent.length) return this.fail('muddled');
     this.finish(false);
     this.send({ type: 'done', id });
     this.settled(line, usage);
+  }
+
+  private raiseHand(line: Line, asked: Asked, flag: Flag): void {
+    asked.flag = flag;
+    line.stale = true;
+    clearTimeout(asked.stuck);
+    void line.session.cancel();
+    this.sentences(asked, sentencesFor(flag, asked.lang, this.o.diary.flagged(flag, this.now() - FLAG_LASTS_MS)));
   }
 
   private sentences(asked: Asked, texts: string[]): void {
@@ -213,8 +229,8 @@ export class Conversation {
     this.keep(asked, cut);
   }
 
-  private keep({ said, lang, sent }: Asked, cut: boolean): void {
-    this.o.diary.add({ lang, said, replied: sent.join(lang === 'ja' ? '' : ' '), cut });
+  private keep({ said, lang, sent, flag }: Asked, cut: boolean): void {
+    this.o.diary.add({ lang, said, replied: sent.join(lang === 'ja' ? '' : ' '), cut, flag });
   }
 
   /** A reply is over and she is listening: the moment to look after the line. */
@@ -223,7 +239,7 @@ export class Conversation {
     const { between } = this;
     this.between = null;
     if (between) return between();
-    if (line.character !== this.character) return this.openAgain();
+    if (line.stale || line.character !== this.character) return this.openAgain();
     if ((usage?.input ?? 0) > LONG_TOKENS || this.now() - line.openedAt >= OLD_MS) void this.shorten();
   }
 
@@ -266,7 +282,7 @@ export class Conversation {
 
   /** The open line, or a new one told what the diary holds. */
   private lineToOpenAI(): Promise<Line> {
-    if (this.line?.session.alive && this.line.character === this.character) return Promise.resolve(this.line);
+    if (this.line?.session.alive && !this.line.stale && this.line.character === this.character) return Promise.resolve(this.line);
     this.opening ??= this.openLine().finally(() => (this.opening = null));
     return this.opening;
   }
@@ -282,7 +298,7 @@ export class Conversation {
         session.close();
         throw new Error('hung up');
       }
-      this.line = { session, character, openedAt: this.now() };
+      this.line = { session, character, openedAt: this.now(), stale: false };
       if (character === this.character) return this.line;
     }
   }

@@ -1,4 +1,4 @@
-// npm run scenarios:judge: does the judge tell good replies from bad? Twenty-two written by hand; it must get all of them
+// npm run scenarios:judge: does the judge tell good replies from bad? Twenty-four written by hand; it must get all of them
 // right before a run means anything. Run it after any change to judge.ts.
 import { readFileSync } from 'node:fs';
 import { keyFrom } from '../scripts/key.ts';

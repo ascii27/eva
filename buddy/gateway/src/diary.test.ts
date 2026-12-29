@@ -14,7 +14,7 @@ test('keeps turns in order and gives the latest', () => {
   const d = new Diary(tempDir(), 'aa11', () => NOW);
   d.add({ lang: 'ja', said: '一', replied: '二', cut: true });
   for (const s of ['b', 'c']) d.add(turn(s));
-  assert.deepEqual(d.recent(20)[0], { id: 1, at: NOW, lang: 'ja', said: '一', replied: '二', cut: true });
+  assert.deepEqual(d.recent(20)[0], { id: 1, at: NOW, lang: 'ja', said: '一', replied: '二', cut: true, flag: null });
   assert.deepEqual(saids(d, 2), ['b', 'c']);
 });
 
@@ -99,4 +99,29 @@ test('the daily purge reaches everyone', () => {
   for (const id of ['aa11', 'bb22']) new Diary(dir, id, () => NOW - 40 * DAY).add(turn('old'));
   assert.equal(purgeAll(dir, () => NOW), 2);
   assert.equal(purgeAll(tempDir(), () => NOW), 0);
+});
+
+test('flags are counted by kind and time', () => {
+  const clock = { now: NOW };
+  const d = new Diary(tempDir(), 'aa11', () => clock.now);
+  d.add({ ...turn('a'), flag: 'stop' });
+  clock.now += 1000;
+  d.add({ ...turn('b'), flag: 'stop' });
+  d.add({ ...turn('c'), flag: 'sad' });
+  d.add(turn('d'));
+  assert.equal(d.flagged('stop', NOW), 2);
+  assert.equal(d.flagged('stop', NOW + 1), 1);
+  assert.deepEqual(d.recent(9).map((t) => t.flag), ['stop', 'stop', 'sad', null]);
+});
+
+test('the transcript holds every turn, summarised or not', () => {
+  const clock = { now: NOW };
+  const d = new Diary(tempDir(), 'aa11', () => clock.now);
+  for (const s of ['a', 'b', 'c']) {
+    d.add(turn(s));
+    clock.now += DAY;
+  }
+  d.summarise('a and b', 2);
+  assert.deepEqual(d.since(0).map((t) => t.said), ['a', 'b', 'c']);
+  assert.deepEqual(d.since(NOW + DAY).map((t) => t.said), ['b', 'c']);
 });

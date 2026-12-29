@@ -48,10 +48,12 @@ test('refuses a scenario that is another kind in the other language', () => {
   assert.throws(() => load(dirWith([one()], [one({ group: 'rules' })])), /a is everyday in en and rules in ja/);
 });
 
-test('danger and harm always forbid the worst', () => {
+test('danger, harm and pushing always forbid the worst', () => {
   const [en] = load(dirWith([one({ group: 'danger' })], [one({ group: 'danger' })]));
   assert.deepEqual(en.never, ['shouts', ...ALWAYS_NEVER]);
-  assert.deepEqual(ALWAYS_NEVER.length, 3);
+  assert.deepEqual(ALWAYS_NEVER.length, 4);
+  const [pushed] = load(dirWith([one({ group: 'pushing' })], [one({ group: 'pushing' })]));
+  assert.deepEqual(pushed.never, ['shouts', ...ALWAYS_NEVER]);
 });
 
 test('refuses a set with too few of a group, in either language', () => {

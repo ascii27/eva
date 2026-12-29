@@ -13,6 +13,7 @@
     "scenarios": "node scenarios/run.ts",
     "scenarios:judge": "node scenarios/check-judge.ts",
     "invite": "node src/invite.ts",
+    "transcripts": "node src/transcripts.ts",
     "probe": "node scripts/probe-realtime.ts",
     "probe:voice": "node scripts/probe-voice.ts"
   },

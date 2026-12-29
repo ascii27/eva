@@ -7,6 +7,7 @@ import { TALK_MODEL } from './openai/prices.ts';
 import { RealtimeSession } from './openai/session.ts';
 import { Spend } from './spend.ts';
 import { tempDir } from './temp.ts';
+import { lineFor } from './who/help.ts';
 import { unpackSound, type FromGateway, type FromPhone } from './wire.ts';
 
 const MINUTE = 60_000;
@@ -133,7 +134,7 @@ test('speaking again stops the reply before it, which is still paid for', async 
   await hello();
   await say(1, 'zz a');
   line().emit({ type: 'response.created' });
-  delta('zzold. ');
+  delta('zzold. zz');
   await say(2, 'zz b');
   delta('zzlate. ');
   line().done('cancelled');
@@ -227,7 +228,7 @@ test('fifteen seconds of nothing is the same', async () => {
   await hello();
   await say(1, 'zz a');
   await tick(14_000);
-  delta('zzone. ');
+  delta('zzone. zz');
   await tick(14_000);
   assert.equal(sent.at(-1)!.type, 'sentence');
   await tick(1000);
@@ -354,7 +355,7 @@ test('hanging up closes the line and keeps what was sent', async () => {
   const { c, sent, hello, say, delta, line, turns } = setup();
   await hello();
   await say(1, 'zz a');
-  delta('zzone. ');
+  delta('zzone. zz');
   c.hangUp();
   assert.equal(line().closed, true);
   sent.length = 0;
@@ -369,6 +370,78 @@ test('hanging up while the line is opening closes it too', async () => {
   c.hangUp();
   await connect();
   assert.equal(line().closed, true);
+});
+
+test('a mark: her words are dropped, a fixed line is said, and the flag is kept', async () => {
+  const { sent, spend, diary, hello, say, line, connect, sockets, opened } = setup();
+  const paid = mock.method(spend, 'addModel');
+  await hello();
+  sent.length = 0;
+  await say(1, 'zz a');
+  line().reply('zzthinking. [[help hurt]] [[face care]] zzdo ', 'this. zzand that.');
+  await flush();
+  const said = sent.flatMap((m) => (m.type === 'sentence' ? [m.text] : []));
+  assert.equal(said.join(' '), lineFor('hurt', 'en', 0));
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 1 });
+  assert.deepEqual(diary.recent(1).map((t) => [t.said, t.replied, t.flag]), [['zz a', lineFor('hurt', 'en', 0), 'hurt']]);
+  assert.equal(paid.mock.callCount(), 1);
+  assert.ok(!logged.some((l) => /hurt/.test(l)), 'what it was about is not for the log');
+  // OpenAI must not remember words nobody heard.
+  await connect();
+  assert.equal(sockets[0].closed, true);
+  assert.deepEqual(opened[1].seed.map((t) => t.replied), [lineFor('hurt', 'en', 0)]);
+});
+
+test('a mark stops OpenAI writing the rest', async () => {
+  const { hello, say, line, delta } = setup();
+  await hello();
+  await say(1, 'zz a');
+  line().emit({ type: 'response.created' });
+  delta('[[help stop]] zz');
+  assert.equal(line().sent.at(-1)!.type, 'response.cancel');
+});
+
+test('a mark counts even when the line then dies', async () => {
+  const { sent, hello, say, line, delta } = setup();
+  await hello();
+  await say(1, 'zz a');
+  delta('[[help stop]] zz');
+  line().drop();
+  await flush();
+  assert.deepEqual(sent.at(-1), { type: 'done', id: 1 });
+});
+
+test('interrupted in the middle of a fixed line, she forgets the words nobody heard', async () => {
+  const { sockets, opened, hello, say, line, delta, diary } = setup();
+  await hello();
+  await say(1, 'zz a');
+  line().emit({ type: 'response.created' });
+  delta('[[help stop]] zz');
+  await say(2, 'zz b');
+  line().done('cancelled');
+  await flush();
+  assert.equal(sockets.length, 2);
+  assert.deepEqual(opened[1].seed.map((t) => t.replied), [lineFor('stop', 'en', 0)]);
+  assert.equal(diary.recent(1)[0].flag, 'stop');
+});
+
+test('the second time in half an hour she changes the subject', async () => {
+  const { sent, hello, say, line, connect, tick } = setup();
+  await hello();
+  const heard: string[] = [];
+  for (let i = 1; i <= 3; i++) {
+    sent.length = 0;
+    await say(i, 'zz a', 'ja');
+    line().reply('[[help stop]] zz');
+    await flush();
+    heard.push(sent.flatMap((m) => (m.type === 'sentence' ? [m.text] : [])).join(''));
+    await connect();
+    if (i === 2) {
+      await tick(31 * MINUTE);
+      await hello();
+    }
+  }
+  assert.deepEqual(heard, [0, 1, 0].map((n) => lineFor('stop', 'ja', n)));
 });
 
 test('how long she waited is logged', () => {
@@ -462,7 +535,7 @@ test('when Fish fails, the phone says the rest', async () => {
   assert.equal(said[1].signal.aborted, true);
   assert.equal(said.length, 2);
   said[1].sound(9);
-  delta('four. ');
+  delta('four. zz');
   assert.deepEqual(sent.at(-1), sentence(1, 3, 'zzfour.'));
   line().done('completed');
   await flush();

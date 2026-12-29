@@ -58,6 +58,10 @@ export class People {
     return row ? { id: String(row.id), label: String(row.label), kind: 'adult' } : null;
   }
 
+  everyone(): Person[] {
+    return this.db.prepare('SELECT id, label FROM people ORDER BY label').all().map((r) => ({ id: String(r.id), label: String(r.label), kind: 'adult' }));
+  }
+
   /** How many phones were cut off. */
   revoke(label: string): number {
     const name = label.trim();

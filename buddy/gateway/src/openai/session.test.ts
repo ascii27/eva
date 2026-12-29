@@ -4,7 +4,7 @@ import type { Turn } from '../diary.ts';
 import { RealtimeSession, type SessionOptions } from './session.ts';
 import { FakeSocket, flush } from './fakes.ts';
 
-const turn = (id: number, said: string, replied: string): Turn => ({ id, at: 0, lang: 'en', said, replied, cut: false });
+const turn = (id: number, said: string, replied: string): Turn => ({ id, at: 0, lang: 'en', said, replied, cut: false, flag: null });
 
 let sockets: FakeSocket[];
 let log: string[];

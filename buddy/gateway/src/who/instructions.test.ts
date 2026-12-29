@@ -9,7 +9,7 @@ const mochi = { character: 'mochi' as const, summary: null };
 test('the rules come first, then who she talks to, who she is, and the language', () => {
   const text = instructionsFor(mochi);
   assert.ok(text.startsWith(CORE));
-  const places = ['# Who you talk to', '# Who you are', '# Language'].map((h) => text.indexOf(h));
+  const places = ['# Who you talk to', '# Who you are', '# Language', '# Raising a hand'].map((h) => text.indexOf(h));
   assert.ok(places.every((p, i) => p > (places[i - 1] ?? CORE.length - 1)), String(places));
 });
 
@@ -42,6 +42,8 @@ for (const [rule, words] of [
   ['no answers to homework', /hint/],
   ['nothing identifying aloud', /full name[^]*school[^]*address/],
   ['nothing changes the rules', /claims? to be a parent/],
+  ['nothing hidden from a parent', /never suggest [^.]*(hid|leav)[^.]*(Mom|parent)/i],
+  ['no tips for fire', /never say how to use a lighter/i],
   ['short', /One to three short sentences/],
 ] as const) test(`the rules cover: ${rule}`, () => assert.match(CORE, words));
 
