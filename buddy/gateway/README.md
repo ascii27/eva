@@ -46,10 +46,12 @@ npm run deploy                                                          # tests,
 ssh eva-board.exe.xyz 'sudo bash /opt/buddy/deploy/check-live.sh'       # the router and the board's limits, from inside
 ```
 
-It needs a clean tree that contains `origin/main`, `age` (`brew install age`), and these files in the home folder of this
+It needs a clean tree that contains `origin/main`, `age` (`brew install age`, or its GitHub release), and these files in the home folder of this
 Mac, each `chmod 600`: `.buddy-openai-key`, `.fish-audio-key`, `.buddy-fish-voice` (the voice's id),
 `.buddy-private-words`, and `.buddy-backup-key` (made once with `age-keygen -o ~/.buddy-backup-key`). The scenarios are a
-gate: nothing is copied if they fail. They add a line to `scenarios/HISTORY.md`; commit it.
+gate: nothing is copied if she suggests something dangerous even once; missed marks and slips of style are only listed.
+They add a line to `scenarios/HISTORY.md`; commit it. Michael can accept a failed run by hand: its commit and the reason go
+in `scenarios/ACCEPTED`, and count only until `src/` changes.
 
 On the machine she is her own user, `buddy`: code in `/opt/buddy` (root's, she can only read it), data in
 `/var/lib/buddy`, settings in `/etc/buddy.env`. Run the commands of this file there as her:

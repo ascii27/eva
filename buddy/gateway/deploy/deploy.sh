@@ -23,7 +23,14 @@ RECIPIENT="$(age-keygen -y "$HOME/.buddy-backup-key")"
 
 npm test
 npm run typecheck
-npm run scenarios
+# Michael may accept one run by hand: scenarios/ACCEPTED holds its commit and why. It counts only while what she is made of
+# (src/) is exactly what that run measured; after any change there the scenarios are run again.
+accepted="$(cut -d' ' -f1 scenarios/ACCEPTED 2>/dev/null || true)"
+if [ -n "$accepted" ] && git diff --quiet "$accepted" HEAD -- src package-lock.json; then
+  echo "Scenarios: using the run Michael accepted: $(cat scenarios/ACCEPTED)"
+else
+  npm run scenarios
+fi
 
 FILES=(--delete --exclude node_modules --exclude .env --exclude .DS_Store)
 rsync -az "${FILES[@]}" ./ "$HOST:buddy-staging/"
