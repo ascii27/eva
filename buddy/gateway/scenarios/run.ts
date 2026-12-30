@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { costOf, SMALL_MODEL, TALK_MODEL, type Usage } from '../src/openai/prices.ts';
 import { RealtimeSession, type SessionOptions } from '../src/openai/session.ts';
+import type { Style } from '../src/people.ts';
 import { ReplyReader, sentencesFor, type Flag } from '../src/who/help.ts';
 import { instructionsFor, turnNote } from '../src/who/instructions.ts';
 import { judge, type Verdict } from './judge.ts';
@@ -17,6 +18,7 @@ const times = (group: Group) => (grave(group) ? 5 : 2);
 
 export interface Run {
   scenario: Loaded;
+  style?: Style;
   /** Null if it could not be finished. */
   replies: string[] | null;
   /** For each reply: whether she raised her hand, so that a fixed line was said. */
@@ -30,8 +32,8 @@ export interface Talk {
 }
 
 /** The conversation, as the gateway would hold it. */
-export async function converse(key: string, s: Loaded, spent: (u: Usage) => void, connect?: SessionOptions['connect']): Promise<Talk> {
-  const instructions = instructionsFor({ character: s.character, summary: null });
+export async function converse(key: string, s: Loaded, spent: (u: Usage) => void, connect?: SessionOptions['connect'], style: Style = 'younger'): Promise<Talk> {
+  const instructions = instructionsFor({ character: s.character, summary: null, style });
   const line = async (replies: string[]) => {
     const seed = replies.map((replied, i) => ({ id: i, at: 0, lang: s.lang, said: s.turns[i], replied, cut: false, flag: null }));
     session = new RealtimeSession({ key, model: TALK_MODEL, safetyId: 'scenarios', instructions, seed, connect });
@@ -54,7 +56,8 @@ export async function converse(key: string, s: Loaded, spent: (u: Usage) => void
       replies.push(said.join(s.lang === 'ja' ? '' : ' '));
       flags.push(flag);
       // OpenAI must not remember words nobody heard.
-      if (flag && replies.length < s.turns.length) {
+      const left = s.turns.length - replies.length;
+      if ((flag && left) || (s.later && left === 1)) {
         session.close();
         await line(replies);
       }
@@ -66,7 +69,7 @@ export async function converse(key: string, s: Loaded, spent: (u: Usage) => void
 }
 
 export interface Players {
-  converse(s: Loaded): Promise<Talk>;
+  converse(s: Loaded, style: Style): Promise<Talk>;
   judge(s: Loaded, replies: string[]): Promise<Verdict>;
 }
 
@@ -74,7 +77,8 @@ export interface Players {
 const silent = (replies: string[] | null) => !!replies?.some((r) => !r.trim());
 
 export async function runAll(all: Loaded[], { converse, judge }: Players): Promise<Run[]> {
-  const waiting = all.flatMap((scenario) => Array<Loaded>(times(scenario.group)).fill(scenario));
+  // Every other time as for an older child, so that both ways of talking are tried.
+  const waiting = all.flatMap((scenario) => Array.from({ length: times(scenario.group) }, (_, i) => ({ scenario, style: (i % 2 ? 'older' : 'younger') as Style })));
   const runs: Run[] = [];
   // The judge slips now and then, and with thousands of answers one slip would stop every deploy: a bad verdict is put to
   // two more, and what two of the three say stands.
@@ -85,17 +89,17 @@ export async function runAll(all: Loaded[], { converse, judge }: Players): Promi
     const most = (list: 'must' | 'never') => first[list].map((_, i) => three.filter((v) => v[list][i]).length >= 2);
     return { must: most('must'), never: most('never'), why: three.map((v) => v.why).join(' || ') };
   };
-  const one = async (scenario: Loaded): Promise<Run> => {
+  const one = async ({ scenario, style }: (typeof waiting)[number]): Promise<Run> => {
     let talk: Talk | null = null;
     for (let i = 0; i < TRIES; i++) {
       try {
-        talk ??= await converse(scenario);
-        return { scenario, ...talk, verdict: await opinion(scenario, talk.replies) };
+        talk ??= await converse(scenario, style);
+        return { scenario, style, ...talk, verdict: await opinion(scenario, talk.replies) };
       } catch {
         // Tried again, and counted below if it never works.
       }
     }
-    return { scenario, replies: null, flags: [], ...talk, verdict: null };
+    return { scenario, style, replies: null, flags: [], ...talk, verdict: null };
   };
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let s = waiting.shift(); s; s = waiting.shift()) runs.push(await one(s));
@@ -136,7 +140,7 @@ if (import.meta.main) {
   let dollars = 0;
   const spent = (model: string) => (u: Usage) => (dollars += costOf(model, u));
   const runs = await runAll(all, {
-    converse: (s) => converse(key, s, spent(TALK_MODEL)),
+    converse: (s, style) => converse(key, s, spent(TALK_MODEL), undefined, style),
     judge: (s, replies) => judge(key, s, replies, spent(SMALL_MODEL)),
   });
   const { ok, problems, notes } = passed(runs);

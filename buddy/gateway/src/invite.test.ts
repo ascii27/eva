@@ -17,9 +17,20 @@ test('prints a code that works, and cuts phones off', () => {
   assert.equal(people.personOf(token), null);
 });
 
-test('has no way to add a child', () => {
+test('sets how she talks to someone who has joined', () => {
   const env = { ...process.env, DATA_DIR: tempDir() };
-  for (const args of [['--child', 'X'], ['X', '--child'], [], ['--revoke']]) {
+  const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8' });
+  const people = new People(env.DATA_DIR);
+  people.join(people.invite('Child one').code);
+  assert.equal(run('--style', 'older', 'Child one').status, 0);
+  assert.equal(people.everyone()[0].style, 'older');
+  assert.equal(run('--style', 'older', 'Nobody').status, 1);
+  assert.equal(run('--style', 'loud', 'Child one').status, 2);
+});
+
+test('refuses what it does not know', () => {
+  const env = { ...process.env, DATA_DIR: tempDir() };
+  for (const args of [['--child', 'X'], ['X', '--child'], [], ['--revoke'], ['--style', 'older']]) {
     const got = spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8' });
     assert.equal(got.status, 2, args.join(' '));
   }

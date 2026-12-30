@@ -36,7 +36,7 @@ function setup(o: Partial<ConversationOptions> = {}) {
   const sockets: FakeSocket[] = [];
   const opened: { seed: Turn[]; summary: string | null; character: string }[] = [];
   const c = new Conversation({
-    person: { id: 'aa11', label: 'Parent one', kind: 'adult' }, diary, spend, now, voice: null,
+    person: { id: 'aa11', label: 'Parent one', style: 'younger' }, diary, spend, now, voice: null,
     openSession: (s) => {
       opened.push(s);
       const instructions = 'rules';
