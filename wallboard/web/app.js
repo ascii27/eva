@@ -5,7 +5,8 @@
 // Test hooks (query string, combinable):
 //   ?mode=ambient|active|night   pin the resting view instead of following the clock
 //   ?time=21:45                  pretend it's this time (the clock still ticks)
-//   ?at=2026-12-24T23:40         pretend it's this date and time (the Santa tracker, a holiday)
+//   ?at=2026-12-24T23:40         pretend it's this date and time (the Santa tracker, a holiday,
+//                                New Year: ?at=2026-12-31T23:58 for the last minute and the party)
 //   ?debug=1                     show Silk's viewport size — DESIGN.md asks to confirm it
 //   ?eva=new                     replay Eva's new-message arrival a moment after load
 //                                (with the dummy message if nothing was pushed)
@@ -26,6 +27,8 @@ import { comingUp, shownAt } from './comingup.js';
 import { BIG, badgeUrl, garlandSvg, heroHtml, holidayOn, motifSvg } from './holiday.js';
 import { santaAt, words as santaWords } from './santa.js';
 import { nightHtml, sceneHtml, tileHtml as santaTile, tossGift, updateScene } from './santaview.js';
+import { newYearAt, renderCue, secondsLeft, words as nyWords } from './newyear.js';
+import { fortuneCol, ring as nyRing, sceneHtml as nySceneHtml, sceneKey as nySceneKey, tileHtml as nyTile, updateScene as nyUpdate } from './newyearview.js';
 import { WX_BACK_MS, nextWxFace, wxFace } from './wxface.js';
 import { WARN_MIN, wav, cueFor } from './chime.js';
 import { alarmOf, draftOf, editBody, isDefaultAlarm, shiftDay, shiftEnd, shiftStart, withEdits, withEditsOn, TIME_STEP } from './alarms.js';
@@ -175,7 +178,7 @@ let rotFresh = false;         // the next strip render fades the tile's content 
 const shownCountdown = () => shownAt(countdowns(), rotStep);
 
 function rotate() {
-  if (Date.now() < partyUntil || view !== 'ambient' || countdowns().length < 2 || santaNow()) return;
+  if (Date.now() < partyUntil || view !== 'ambient' || countdowns().length < 2 || santaNow() || nyNow()) return;
   const tile = document.querySelector('#amb-strip .sd-count');
   const swap = () => {
     if (Date.now() < partyUntil) return;           // tapped mid-fade: the party has the tile now
@@ -714,8 +717,10 @@ function strip() {
     return `<div class="strip-card sd-kid">${who(g.id, badge)}<div class="sd-dots">${dots}</div></div>`;
   });
   const santa = santaNow();
-  const cd = santa ? null : shownCountdown();
+  const ny = santa ? null : nyNow();
+  const cd = santa || ny ? null : shownCountdown();
   if (santa) out.push(santaTile(santaWords(santa, now().getTime())));
+  if (ny) out.push(nyTile(nyWords(ny, now().getTime())));
   if (cd) out.push(countTile(cd, Date.now() < partyUntil && partyKind === 'count', rotFresh));
   rotFresh = false;
   return out;
@@ -2085,6 +2090,131 @@ function drawSanta() {
   }
 }
 
+// ---- New Year (CLAUDE.md "New Year"; web/newyear.js, web/newyearview.js) ----------
+//
+// From 26 December to 3 January the countdown tile is New Year's: tap it for
+// the full screen (the shrine, midnight going round the world, everyone's
+// omikuji). At 23:59 on the 31st the full screen opens by itself for the last
+// minute, ticks the last ten seconds and plays the party at midnight. Bells
+// rung and fortunes drawn are kept in this browser, per year.
+
+const nyNow = () => newYearAt(now().getTime());
+const NY_OPEN_MS = 5 * 60_000;         // closes itself after this long untouched (never mid-countdown or mid-party)
+let nyTimer = null;
+let nyTab = 'shrine';
+let nyLastSec = 0;                     // the last of the final seconds that ticked
+const nyOpen = () => !$('newyear').hidden;
+
+function nyStore(year) {
+  try {
+    const s = JSON.parse(localStorage.getItem('wallboard.newyear') ?? 'null');
+    if (s?.year === year) return { year, bells: Number(s.bells) || 0, drawn: Array.isArray(s.drawn) ? s.drawn : [], auto: !!s.auto };
+  } catch {}
+  return { year, bells: 0, drawn: [], auto: false };
+}
+function nySave(st) { try { localStorage.setItem('wallboard.newyear', JSON.stringify(st)); } catch {} }
+
+const NY_SOUNDS = new Map();
+function nySound(name) {
+  if (q.get('sound') === 'off') return;
+  try {
+    let url = NY_SOUNDS.get(name);
+    if (!url) { url = URL.createObjectURL(new Blob([wav(renderCue(name))], { type: 'audio/wav' })); NY_SOUNDS.set(name, url); }
+    // A new gong rings over the last one, as a real bell would; other sounds stop whatever is playing.
+    if (name !== 'gong') playing?.pause();
+    const a = new Audio(url);
+    if (name !== 'gong') playing = a;
+    a.play().catch(() => {});
+  } catch {}
+}
+
+function openNy(tab = 'shrine') {
+  if (!nyNow()) return;
+  nyTab = tab;
+  $('newyear').hidden = false;
+  delete $('newyear').dataset.key;
+  drawNy();
+  holdNy();
+}
+function holdNy() {
+  clearTimeout(nyTimer);
+  nyTimer = setTimeout(() => {
+    const n = nyNow();
+    if (n && (n.phase === 'final' || n.phase === 'party')) holdNy();
+    else closeNy();
+  }, NY_OPEN_MS);
+}
+function closeNy() {
+  clearTimeout(nyTimer);
+  $('newyear').hidden = true;
+  $('newyear').innerHTML = '';
+  delete $('newyear').dataset.key;
+}
+function nyTabTo(tab) { nyTab = tab; drawNy(); }
+
+function nyRingBell() {
+  const n = nyNow();
+  if (!n) return;
+  nyRing($('newyear'));
+  if (n.phase === 'new' || n.phase === 'party') return nySound('suzu');
+  const st = nyStore(n.year);
+  st.bells += 1;
+  nySave(st);
+  nySound('gong');
+  nyUpdate($('newyear'), n, now().getTime(), st.bells);
+}
+
+function nyDraw(who) {
+  const n = nyNow();
+  if (!n) return;
+  const st = nyStore(n.year);
+  const col = document.querySelector(`#newyear .nf-col[data-who="${CSS.escape(who)}"]`);
+  if (!col) return;
+  const fresh = !st.drawn.includes(who);
+  if (fresh) { st.drawn.push(who); nySave(st); }
+  // A drawn slip, tapped again, draws again: the same fortune, shaken out of the box once more.
+  col.outerHTML = fortuneCol(who, n.year, ORDER.indexOf(who), true, true);
+  nySound('suzu');
+}
+
+/** Bring whatever shows New Year up to this second: the full screen, the night line, the last minute. */
+function drawNy() {
+  const n = nyNow();
+  const ms = now().getTime();
+  const el = $('newyear');
+  if (n) {
+    const st = nyStore(n.year);
+    // The last minute opens the full screen by itself, once a year: closing it is respected.
+    if (n.phase === 'final' && !st.auto) {
+      st.auto = true;
+      nySave(st);
+      if (!nyOpen()) openNy('shrine');
+    }
+    if (nyOpen()) {
+      const key = nySceneKey(n, nyTab);
+      if (el.dataset.key !== key) { el.innerHTML = nySceneHtml(n, nyTab, st.drawn); el.dataset.key = key; }
+      nyUpdate(el, n, ms, st.bells);
+      if (n.phase === 'final') {
+        const sec = secondsLeft(n.left);
+        if (sec <= 10 && sec !== nyLastSec) nySound('tick');
+        nyLastSec = sec;
+      } else if (n.phase === 'party' && nyLastSec) {
+        nyLastSec = 0;
+        if (ms - n.midnight < 5_000) nySound('fanfare');
+      }
+    }
+  } else if (nyOpen()) closeNy();
+
+  const line = $('night-ny');
+  if (view !== 'night' || !line) return;
+  line.hidden = !n;
+  if (n) {
+    const w = nyWords(n, ms);
+    const html = `<span>${esc(w.night)}</span><span class="sub">${esc(w.nightSub)}</span>`;
+    if (line.dataset.html !== html) { line.innerHTML = html; line.dataset.html = html; }
+  }
+}
+
 // Night burn-in: the block jumps somewhere new every 10 minutes.
 function moveNight() {
   const el = $('night-block');
@@ -2105,6 +2235,7 @@ function renderAll() {
   else if (view === 'active') { renderActive(); renderSheet(); }
   else if (view === 'night') renderNight();
   drawSanta();
+  drawNy();
   syncEva();
   // Eva's bubble takes its height in the right column only now, so measure again.
   if (view === 'active') fitWeekend();
@@ -2308,7 +2439,10 @@ function tick() {
     // Day/night handover happens on its own, but never yanks the active view from under a finger.
     if (view !== 'active' && view !== resting()) show(resting());
     else renderAll();
-  } else if (santaOpen() || view === 'night') drawSanta();
+  } else {
+    if (santaOpen() || view === 'night') drawSanta();
+    drawNy();
+  }
 }
 
 // ---- toast + undo ------------------------------------------------------------
@@ -2449,7 +2583,7 @@ async function cancelPayment(id) {
   }
 }
 
-$('stage').addEventListener('pointerdown', () => { if (view === 'active') armIdle(); if (santaOpen()) holdSanta(); });
+$('stage').addEventListener('pointerdown', () => { if (view === 'active') armIdle(); if (santaOpen()) holdSanta(); if (nyOpen()) holdNy(); });
 $('stage').addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
@@ -2459,6 +2593,11 @@ $('stage').addEventListener('click', (e) => {
     case 'santa': return openSanta();
     case 'santa-close': return closeSanta();
     case 'santa-gift': return tossGift($('santa'));
+    case 'ny': return openNy();
+    case 'ny-close': return closeNy();
+    case 'ny-tab': return nyTabTo(el.dataset.tab);
+    case 'ny-ring': return nyRingBell();
+    case 'ny-draw': return nyDraw(el.dataset.who);
     case 'alarm-off': return hideAlert();
     case 'week': return party('week', 'confetti');
     case 'weather': return rotateWeather();
@@ -2549,7 +2688,7 @@ function retryLater() {
 }
 
 // Someone is using the board: the active view (unless pinned), a sheet or a toast.
-const busy = () => sheet != null || santaOpen() || !$('toast').hidden || (view === 'active' && resting() !== 'active');
+const busy = () => sheet != null || santaOpen() || nyOpen() || !$('toast').hidden || (view === 'active' && resting() !== 'active');
 
 function watchLink() {
   const t = Date.now();
