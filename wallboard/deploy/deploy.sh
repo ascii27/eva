@@ -51,4 +51,5 @@ curl -fsS localhost:8080/healthz && echo
 REMOTE
 
 echo "Deployed to https://$HOST/"
-echo "Make sure the proxy targets 8080:  ssh exe.dev share port $VM 8080"
+echo "The public port is 8000 once Buddy's router is live (buddy/gateway/deploy/router.conf); until then, or if the router"
+echo "breaks, the board's own is 8080:  ssh exe.dev share port $VM 8080"

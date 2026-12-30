@@ -1,0 +1,14 @@
+[Unit]
+Description=Encrypted copy of Buddy's data
+
+[Service]
+Type=oneshot
+User=buddy
+Environment=DATA_DIR=/var/lib/buddy
+ExecStart=/usr/bin/bash /opt/buddy/deploy/backup.sh
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/buddy /var/backups/buddy

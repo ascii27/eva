@@ -13,6 +13,7 @@ import { lastTrouble, loadedVoice, loadVoice, tune, tuning, voiceState, type Voi
 import { mouthNow, say } from '../speech/say';
 import { recipeOf, VOICES, type Tuning } from '../speech/voices';
 import { lastRun, runEndurance, type Endurance } from './endurance';
+import { talkTimes } from './stats';
 import { helloFrom, replyTo } from './lines';
 
 /** The four poses the prototype's golden numbers were taken in, and every face. */
@@ -78,6 +79,7 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
   const [progress, setProgress] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [chosen, setChosen] = useState(loadedVoice);
+  const [talked] = useState(talkTimes.report);
   const [tuned, setTuned] = useState(tuning);
   const test = useRef<(Pick<Endurance, 'stop'> & Partial<Endurance>) | null>(null);
   const speech = useRef<{ stop(): void } | null>(null);
@@ -186,6 +188,8 @@ export function BenchScreen({ start = {}, onClose }: { start?: BenchStart; onClo
             {`She has no voice yet, so the test cannot start. Pick one below and wait for "ready".${lastTrouble() ? `\n${lastTrouble()}` : ''}`}
           </Text>
         )}
+        {talked && <Text style={styles.result}>{talked}</Text>}
+        {talked && <Chip label="Send the times" on={false} press={() => void Share.share({ message: talked }).catch(() => {})} />}
         {result && <Text style={styles.result}>{result}</Text>}
         {result && <Chip label="Send the numbers" on={false} press={() => void Share.share({ message: result }).catch(() => {})} />}
         {!progress && (

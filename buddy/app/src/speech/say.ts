@@ -29,9 +29,21 @@ const TICK_MS = 50;
 
 let speaking: Speaking | null = null;
 
+/** One voice at a time: whoever had the floor is silenced. */
+export function takeFloor(who: Speaking): void {
+  speaking?.stop();
+  speaking = who;
+}
+
 /** Says raw, silencing whatever was being said. No callback fires before this returns. */
 export function say(raw: string, on: SayHandlers): Speaking {
   speaking?.stop();
+  speaking = sayWithin(raw, on);
+  return speaking;
+}
+
+/** The same, for someone who has the floor already (live.ts). */
+export function sayWithin(raw: string, on: SayHandlers): Speaking {
   const { text, parts, cues } = parseScript(raw);
   const letters = [...text];
   /** When each letter has been said, in seconds. */
@@ -65,7 +77,6 @@ export function say(raw: string, on: SayHandlers): Speaking {
   const close = () => {
     over = true;
     clearInterval(timer);
-    if (speaking === self) speaking = null;
   };
 
   const start = () => {
@@ -110,7 +121,6 @@ export function say(raw: string, on: SayHandlers): Speaking {
     }
     show();
   }, TICK_MS);
-  speaking = self;
 
   let stalled = false;
   const handlers: KokoroSpeakHandlers = {
@@ -145,7 +155,8 @@ export function say(raw: string, on: SayHandlers): Speaking {
     silence = () => stopKokoro();
     speakWithKokoro(parts, handlers);
   };
-  const recording = chosenVoice() === 'buddy' ? recordingOf(text) : null;
+  // With no voice chosen she has her own; it needs no download.
+  const recording = (chosenVoice() ?? 'buddy') === 'buddy' ? recordingOf(text) : null;
   if (!recording) make();
   else {
     voiced = true;

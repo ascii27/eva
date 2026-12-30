@@ -1,7 +1,8 @@
-// The fixed lines she speaks until there is a model behind her. All of them are the prototype's (rig.js), its tokens
-// rewritten as [[...]] and its pauses left out.
+// The fixed lines. Her hellos, and the answers that only the bench still uses, are the prototype's (rig.js), its tokens
+// rewritten as [[...]] and its pauses left out. The rest is what she says when there is no answer to give.
 import { topicOf, type Topic } from '../behaviour/mood';
 import type { CharacterId } from '../character/types';
+import type { Lang, LineId } from '../gateway/wire';
 
 const HELLO: Record<CharacterId, string> = {
   luna: "[[face joy]]Hi! I'm Luna! [[wave]]Poke me, type to me, or hold the button to talk.",
@@ -31,7 +32,21 @@ const OTHER = [
   '[[face surprised]]Really? [[face joy]]I want to hear all about it!',
 ] as const;
 
-export const ALL_LINES: readonly string[] = [...Object.values(HELLO), ...Object.values(ANSWERS), ...OTHER];
+const FIXED: Record<LineId, Record<Lang, string>> = {
+  lost: { en: '[[face curious]]Hm, I lost you. Say it again?', ja: '[[face curious]]あれ、聞こえなくなっちゃった。もう一回言って？' },
+  asleep: { en: "[[face sleepy]]I can't wake up right now. Let's try again later!", ja: '[[face sleepy]]今はまだ起きられないみたい。またあとでね！' },
+  limit: { en: "[[face happy]]I've talked so much today! [[wave]]Let's chat again tomorrow.", ja: '[[face happy]]今日はいっぱいおしゃべりしたね。[[wave]]また明日話そう！' },
+  muddled: { en: '[[face shy]]Oops, I got muddled. Can you say that again?', ja: '[[face shy]]あれれ、こんがらがっちゃった。もう一回言ってくれる？' },
+};
+
+/** New ones go last: the recordings are numbered in this order. */
+export const ALL_LINES: readonly string[] = [
+  ...Object.values(HELLO), ...Object.values(ANSWERS), ...OTHER, ...Object.values(FIXED).flatMap((l) => [l.en, l.ja]),
+];
+
+export function fixedLine(id: LineId, lang: Lang): string {
+  return FIXED[id][lang];
+}
 
 export function helloFrom(id: CharacterId): string {
   return HELLO[id];

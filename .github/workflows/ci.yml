@@ -63,6 +63,25 @@ jobs:
       - run: npm run lint
       - run: npx jest --ci
 
+  # Buddy's gateway: a Node project like the wallboard. The risk scenarios cost money and need a key, so they run in the
+  # deploy, not here.
+  buddy-gateway:
+    name: Buddy gateway (typecheck + node:test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: buddy/gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: buddy/gateway/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   # hermes-side scripts (standard library only), run on the hermes host.
   hermes:
     name: hermes scripts (unittest)

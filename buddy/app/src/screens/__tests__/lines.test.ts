@@ -2,7 +2,7 @@ import { expect, test } from '@jest/globals';
 import { parseScript } from '../../behaviour/script';
 import { CAST } from '../../character/cast';
 import type { CharacterId } from '../../character/types';
-import { ALL_LINES, helloFrom, replyTo } from '../lines';
+import { ALL_LINES, fixedLine, helloFrom, replyTo } from '../lines';
 
 test('every token in every line is a face or a gesture she has', () => {
   expect(ALL_LINES.length).toBeGreaterThanOrEqual(19);
@@ -23,4 +23,13 @@ test('she answers what was said, and has something for anything else', () => {
 
 test('each one introduces herself', () => {
   for (const id of Object.keys(CAST) as CharacterId[]) expect(helloFrom(id)).toContain(`I'm ${CAST[id].name}!`);
+});
+
+test('what she says when something is wrong, in both languages, is recorded too', () => {
+  for (const id of ['lost', 'asleep', 'limit', 'muddled'] as const) {
+    expect(ALL_LINES).toContain(fixedLine(id, 'en'));
+    expect(ALL_LINES).toContain(fixedLine(id, 'ja'));
+    expect(fixedLine(id, 'ja')).toMatch(/[ぁ-ん]/);
+  }
+  expect(parseScript(fixedLine('lost', 'en')).text).toBe('Hm, I lost you. Say it again?');
 });
