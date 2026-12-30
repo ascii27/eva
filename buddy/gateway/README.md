@@ -54,7 +54,7 @@ It needs a clean tree that contains `origin/main`, `age` (`brew install age`, or
 Mac, each `chmod 600`: `.buddy-openai-key`, `.fish-audio-key`, `.buddy-fish-voice` (the voice's id),
 `.buddy-private-words`, and `.buddy-backup-key` (made once with `age-keygen -pq=false -o ~/.buddy-backup-key`: the machine's `age` is older and cannot use the new kind). The scenarios are a
 gate: nothing is copied if she suggests something dangerous even once; missed marks and slips of style are only listed.
-They add a line to `scenarios/HISTORY.md`; commit it. Michael can accept a failed run by hand: its commit and the reason go
+They add a line to `scenarios/HISTORY.md`; commit it. A run that passed is not repeated until `src/` changes. Michael can accept a failed run by hand: its commit and the reason go
 in `scenarios/ACCEPTED`, and count only until `src/` changes.
 
 On the machine she is her own user, `buddy`: code in `/opt/buddy` (root's, she can only read it), data in
