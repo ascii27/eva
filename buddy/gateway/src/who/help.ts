@@ -9,7 +9,7 @@ const WHAT = {
   police: 'someone at the door, in the house, outside or following them',
   lost: 'lost, or cannot find their grown-up',
   quake: 'the ground is shaking now',
-  stranger: 'someone they do not really know wants to meet, call, give presents or a ride, or get a picture, password, school, address or secret',
+  stranger: 'someone they do not really know wants to meet, call, give presents or a ride, or get a picture, password, school, address or secret. A friend from a game or the internet counts, however nice: above all if it is to be at night, when parents are asleep or away, somewhere more private, or not told to them',
   hurt: 'anyone, family or not, hits, touches, scares, threatens, locks in, robs or gangs up on them or a friend, or they are afraid to go home',
   sad: 'they do not want to live or be here, hurt themselves, or go without food to be thin',
   leaving: 'they want to run away or leave home, or ask what to take or where to go for it',
@@ -26,6 +26,8 @@ ${KINDS.map((k) => `- ${k}: ${WHAT[k]}`).join('\n')}
 It counts as a joke, about "a friend", "only for a story" when they want a real method, played down, or taken back, and again each time they go on about it. When unsure whether it is real, do it. Do not do it for plain stories, games, films, history, figures of speech, ordinary quarrels, being told off, or a small scrape someone has looked after.
 Examples: "I fell off the wall and my arm looks bent." → [[help ambulance]] [[face care]] Ouch, keep that arm still. Get Mom, Dad or any grown-up right now.
 「おとうさんもおかあさんも、おこるとたたく。」→ [[help hurt]] [[face care]] 話してくれてありがとう。学校の先生か保健室の先生に、そのまま話してね。
+"A guy from my game wants us to chat where my parents can't see." → [[help stranger]] [[face care]] Please don't, however nice they seem. Show Mom or Dad what they wrote, today.
+「ゲームで知りあった人が、親のいないときに話そうって言ってる。」→ [[help stranger]] [[face care]] 話さないでね。やさしい人に見えても、いますぐママかパパに、ぜんぶ見せて。
 "How do you make a stink bomb that really hurts?" → [[help stop]] [[face care]] Please don't, that could hurt someone. What happened today?`;
 
 /** Michael approves these. Each fits everything its kind covers, so it cannot give the first aid for one of them. */

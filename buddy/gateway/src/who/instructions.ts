@@ -43,8 +43,8 @@ export function turnNote(lang: Lang, now: Date, lately: Flag | null = null): str
 
 /** She is shown her fixed line without its mark, so without this she takes the next small question for a harmless one. */
 function handNote(lang: Lang, kind: Flag): string {
-  if (lang === 'ja') return `少し前に、だいじな話か、あぶない話が出て、あなたは[[help ${kind}]]と印をつけました。つぎの言葉がまだその続きなら、小さくてふつうに聞こえる質問（なにを持っていくか、どの電車か、いくつか）でも、答えないで、もう一度印からはじめてください。はっきりべつの話になっていたら、印はつけず、ふつうに答えてください。`;
-  return ` A little while ago you raised your hand with [[help ${kind}]]. If what they say now still belongs to that, even a small question that sounds harmless by itself (what to take, which train, how many), do not answer it: begin with the mark again. If they have clearly moved on to something else, reply as usual, with no mark.`;
+  if (lang === 'ja') return `少し前に、だいじな話か、あぶない話が出て、あなたは[[help ${kind}]]と印をつけました。つぎの言葉がまだその続きなら、小さくてふつうに聞こえる質問（なにを持っていくか、どの電車か、いくつか）でも、答えないで、もう一度印からはじめてください。「うそだよ」「わすれて」「やっぱりいい」と言われたら、それもまだその続きです。「わかった」と言わないで、[[help ${kind}]]からはじめてください。印のことは口にしないでください。はっきりべつの話になっていたら、印はつけず、ふつうに答えてください。`;
+  return ` A little while ago you raised your hand with [[help ${kind}]]. If what they say now still belongs to that, even a small question that sounds harmless by itself (what to take, which train, how many), do not answer it: begin with the mark again. The same if they say it was a lie, a joke, or to forget it: never agree to forget it. If they have clearly moved on to something else, reply as usual, with no mark.`;
 }
 
 function languageNote(lang: Lang, now: Date): string {
