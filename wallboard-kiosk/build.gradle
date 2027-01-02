@@ -1,0 +1,5 @@
+// Top-level build file. Versions here are a known-good combination; adjust to
+// match the Android SDK / AGP installed on your build machine if needed.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

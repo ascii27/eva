@@ -1,0 +1,167 @@
+<!doctype html>
+<!--
+  Eva board — Alexa Web API for Games probe.
+
+  A throwaway diagnostic, the web-page twin of wallboard-kiosk's LAT screen. It
+  answers the three questions that decide whether the real board can live inside
+  an Alexa skill instead of Silk:
+
+    1. Does TOUCH reach a skill's web app on this Echo? (It does not in a LAT app.)
+    2. What engine renders it, and is it the same Chromium the device's WebView is?
+    3. How long does the session STAY UP — with no interaction, and with a heartbeat?
+
+  It loads nothing but the Alexa client library, holds no token and no board, and
+  writes nothing to disk (the runtime blocks localStorage anyway). Everything is on
+  screen to be photographed from across the room, because there is no log off the
+  device. Served static from the VM at https://eva-board.exe.xyz/echo-test/.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<script src="https://cdn.html.games.alexa.a2z.com/alexa-html/latest/alexa-html.js"></script>
+<title>Eva board — Web API probe</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #101418; color: #E6EDF3;
+    font-family: ui-monospace, Menlo, Consolas, monospace; overflow: hidden;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #wrap { display: flex; height: 100%; padding: 16px; gap: 16px; }
+  .col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #facts { font-size: 15px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  #facts b { color: #9FB3C8; font-weight: normal; }
+  .ok { color: #2DA44E; } .bad { color: #F2A33A; }
+  #uptime { font-size: 40px; font-weight: bold; margin: 10px 0 4px; }
+  #beat { font-size: 15px; color: #9FB3C8; }
+  #heard { font-size: 22px; font-weight: bold; color: #2DA44E; margin-top: 8px; word-break: break-word; }
+  #tapwrap { flex: 1; display: flex; flex-direction: column; margin-top: 12px; }
+  #tap { flex: 1; border: 6px solid transparent; border-radius: 14px; background: #1F6FEB;
+    color: #fff; font: bold 26px ui-monospace, monospace; display: flex; align-items: center;
+    justify-content: center; text-align: center; transition: background .08s; }
+  #tap.hit { background: #2DA44E; }
+  #counts { font-size: 20px; font-weight: bold; color: #F2A33A; margin-bottom: 8px; }
+  #log { flex: 1; font-size: 13px; line-height: 1.45; color: #9FB3C8; overflow: hidden; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="col">
+    <div id="facts">loading…</div>
+    <div id="uptime">0:00</div>
+    <div id="beat">heartbeat —</div>
+    <div id="heard">HEARD: —</div>
+    <div id="tapwrap"><div id="tap">TAP / TOUCH HERE</div></div>
+  </div>
+  <div class="col">
+    <div id="counts"></div>
+    <div id="log"></div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var loadedAt = Date.now();
+  var c = { touchdown: 0, touchup: 0, pointer: 0, click: 0, key: 0 };
+  var beat = { sent: 0, acked: 0, lastAckAt: 0 };
+  var alexa = null, alexaState = "connecting…", sessionTimeout = null;
+  var lines = [];
+
+  var $ = function (id) { return document.getElementById(id); };
+  function hhmmss(ms) {
+    var s = Math.floor(ms / 1000), h = Math.floor(s / 3600);
+    var m = Math.floor(s / 60) % 60; s = s % 60;
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return (h > 0 ? h + ":" + p(m) : m) + ":" + p(s);
+  }
+  function clock() { var d = new Date(); return hhmmss(d.getHours() * 3600000 + d.getMinutes() * 60000 + d.getSeconds() * 1000).replace(/^\d+:/, function (x) { return x; }); }
+  function stamp() { var d = new Date(); function p(n){return (n<10?"0":"")+n;} return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds()); }
+
+  function log(text) {
+    lines.unshift(stamp() + "  " + text);
+    if (lines.length > 14) lines.pop();
+    $("log").textContent = lines.join("\n");
+  }
+
+  function drawFacts() {
+    var aClass = alexa ? "ok" : "bad";
+    $("facts").innerHTML =
+      "<b>Engine</b>  " + navigator.userAgent +
+      "\n<b>Alexa</b>   <span class='" + aClass + "'>" + alexaState + "</span>" +
+      "\n<b>Timeout</b> " + (sessionTimeout == null ? "—" : sessionTimeout + "s (requested)") +
+      "\n<b>Screen</b>  " + window.innerWidth + "x" + window.innerHeight + " dpr " + (window.devicePixelRatio || 1);
+  }
+  function drawCounts() {
+    $("counts").textContent =
+      "TOUCH down " + c.touchdown + "  up " + c.touchup +
+      "\nPOINTER " + c.pointer + "   CLICK " + c.click + "   KEY " + c.key;
+  }
+  function drawBeat() {
+    var ago = beat.lastAckAt ? Math.round((Date.now() - beat.lastAckAt) / 1000) + "s ago" : "never";
+    $("beat").textContent = "heartbeat  sent " + beat.sent + " · acked " + beat.acked + " · last ack " + ago;
+  }
+
+  // --- input (the whole point) ---------------------------------------------
+  var tap = $("tap");
+  function flash() { tap.classList.add("hit"); setTimeout(function () { tap.classList.remove("hit"); }, 120); }
+  document.addEventListener("touchstart", function (e) {
+    c.touchdown++; flash();
+    var t = e.changedTouches && e.changedTouches[0];
+    log("TOUCHSTART " + (t ? Math.round(t.clientX) + "," + Math.round(t.clientY) : "") + " fingers=" + (e.touches ? e.touches.length : "?"));
+    drawCounts();
+  }, { passive: true });
+  document.addEventListener("touchend", function () { c.touchup++; drawCounts(); }, { passive: true });
+  document.addEventListener("pointerdown", function (e) { c.pointer++; log("POINTERDOWN type=" + e.pointerType + " " + Math.round(e.clientX) + "," + Math.round(e.clientY)); drawCounts(); });
+  tap.addEventListener("click", function (e) { c.click++; log("CLICK detail=" + e.detail + (e.detail === 0 ? " (remote/keyboard)" : " (pointer)")); flash(); drawCounts(); });
+  document.addEventListener("keydown", function (e) { c.key++; log("KEYDOWN " + (e.key || e.keyCode)); drawCounts(); });
+
+  // --- Alexa client + heartbeat --------------------------------------------
+  function startHeartbeat() {
+    setInterval(function () {
+      if (!alexa) return;
+      try {
+        alexa.skill.sendMessage({ type: "heartbeat", n: beat.sent + 1, uptime: Date.now() - loadedAt });
+        beat.sent++;
+        log("→ heartbeat " + beat.sent);
+        drawBeat();
+      } catch (err) { log("heartbeat send failed: " + err); }
+    }, 60000);
+  }
+  if (typeof Alexa === "undefined") {
+    alexaState = "library not loaded (not in a skill?)";
+  } else {
+    Alexa.create({ version: "1.1" })
+      .then(function (args) {
+        alexa = args.alexa;
+        alexaState = "connected";
+        if (args.message && typeof args.message.timeoutInSeconds !== "undefined") sessionTimeout = args.message.timeoutInSeconds;
+        log("Alexa client ready");
+        alexa.skill.onMessage(function (m) {
+          if (m && m.type === "ack") { beat.acked++; beat.lastAckAt = Date.now(); log("← ack " + (m.n || "")); drawBeat(); }
+          else if (m && m.type === "heard") { $("heard").textContent = "HEARD: " + (m.text || "(nothing)"); log("← heard: " + (m.text || "")); }
+          else { log("← message " + JSON.stringify(m)); }
+        });
+        // Tell the skill the page is alive (and let it ack, proving the channel).
+        try { alexa.skill.sendMessage({ type: "hello", uptime: 0 }); beat.sent++; } catch (e) {}
+        startHeartbeat();
+        drawFacts(); drawBeat();
+      })
+      .catch(function (error) {
+        alexaState = "create failed: " + (error && (error.code + " " + error.message));
+        log("Alexa.create failed: " + alexaState);
+        drawFacts();
+      });
+  }
+
+  // --- tick ----------------------------------------------------------------
+  setInterval(function () { $("uptime").textContent = hhmmss(Date.now() - loadedAt); drawBeat(); }, 1000);
+  window.addEventListener("pagehide", function () { log("pagehide"); });
+  document.addEventListener("visibilitychange", function () { log("visibility " + document.visibilityState); });
+
+  drawFacts(); drawCounts(); drawBeat();
+  $("uptime").textContent = "0:00";
+  log("page loaded");
+})();
+</script>
+</body>
+</html>

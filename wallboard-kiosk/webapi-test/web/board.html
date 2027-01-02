@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Eva Board</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+    #board { border: 0; width: 100vw; height: 100vh; display: block; }
+    /* Tiny corner status; the board fills everything else. Harmless if it peeks. */
+    #status { position: fixed; left: 6px; bottom: 4px; z-index: 2;
+              font: 11px ui-monospace, monospace; color: #35485c; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <!--
+    Eva board — Web API for Games wrapper (SPIKE, throwaway).
+    Runs the Alexa session heartbeat (keeps the skill alive past the idle cap) and
+    shows the real board in a full-screen, same-origin iframe. It does NOT hold the
+    board's enrollment token: it asks the skill for the board URL via a 'hello'
+    message, and the skill replies with the token-bearing URL (server-side env var).
+  -->
+  <iframe id="board" allow="autoplay; fullscreen; camera; microphone"></iframe>
+  <div id="status">starting…</div>
+  <script src="https://cdn.html.games.alexa.a2z.com/alexa-html/latest/alexa-html.js"></script>
+  <script>
+    (function () {
+      var statusEl = document.getElementById('status');
+      var board = document.getElementById('board');
+      var alexa = null, beats = 0;
+      function status(s) { statusEl.textContent = s; }
+
+      function applyConfig(m) {
+        if (m && m.type === 'config' && m.boardUri && board.src !== m.boardUri) {
+          board.src = m.boardUri;
+          status('board loaded ' + new Date().toLocaleTimeString());
+        }
+      }
+
+      function heartbeat() {
+        if (!alexa) return;
+        beats++;
+        try { alexa.skill.sendMessage({ type: 'heartbeat', n: beats }); } catch (e) {}
+      }
+
+      if (typeof Alexa === 'undefined') { status('alexa sdk did not load'); return; }
+
+      Alexa.create({ version: '1.1' })
+        .then(function (args) {
+          alexa = args.alexa;
+          status('connected; requesting board…');
+          alexa.skill.onMessage(function (m) { applyConfig(m); });
+          applyConfig(args.message);               // in case Start data arrives here
+          alexa.skill.sendMessage({ type: 'hello' }); // primary request for the URL
+          setInterval(heartbeat, 60000);
+        })
+        .catch(function (e) { status('alexa error: ' + e); });
+    })();
+  </script>
+</body>
+</html>

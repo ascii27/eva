@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release signing. Copy keystore.properties.example to keystore.properties (gitignored)
+// and fill it in. Without it the release APK is built unsigned, and LAT rejects that.
+def keystoreFile = rootProject.file('keystore.properties')
+def keystore = new Properties()
+if (keystoreFile.exists()) {
+    keystoreFile.withInputStream { keystore.load(it) }
+} else {
+    logger.warn('No keystore.properties: the release APK will be UNSIGNED.')
+}
+
+android {
+    namespace 'xyz.exe.evaboard.kiosk'
+    // compileSdk can be newer than the device; targetSdk stays at 28 to match
+    // Fire OS (Android 9) on the 1st-gen Echo Show 15 and avoid newer restrictions.
+    compileSdk 34
+
+    defaultConfig {
+        // This applicationId must match the app you register for LAT in the
+        // Amazon Developer Console. Change it there and here together.
+        applicationId 'xyz.exe.evaboard.kiosk'
+        minSdk 28
+        targetSdk 28
+        versionCode 1
+        versionName '0.1'
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            release {
+                storeFile file(keystore.getProperty('storeFile'))
+                storePassword keystore.getProperty('storePassword')
+                keyAlias keystore.getProperty('keyAlias')
+                keyPassword keystore.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.findByName('release')
+        }
+    }
+
+    lint {
+        // A Google Play rule. This goes to Amazon, for a device that is API 28.
+        disable 'ExpiredTargetSdkVersion'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Intentionally none — plain framework WebView, no AndroidX, smallest APK.
+}

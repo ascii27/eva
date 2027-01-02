@@ -1,0 +1,14 @@
+# Build output
+build/
+.gradle/
+local.properties
+
+# Signing — never commit keystores or the board token
+*.jks
+*.keystore
+signing/
+keystore.properties
+
+# IDE
+.idea/
+*.iml
