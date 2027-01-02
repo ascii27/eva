@@ -21,6 +21,13 @@ const http = require('http');
 
 const PORT = process.env.PORT || 8090;
 const WEB_APP_URI = process.env.EVA_WEB_URI || 'https://eva-board.exe.xyz/echo-test/index.html';
+// Spike: load the real board through a wrapper that runs the heartbeat and shows
+// the board in a full-screen iframe. EVA_LAUNCH=board points the skill at it.
+const BOARD_APP_URI = process.env.EVA_BOARD_APP_URI || 'https://eva-board.exe.xyz/echo-test/board.html';
+// The board's enrollment URL *with its token*. Set server-side (systemd env), never
+// in any static file or the repo. Delivered only to our own Echo, via the skill.
+const BOARD_URI = process.env.EVA_BOARD_URI || '';
+const LAUNCH = process.env.EVA_LAUNCH || 'board'; // 'board' (real board) | 'diag' (test page)
 const TIMEOUT_SECONDS = 300; // a device may honour up to 1800, or clamp lower.
 const PINNED_SKILL_ID = process.env.EVA_SKILL_ID || null;
 
@@ -56,14 +63,18 @@ function buildResponse(env) {
     if (!htmlSupported(env)) {
       return speak('This device cannot show the web test. Try it on the Echo Show.', true);
     }
+    const board = LAUNCH === 'board';
+    const uri = board ? BOARD_APP_URI : WEB_APP_URI;
     return envelope({
-      outputSpeech: { type: 'PlainText', text: 'Opening the Eva board test. Say something and I will show it on screen.' },
-      reprompt: { outputSpeech: { type: 'PlainText', text: 'Say a phrase and I will show what I heard.' } },
+      outputSpeech: { type: 'PlainText', text: board ? 'Opening the Eva board.' : 'Opening the Eva board test. Say something and I will show it on screen.' },
+      reprompt: board ? undefined : { outputSpeech: { type: 'PlainText', text: 'Say a phrase and I will show what I heard.' } },
       directives: [
         {
           type: 'Alexa.Presentation.HTML.Start',
-          data: { timeoutInSeconds: TIMEOUT_SECONDS },
-          request: { uri: WEB_APP_URI, method: 'GET' },
+          // The wrapper also asks for this via a 'hello' message; sent here too in
+          // case the runtime delivers Start data as Alexa.create's message.
+          data: board ? { type: 'config', boardUri: BOARD_URI } : { timeoutInSeconds: TIMEOUT_SECONDS },
+          request: { uri: uri, method: 'GET' },
           configuration: { timeoutInSeconds: TIMEOUT_SECONDS },
         },
       ],
@@ -76,6 +87,14 @@ function buildResponse(env) {
   if (type === 'Alexa.Presentation.HTML.Message') {
     const msg = env.request.message || {};
     log('web->skill message:', JSON.stringify(msg));
+    // The wrapper asks for the board URL on load; reply with the token-bearing URI.
+    if (msg.type === 'hello') {
+      if (!BOARD_URI) log('WARN: hello received but EVA_BOARD_URI is unset');
+      return envelope({
+        directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'config', boardUri: BOARD_URI } }],
+        shouldEndSession: false,
+      });
+    }
     return envelope({
       directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'ack', n: msg.n || 0 } }],
       shouldEndSession: false,
