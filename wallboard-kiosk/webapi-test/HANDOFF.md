@@ -6,10 +6,9 @@ with **"Alexa, open eva board"**. Everything is under `wallboard-kiosk/webapi-te
 Why a skill: an app sideloaded with LAT gets no touch, and root/downgrade is closed on this
 firmware. Amazon's Web API for Games runtime gives a full-screen page with touch.
 
-> **Keep the skill ID out of this public repo.** The endpoint does not verify Amazon's request
-> signature; it only checks the skill ID. Anyone who sends a `hello` with that ID gets the board URL
-> back *with its token*. Find the ID with `ask smapi list-skills-for-vendor`. Real signature
-> verification is the first item under "Next".
+> Every request must carry Amazon's signature (`skill/endpoint/verify.js`) and our skill ID. Before
+> that check, the ID alone was enough to get the board URL *with its token*. It no longer is, but
+> there is still no reason to put the ID in this public repo: `ask smapi list-skills-for-vendor`.
 
 ## How it works
 1. Launch: the endpoint answers with `Alexa.Presentation.HTML.Start`, pointing at `web/board.html`.
@@ -22,6 +21,8 @@ firmware. Amazon's Web API for Games runtime gives a full-screen page with touch
   `echo-skill`, behind nginx `/echo-skill/`. The skill ID and board URL come from systemd drop-ins.
 - **Pages:** `/var/www/echo-test/` on the VM, from `web/`. `EVA_LAUNCH=diag` opens the test page.
 - **Skill:** "Eva Wallboard", development stage, managed with the ASK CLI (already signed in).
+- **Deploying the endpoint:** copy `server.js` **and** `verify.js`, then restart `echo-skill`. To try a
+  change to the signature check safely, set `EVA_VERIFY=log` first: it reports what it would refuse.
 - **Logs:** `sudo journalctl -u echo-skill`. Each launch logs a `caller:` line with the locale, the
   end of the device ID, and whether it can show web pages. Redact `key=` when printing nginx logs.
 
@@ -50,8 +51,8 @@ firmware. Amazon's Web API for Games runtime gives a full-screen page with touch
   `en-US.json` has `CaptureIntent`; the live skill does not.
 
 ## Next
-1. Verify Amazon's request signature in the endpoint.
-2. Read the logs after a night: did it drop, when, and with what reason?
-3. If it drops, find a way to reopen it (an Alexa routine is untested).
+1. Read the logs after a night: did it drop, when, and with what reason?
+2. If it drops, find a way to reopen it (an Alexa routine is untested).
+3. Ask for a longer timeout than 300 s: fewer heartbeats, so fewer pulses.
 4. Maybe a home-screen widget for tap-to-open. It still launches this skill, and whether a
    development-stage skill's widget shows in the gallery is unverified.

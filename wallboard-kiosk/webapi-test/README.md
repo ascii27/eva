@@ -103,9 +103,8 @@ Alexa console when done. None of this is part of the board or buddy deploys.
 - The VM changes are two nginx locations — `/echo-test/` (static page) and `/echo-skill/`
   (proxy to the `echo-skill` systemd service on `127.0.0.1:8090`) — plus that service.
   None of it touches the board's Node server (`:8080`), buddy (`:8700`), or either deploy.
-- The endpoint skips full Alexa request-signature verification (a certification
-  requirement, not needed for a private dev test); it pins the skill id once `EVA_SKILL_ID`
-  is set. That's why it's throwaway — don't leave it running.
+- The endpoint checks Amazon's signature on every request (`skill/endpoint/verify.js`), and
+  the skill id once `EVA_SKILL_ID` is set. Run its tests with `node --test` in that folder.
 - TLS is terminated by the exe.dev edge and proxied to nginx on `:8000`, so the page is
   reachable over the valid edge certificate the Echo already trusts.
 - Alexa client library: `https://cdn.html.games.alexa.a2z.com/alexa-html/latest/alexa-html.js`.
