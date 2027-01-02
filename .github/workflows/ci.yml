@@ -44,6 +44,20 @@ jobs:
       - run: npm run typecheck
       - run: node --experimental-test-coverage --test 'server/**/*.test.ts' 'web/**/*.test.js'
 
+  # The Echo Show skill's endpoint: plain Node, nothing to install. It guards the board's token.
+  echo-skill:
+    name: Echo skill endpoint (node:test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wallboard-kiosk/webapi-test/skill/endpoint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test
+
   # Buddy, the girls' app, is its own Expo project (root jest, tsc and Metro exclude it).
   buddy-app:
     name: Buddy app (typecheck + lint + jest)

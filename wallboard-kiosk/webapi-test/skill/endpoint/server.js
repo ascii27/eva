@@ -9,16 +9,15 @@
  * Its whole job: on LaunchRequest, tell the Echo to open the diagnostic web page
  * full-screen and keep the session open; ack the page's heartbeat so the page can
  * show the channel is live. With EVA_LAUNCH=board it also hands the page the board's
- * URL, token included, so treat the skill id as a secret: it is the only check here.
+ * URL, token included, so a request that fails the checks below never gets that far.
  *
- * THROWAWAY. It does NOT do full Alexa request-signature verification (that is a
- * certification requirement, not needed for a private dev test). As a light guard
- * it pins the skill id once EVA_SKILL_ID is set; until then it logs the id it sees
- * and answers anyway, so the first launch works. Don't leave it running; the
- * project README has the revert.
+ * Every request must carry Amazon's signature (verify.js) and, once EVA_SKILL_ID is
+ * set, our skill id: the signature proves it came from Alexa, the id that it came from
+ * our skill. EVA_VERIFY=log only reports what it would refuse.
  */
 'use strict';
 const http = require('http');
+const { createVerifier } = require('./verify');
 
 const PORT = process.env.PORT || 8090;
 const WEB_APP_URI = process.env.EVA_WEB_URI || 'https://eva-board.exe.xyz/echo-test/index.html';
@@ -31,6 +30,7 @@ const BOARD_URI = process.env.EVA_BOARD_URI || '';
 const LAUNCH = process.env.EVA_LAUNCH || 'board'; // 'board' (real board) | 'diag' (test page)
 const TIMEOUT_SECONDS = 300; // a device may honour up to 1800, or clamp lower.
 const PINNED_SKILL_ID = process.env.EVA_SKILL_ID || null;
+const VERIFY_ONLY_LOGS = process.env.EVA_VERIFY === 'log'; // anything else enforces
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -148,7 +148,7 @@ function buildResponse(env) {
   return envelope({}); // no shouldEndSession: it would open the microphone
 }
 
-const server = http.createServer((req, res) => {
+const createServer = ({ verify = createVerifier() } = {}) => http.createServer((req, res) => {
   if (req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('eva board test skill endpoint — POST Alexa requests here\n');
@@ -159,15 +159,31 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  let body = '';
+  // Kept as bytes: the signature is over exactly what was sent.
+  const chunks = [];
+  let size = 0;
   req.on('data', (d) => {
-    body += d;
-    if (body.length > 256 * 1024) req.destroy();
+    chunks.push(d);
+    size += d.length;
+    if (size > 256 * 1024) req.destroy();
   });
-  req.on('end', () => {
+  req.on('end', async () => {
+    const body = Buffer.concat(chunks);
+    try {
+      await verify(req.headers, body);
+      if (VERIFY_ONLY_LOGS) log('signature ok');
+    } catch (e) {
+      log(VERIFY_ONLY_LOGS ? 'WOULD REFUSE:' : 'REFUSED:', e.message);
+      if (!VERIFY_ONLY_LOGS) {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('bad request');
+        return;
+      }
+    }
+
     let env;
     try {
-      env = JSON.parse(body);
+      env = JSON.parse(body.toString('utf8'));
     } catch (_) {
       res.writeHead(400, { 'Content-Type': 'text/plain' });
       res.end('bad json');
@@ -191,4 +207,9 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '127.0.0.1', () => log('eva skill endpoint on 127.0.0.1:' + PORT + ' -> ' + WEB_APP_URI));
+if (require.main === module) {
+  createServer().listen(PORT, '127.0.0.1', () =>
+    log('eva skill endpoint on 127.0.0.1:' + PORT + ' -> ' + WEB_APP_URI + (VERIFY_ONLY_LOGS ? ' (signatures: log only)' : '')));
+}
+
+module.exports = { createServer };
