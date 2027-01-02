@@ -10,6 +10,11 @@
         {
           "name": "KeepAliveIntent",
           "samples": ["are you there", "still running", "ping", "status"]
+        },
+        {
+          "name": "CaptureIntent",
+          "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
+          "samples": ["say {query}", "note {query}", "repeat {query}", "I said {query}", "the phrase is {query}"]
         }
       ],
       "types": []

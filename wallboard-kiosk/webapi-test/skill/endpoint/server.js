@@ -57,7 +57,8 @@ function buildResponse(env) {
       return speak('This device cannot show the web test. Try it on the Echo Show.', true);
     }
     return envelope({
-      outputSpeech: { type: 'PlainText', text: 'Opening the Eva board web test.' },
+      outputSpeech: { type: 'PlainText', text: 'Opening the Eva board test. Say something and I will show it on screen.' },
+      reprompt: { outputSpeech: { type: 'PlainText', text: 'Say a phrase and I will show what I heard.' } },
       directives: [
         {
           type: 'Alexa.Presentation.HTML.Start',
@@ -82,8 +83,21 @@ function buildResponse(env) {
   }
 
   if (type === 'IntentRequest') {
-    const name = env.request.intent && env.request.intent.name;
+    const intent = env.request.intent || {};
+    const name = intent.name;
     if (name === 'AMAZON.StopIntent' || name === 'AMAZON.CancelIntent') return speak('Closing the test.', true);
+    // STT check: Alexa transcribed free speech into the query slot. Echo it back and
+    // push it to the web page, keeping the mic open (reprompt) for the next phrase.
+    if (name === 'CaptureIntent') {
+      const text = (intent.slots && intent.slots.query && intent.slots.query.value) || '';
+      log('STT heard:', JSON.stringify(text));
+      return envelope({
+        outputSpeech: { type: 'PlainText', text: text ? 'You said: ' + text : 'I did not catch that.' },
+        reprompt: { outputSpeech: { type: 'PlainText', text: 'Say another phrase, or say stop.' } },
+        directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'heard', text: text } }],
+        shouldEndSession: false,
+      });
+    }
     return speak('Still running.', false); // Help / Fallback / KeepAlive keep it open
   }
 

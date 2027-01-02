@@ -34,6 +34,7 @@
   .ok { color: #2DA44E; } .bad { color: #F2A33A; }
   #uptime { font-size: 40px; font-weight: bold; margin: 10px 0 4px; }
   #beat { font-size: 15px; color: #9FB3C8; }
+  #heard { font-size: 22px; font-weight: bold; color: #2DA44E; margin-top: 8px; word-break: break-word; }
   #tapwrap { flex: 1; display: flex; flex-direction: column; margin-top: 12px; }
   #tap { flex: 1; border: 6px solid transparent; border-radius: 14px; background: #1F6FEB;
     color: #fff; font: bold 26px ui-monospace, monospace; display: flex; align-items: center;
@@ -49,6 +50,7 @@
     <div id="facts">loading…</div>
     <div id="uptime">0:00</div>
     <div id="beat">heartbeat —</div>
+    <div id="heard">HEARD: —</div>
     <div id="tapwrap"><div id="tap">TAP / TOUCH HERE</div></div>
   </div>
   <div class="col">
@@ -136,6 +138,7 @@
         log("Alexa client ready");
         alexa.skill.onMessage(function (m) {
           if (m && m.type === "ack") { beat.acked++; beat.lastAckAt = Date.now(); log("← ack " + (m.n || "")); drawBeat(); }
+          else if (m && m.type === "heard") { $("heard").textContent = "HEARD: " + (m.text || "(nothing)"); log("← heard: " + (m.text || "")); }
           else { log("← message " + JSON.stringify(m)); }
         });
         // Tell the skill the page is alive (and let it ack, proving the channel).
