@@ -18,26 +18,38 @@ localStorage, so results show **on screen** — photograph them, as with the LAT
 
 | Piece | Where it lives | Status |
 |---|---|---|
-| Web page | `web/index.html` → served at `https://eva-board.exe.xyz/echo-test/` | **deployed** to the VM (nginx static path) |
-| Skill backend | `skill/lambda/index.js` | paste into an Alexa-hosted skill |
+| Web page | `web/index.html` → `https://eva-board.exe.xyz/echo-test/` | **deployed** to the VM (nginx static path) |
+| Skill endpoint | `skill/endpoint/server.js` → `https://eva-board.exe.xyz/echo-skill/` | **deployed + running** (systemd `echo-skill`, nginx proxy) |
 | Interaction model | `skill/interactionModels/custom/en-US.json` | paste into the skill's JSON editor |
+| AWS Lambda alt | `skill/lambda/index.js` | only if you'd rather run on Lambda than the VM |
 
-The page is already live — open `https://eva-board.exe.xyz/echo-test/` in any browser
-to see it (outside a skill it just shows "Alexa: library not loaded", which is expected).
+Both the page and the endpoint are already live. In any browser:
+`https://eva-board.exe.xyz/echo-test/` shows the page (outside a skill it says
+"Alexa: library not loaded", which is expected); `https://eva-board.exe.xyz/echo-skill/`
+shows a one-line "endpoint here" text.
 
 ## Set up the skill (your Amazon developer account)
 
-1. [developer.amazon.com/alexa/console/ask](https://developer.amazon.com/alexa/console/ask) →
-   **Create Skill**. Name "Eva board test". Model: **Custom**. Hosting: **Alexa-hosted (Node.js)**. Create.
-2. **Build** tab → **Invocation** → confirm the invocation name is `eva board test`.
-3. **Build** tab → **Interfaces** → turn on **Alexa Web API for Games** → **Save Interfaces**.
-4. **Build** tab → **JSON Editor** → paste `skill/interactionModels/custom/en-US.json` → **Save** → **Build Model**.
-5. **Code** tab → open `lambda/index.js`, replace its contents with `skill/lambda/index.js` → **Save** → **Deploy**.
-6. On the **Echo Show 15** (signed in to the same Amazon account), say:
-   **"Alexa, open Eva board test."**
+Amazon retired Alexa-hosted skills, so the skill uses **Provision your own** and points
+at the endpoint already running on the VM. You paste no code — just the interaction
+model and the endpoint URL.
 
-The page should fill the screen. If it says the device can't show it, the HTML
-interface didn't enable — redo step 3 and rebuild.
+1. [developer.amazon.com/alexa/console/ask](https://developer.amazon.com/alexa/console/ask) →
+   **Create Skill**. Name "Eva board test". Model: **Custom**. Hosting: **Provision your own**. Create.
+2. **Build** → **Invocation** → confirm the invocation name is `eva board test`.
+3. **Build** → **Interfaces** → turn on **Alexa Web API for Games** → **Save Interfaces**.
+4. **Build** → **JSON Editor** → paste `skill/interactionModels/custom/en-US.json` → **Save Model**.
+5. **Build** → **Endpoint** → **HTTPS**:
+   - Default Region: `https://eva-board.exe.xyz/echo-skill/`
+   - SSL certificate type: **My development endpoint has a certificate from a trusted certificate authority**.
+   - **Save Endpoints**.
+6. **Build Model** (top of the Build page) and wait for it to finish.
+7. Send me the **Skill ID** (shown on Build → Endpoint, `amzn1.ask.skill.…`) so I can pin the
+   endpoint to it. Until then it answers any caller — fine for a quick test, but don't leave it.
+8. On the **Echo Show 15** (same Amazon account), say: **"Alexa, open Eva board test."**
+
+The page should fill the screen. If it says the device can't show it, the HTML interface
+didn't enable — redo step 3 and Build Model again.
 
 ## What to photograph
 
@@ -69,19 +81,27 @@ On the VM:
 
 ```bash
 ssh eva-board.exe.xyz '
+  sudo systemctl disable --now echo-skill
+  sudo rm -f /etc/systemd/system/echo-skill.service
+  sudo systemctl daemon-reload
+  rm -rf /home/exedev/echo-skill
   sudo rm -rf /var/www/echo-test
-  sudo sed -i "/location \/echo-test\//,/^  }$/d" /etc/nginx/sites-available/buddy-router
+  sudo sed -i "/location \/echo-test\//,/^  }$/d;/location \/echo-skill\//,/^  }$/d" /etc/nginx/sites-available/buddy-router
   sudo nginx -t && sudo systemctl reload nginx'
 ```
 
-(A timestamped backup of the nginx config, `buddy-router.bak.<epoch>`, is also in
+(Timestamped backups of the nginx config, `buddy-router.bak.<epoch>`, are in
 `/etc/nginx/sites-available/` and can be restored wholesale.) Delete the skill from the
 Alexa console when done. None of this is part of the board or buddy deploys.
 
 ## Notes
 
-- The VM change is a single nginx `location /echo-test/` serving a static file — it does
-  not touch the board's Node server (`:8080`), buddy (`:8700`), or either deploy.
+- The VM changes are two nginx locations — `/echo-test/` (static page) and `/echo-skill/`
+  (proxy to the `echo-skill` systemd service on `127.0.0.1:8090`) — plus that service.
+  None of it touches the board's Node server (`:8080`), buddy (`:8700`), or either deploy.
+- The endpoint skips full Alexa request-signature verification (a certification
+  requirement, not needed for a private dev test); it pins the skill id once `EVA_SKILL_ID`
+  is set. That's why it's throwaway — don't leave it running.
 - TLS is terminated by the exe.dev edge and proxied to nginx on `:8000`, so the page is
   reachable over the valid edge certificate the Echo already trusts.
 - Alexa client library: `https://cdn.html.games.alexa.a2z.com/alexa-html/latest/alexa-html.js`.
