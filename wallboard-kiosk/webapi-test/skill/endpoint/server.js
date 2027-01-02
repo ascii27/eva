@@ -8,7 +8,8 @@
  *
  * Its whole job: on LaunchRequest, tell the Echo to open the diagnostic web page
  * full-screen and keep the session open; ack the page's heartbeat so the page can
- * show the channel is live. No secrets, no board, no writes.
+ * show the channel is live. With EVA_LAUNCH=board it also hands the page the board's
+ * URL, token included, so treat the skill id as a secret: it is the only check here.
  *
  * THROWAWAY. It does NOT do full Alexa request-signature verification (that is a
  * certification requirement, not needed for a private dev test). As a light guard
@@ -53,6 +54,18 @@ function htmlSupported(env) {
   }
 }
 
+// Who is calling: tells the Echo Show apart from a screenless Echo, the Alexa app or
+// the simulator. The device id is cut to its tail, enough to tell devices apart.
+function callerOf(env) {
+  const device = (env.context && env.context.System && env.context.System.device) || {};
+  return JSON.stringify({
+    locale: env.request && env.request.locale,
+    device: String(device.deviceId || '').slice(-8) || null,
+    interfaces: Object.keys(device.supportedInterfaces || {}),
+    html: htmlSupported(env),
+  });
+}
+
 const envelope = (response) => ({ version: '1.0', response });
 const speak = (text, end) => envelope({ outputSpeech: { type: 'PlainText', text }, shouldEndSession: !!end });
 
@@ -64,16 +77,17 @@ function buildResponse(env) {
       return speak('This device cannot show the web test. Try it on the Echo Show.', true);
     }
     const board = LAUNCH === 'board';
-    const uri = board ? BOARD_APP_URI : WEB_APP_URI;
+    // Cache-buster so the HTML runtime / edge can't resume a stale or empty entry.
+    const uri = (board ? BOARD_APP_URI : WEB_APP_URI) + '?v=' + Date.now();
     return envelope({
       outputSpeech: { type: 'PlainText', text: board ? 'Opening the Eva board.' : 'Opening the Eva board test. Say something and I will show it on screen.' },
       reprompt: board ? undefined : { outputSpeech: { type: 'PlainText', text: 'Say a phrase and I will show what I heard.' } },
       directives: [
         {
           type: 'Alexa.Presentation.HTML.Start',
-          // The wrapper also asks for this via a 'hello' message; sent here too in
-          // case the runtime delivers Start data as Alexa.create's message.
-          data: board ? { type: 'config', boardUri: BOARD_URI } : { timeoutInSeconds: TIMEOUT_SECONDS },
+          // Identical to the known-working launch; the board URL (with token) is
+          // delivered only via the 'hello' reply, not in this directive's data.
+          data: { timeoutInSeconds: TIMEOUT_SECONDS },
           request: { uri: uri, method: 'GET' },
           configuration: { timeoutInSeconds: TIMEOUT_SECONDS },
         },
@@ -84,6 +98,9 @@ function buildResponse(env) {
 
   // Web app -> skill is Alexa.Presentation.HTML.Message; the directive back to the
   // web app is Alexa.Presentation.HTML.HandleMessage (the names are counterintuitive).
+  // No shouldEndSession in these replies: `false` opens the microphone, so every
+  // heartbeat dimmed the screen, pulsed the Alexa bar and listened to the room.
+  // Omitted, the session stays open with the microphone closed.
   if (type === 'Alexa.Presentation.HTML.Message') {
     const msg = env.request.message || {};
     log('web->skill message:', JSON.stringify(msg));
@@ -92,12 +109,10 @@ function buildResponse(env) {
       if (!BOARD_URI) log('WARN: hello received but EVA_BOARD_URI is unset');
       return envelope({
         directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'config', boardUri: BOARD_URI } }],
-        shouldEndSession: false,
       });
     }
     return envelope({
       directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'ack', n: msg.n || 0 } }],
-      shouldEndSession: false,
     });
   }
 
@@ -128,7 +143,7 @@ function buildResponse(env) {
   // Anything else (e.g. Alexa.Presentation.HTML.RuntimeError): keep the session open,
   // say nothing. A spoken line here would be read aloud in the room.
   log('unhandled request type:', type);
-  return envelope({ shouldEndSession: false });
+  return envelope({}); // no shouldEndSession: see the HTML.Message note above
 }
 
 const server = http.createServer((req, res) => {
@@ -167,6 +182,7 @@ const server = http.createServer((req, res) => {
     if (!PINNED_SKILL_ID) log('skill id seen (set EVA_SKILL_ID to pin):', appId);
 
     log('request:', env.request && env.request.type);
+    if (env.request && env.request.type === 'LaunchRequest') log('caller:', callerOf(env));
     const out = JSON.stringify(buildResponse(env));
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(out);
