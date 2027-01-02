@@ -41,7 +41,11 @@ model and the endpoint URL.
 4. **Build** → **JSON Editor** → paste `skill/interactionModels/custom/en-US.json` → **Save Model**.
 5. **Build** → **Endpoint** → **HTTPS**:
    - Default Region: `https://eva-board.exe.xyz/echo-skill/`
-   - SSL certificate type: **My development endpoint has a certificate from a trusted certificate authority**.
+   - SSL certificate type: **My development endpoint is a sub-domain of a domain that has a wildcard
+     certificate from a certificate authority**. The certificate is `*.exe.xyz`; with the plain
+     "trusted certificate authority" option Alexa never calls the endpoint and says it is
+     "unable to reach the requested skill".
+   - Keep the trailing slash: without it nginx answers with a redirect.
    - **Save Endpoints**.
 6. **Build Model** (top of the Build page) and wait for it to finish.
 7. Send me the **Skill ID** (shown on Build → Endpoint, `amzn1.ask.skill.…`) so I can pin the
