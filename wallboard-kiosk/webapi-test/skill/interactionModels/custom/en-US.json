@@ -14,7 +14,14 @@
         {
           "name": "CaptureIntent",
           "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
-          "samples": ["say {query}", "note {query}", "repeat {query}", "I said {query}", "the phrase is {query}"]
+          "samples": [
+            "say {query}", "note {query}", "repeat {query}", "I said {query}", "the phrase is {query}",
+            "if {query}", "whether {query}", "about {query}", "for {query}", "to {query}",
+            "what {query}", "whats {query}", "when {query}", "whens {query}", "where {query}",
+            "why {query}", "how {query}", "hows {query}", "who {query}", "which {query}",
+            "is {query}", "are {query}", "was {query}", "do {query}", "does {query}",
+            "did {query}", "can {query}", "could {query}", "should {query}", "will {query}"
+          ]
         }
       ],
       "types": []
