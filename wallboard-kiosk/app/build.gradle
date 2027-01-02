@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'xyz.exe.evaboard.kiosk'
+    // compileSdk can be newer than the device; targetSdk stays at 28 to match
+    // Fire OS (Android 9) on the 1st-gen Echo Show 15 and avoid newer restrictions.
+    compileSdk 34
+
+    defaultConfig {
+        // This applicationId must match the app you register for LAT in the
+        // Amazon Developer Console. Change it there and here together.
+        applicationId 'xyz.exe.evaboard.kiosk'
+        minSdk 28
+        targetSdk 28
+        versionCode 1
+        versionName '0.1'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signing: LAT needs a signed APK. Configure a signingConfig here, or
+            // sign the built APK with apksigner. Keep keystores out of git.
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Intentionally none — plain framework WebView, no AndroidX, smallest APK.
+}

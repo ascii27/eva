@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Eva Board</string>
+
+    <!-- The board, already enrolled (cookie set). Normal start URL. -->
+    <string name="board_url">https://eva-board.exe.xyz/</string>
+
+    <!-- FIRST RUN ONLY: to enroll this device, set start_url to the key URL below
+         once (it sets a 10-year cookie and redirects to /), then change start_url
+         back to @string/board_url and rebuild. Keep the real token out of git. -->
+    <string name="enroll_url">https://eva-board.exe.xyz/?key=REPLACE_WITH_BOARD_TOKEN</string>
+
+    <!-- What the app loads. Point at enroll_url for first enrollment, then board_url. -->
+    <string name="start_url">https://eva-board.exe.xyz/</string>
+</resources>
