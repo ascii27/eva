@@ -98,9 +98,10 @@ function buildResponse(env) {
 
   // Web app -> skill is Alexa.Presentation.HTML.Message; the directive back to the
   // web app is Alexa.Presentation.HTML.HandleMessage (the names are counterintuitive).
-  // No shouldEndSession in these replies: `false` opens the microphone, so every
-  // heartbeat dimmed the screen, pulsed the Alexa bar and listened to the room.
-  // Omitted, the session stays open with the microphone closed.
+  // `shouldEndSession: false` opens the microphone (the screen dims, the Alexa bar
+  // pulses), but it is also what resets the session timeout. Tried without it on
+  // 2027-01-02: the board closed at 5 minutes with every heartbeat delivered. So
+  // heartbeats send it, and the page sends them only as often as it must.
   if (type === 'Alexa.Presentation.HTML.Message') {
     const msg = env.request.message || {};
     log('web->skill message:', JSON.stringify(msg));
@@ -113,6 +114,7 @@ function buildResponse(env) {
     }
     return envelope({
       directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'ack', n: msg.n || 0 } }],
+      shouldEndSession: false,
     });
   }
 
@@ -143,7 +145,7 @@ function buildResponse(env) {
   // Anything else (e.g. Alexa.Presentation.HTML.RuntimeError): keep the session open,
   // say nothing. A spoken line here would be read aloud in the room.
   log('unhandled request type:', type);
-  return envelope({}); // no shouldEndSession: see the HTML.Message note above
+  return envelope({}); // no shouldEndSession: it would open the microphone
 }
 
 const server = http.createServer((req, res) => {

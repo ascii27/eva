@@ -52,7 +52,9 @@
           alexa.skill.onMessage(function (m) { applyConfig(m); });
           applyConfig(args.message);               // in case Start data arrives here
           alexa.skill.sendMessage({ type: 'hello' }); // primary request for the URL
-          setInterval(heartbeat, 60000);
+          // Each beat opens the microphone for a moment, so beat rarely; the session
+          // times out at 300 s, and 2 minutes still survives one lost beat.
+          setInterval(heartbeat, 120000);
         })
         .catch(function (e) { status('alexa error: ' + e); });
     })();
