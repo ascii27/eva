@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Local only, ES5 only: the Echo's WebView may be old. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; }
+  button { box-sizing: border-box; width: 100%; height: 100%; border: 6px solid transparent;
+    border-radius: 12px; background: #2DA44E; color: #fff; font: 26px sans-serif; }
+  button:focus { outline: none; border-color: #fff; }
+  button:active { background: #F2A33A; }
+  small { display: block; margin-top: 8px; font-size: 16px; }
+</style>
+</head>
+<body>
+<button id="b"></button>
+<script>
+  var taps = 0, remote = 0, starts = 0, keys = 0;
+  var b = document.getElementById('b');
+  function draw() {
+    b.innerHTML = 'WEBVIEW button: ' + taps + ' taps' +
+      '<small>' + remote + ' remote clicks &middot; touchstart ' + starts +
+      ' &middot; keydown ' + keys + '</small>';
+  }
+  document.addEventListener('touchstart', function () { starts++; draw(); });
+  document.addEventListener('keydown', function () { keys++; draw(); });
+  // A click made with a key has detail 0; one made with a finger or pointer has 1+.
+  b.addEventListener('click', function (e) {
+    if (e.detail === 0) remote++; else taps++;
+    draw();
+  });
+  draw();
+</script>
+</body>
+</html>

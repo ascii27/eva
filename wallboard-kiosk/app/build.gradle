@@ -2,6 +2,16 @@ plugins {
     id 'com.android.application'
 }
 
+// Release signing. Copy keystore.properties.example to keystore.properties (gitignored)
+// and fill it in. Without it the release APK is built unsigned, and LAT rejects that.
+def keystoreFile = rootProject.file('keystore.properties')
+def keystore = new Properties()
+if (keystoreFile.exists()) {
+    keystoreFile.withInputStream { keystore.load(it) }
+} else {
+    logger.warn('No keystore.properties: the release APK will be UNSIGNED.')
+}
+
 android {
     namespace 'xyz.exe.evaboard.kiosk'
     // compileSdk can be newer than the device; targetSdk stays at 28 to match
@@ -18,12 +28,27 @@ android {
         versionName '0.1'
     }
 
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            release {
+                storeFile file(keystore.getProperty('storeFile'))
+                storePassword keystore.getProperty('storePassword')
+                keyAlias keystore.getProperty('keyAlias')
+                keyPassword keystore.getProperty('keyPassword')
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
-            // Signing: LAT needs a signed APK. Configure a signingConfig here, or
-            // sign the built APK with apksigner. Keep keystores out of git.
+            signingConfig signingConfigs.findByName('release')
         }
+    }
+
+    lint {
+        // A Google Play rule. This goes to Amazon, for a device that is API 28.
+        disable 'ExpiredTargetSdkVersion'
     }
 
     compileOptions {

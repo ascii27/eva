@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- No Bluetooth permission, ever: it reportedly hides LAT's touch option. -->
+
+    <!-- Both optional, so LAT offers the app on touch and on remote-only devices. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -10,19 +15,36 @@
         android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
 
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density|fontScale"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <!-- The WebView engine's own background traffic. The diagnostic build is
+             meant to make no network calls at all. -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="false" />
 
-            <!-- Launcher entry (via LAT). To make it the device home screen instead,
-                 see README "Home screen" — that also needs the boot-redirect. -->
+        <!-- Launch screen for now: does this device deliver touch to a LAT app? -->
+        <activity
+            android:name=".DiagnosticActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|fontScale"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The real kiosk, kept for later and not launched by anything. To bring
+             it back, move the intent-filter above here and set exported="true". -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|density|fontScale"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
     </application>
 </manifest>
