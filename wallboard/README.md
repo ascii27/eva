@@ -85,6 +85,7 @@ Cadence user id: `CADENCE_PEOPLE=michael=<cadence user id>,nozomi=<cadence user 
 | `POST` | `/api/eva/payments` | `{"who", "amount", "note"?, "id"?}` | Record a payment (a negative amount is a credit). `amount` is a non-zero integer within ±1,000,000 yen. A repeated `id` is not recorded twice. |
 | `GET` | `/api/eva/sound` | — | `{sound}`: the countdown alarms' settings (ASC-124, `server/sound.ts`): `{default: {first, final}, leave, bedtime, event}`. `default`'s stages are `{sound, level}`; each type's stages are `{sound, level}` with null meaning "same as default". `first` is the warning 15 minutes before, `final` the alarm at the start time (ASC-167). Sound ids are `web/sounds.js` `SOUNDS`; levels are 5–100 in steps of 5 (25 "Get my attention", 45 "Can't miss it", 65 "Drop everything", 85 "Create panic"). Also in every state as `sound`. |
 | `PUT` | `/api/eva/sound` | `{"sound": {...}}` | Replace them (the same shape; a type or stage left out is "same as default"). The family sets these on the board's Sound sheet, so only when asked. |
+| `GET` | `/api/eva/board-health` | — | Is the wall up, and why it dropped out (ASC-236, `server/telemetry.ts`): `{online, lastSeen, lastSeenMinutesAgo, page: {session, build, visibility, loads, uptimeMinutes, minutesSinceTouch, audio, wakeLock}, gaps: {total, last24h, last7d, byCause, byPartOfDay}, current, recent: [Gap], note}`. A gap is the board off the screen for 3 min: `cause` `hidden` (the page said goodbye or kept running hidden: Silk was put in the background, by the Echo idle timeout, an Alexa screen or someone pressing home) or `vanished` (quiet with no goodbye: a crash, or power or network); `minutesSinceTouch` at the time (an idle timeout repeats the same number), `partOfDay` (Tokyo), `reloaded` (came back as a new page) and `prevPageLast` (what the old page said last), `serverRestarted` (ours restarted inside it). `note` is a sentence to report. Also in `/api/eva/state` as `boardHealth`. |
 | `GET` | `/api/eva/plans` | — | `{plans: [Plan]}`: the family's calendar requests, pending first (oldest request first). A `Plan` is `{id, title, url, day, time?, until?, venue?, place?, want: "add"\|"remove", status: "pending"\|"done"\|"failed", note?, ref?, requestedAt, updatedAt}` (`server/plans.ts`). |
 | `PUT` | `/api/eva/plans/<id>` | `{"want", "result": "done"\|"failed", "note"?, "ref"?}` | Report what you did for the `want` you read. `ref` is your calendar entry's id (kept for a later remove). A failure needs a `note` (≤200 chars, shown on the board). A done remove deletes the plan. `409` when the family changed the plan since you read it: read again. A repeated report is `{duplicate: true}`. |
 
@@ -322,6 +323,13 @@ the weekend list to suggest one now and then.
   the server answers and nobody is using it (`web/link.js`, ASC-38). The server logs
   each connect and disconnect as `[sse] +1 (N open) <user-agent>`.
   A new `build` means a redeploy, and the page reloads.
+- `POST /api/telemetry` — the page's heartbeat (every minute) and lifecycle beacons
+  (`boot`, `hidden`, `visible`, `pagehide`, `pageshow`, `freeze`, `resume`), by `sendBeacon`
+  (ASC-236, `web/telemetry.js`): `{kind, session, build, vis, up, loads, touch, audio, wakeLock, persisted?, prev?}`.
+  `204`. The server appends them to `data/telemetry.jsonl` (an unchanged beat at most every
+  10 min; rotated to `.1` past 2 MB, keeping the gap history), records a gap when the board has
+  been off screen for 3 min, and logs lifecycle changes and gaps to the journal as `[board] …`
+  (`journalctl -u wallboard | grep '\[board\]'`). Read the summary at `GET /api/eva/board-health`.
 - `GET /api/state` — the same computed view hermes reads.
 - `PUT /api/chores/<id>` `{"done": true|false}` — a set, not a toggle, so undo
   and retries can't flip a chore the wrong way.

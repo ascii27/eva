@@ -16,6 +16,7 @@
 //                                ?week=demo with sample numbers instead of the board's
 
 import { isStale, retryDelay, shouldReload } from './link.js';
+import { BEAT_MS, countLoad, lifecycleKind, newSession, readLast, report, writeLast } from './telemetry.js';
 import { icon, glyph, star, weatherIcon } from './icons.js';
 import { BITS, BALLOONS, FLAKES, RAIN, UP, SNOW, FLAKE_SVG, TILE_ICONS } from './celebrate.js';
 import { ORDER, person } from './household.js';
@@ -2791,6 +2792,44 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { holdWakeLock(); playSilence(); }
 });
 
+// ---- telemetry (ASC-236) ---------------------------------------------------------
+//
+// Why does the wall drop back to the Amazon home view? A heartbeat every minute
+// and a beacon on each lifecycle change; the server records when they stop and
+// what the page said last (server/telemetry.ts, GET /api/eva/board-health).
+// sendBeacon, because it is the one request a page being put away still gets
+// out; text/plain, because Silk may refuse a beacon with a JSON content type.
+
+const tmSession = newSession();
+const tmStarted = Date.now();
+const tmLoads = countLoad(localStorage);
+const tmPrev = readLast(localStorage);
+let tmTouched = null;
+
+function tmSend(kind, extra = {}) {
+  const at = Date.now();
+  const body = JSON.stringify(report({
+    kind, session: tmSession, build, vis: document.visibilityState, startedAt: tmStarted, now: at, loads: tmLoads,
+    touchedAt: tmTouched, audio: keepAliveArmed ? (keepAlive.paused ? 'paused' : 'playing') : 'off',
+    wakeLock: 'wakeLock' in navigator ? (wakeLock ? 'held' : 'free') : 'n/a', ...extra,
+  }));
+  writeLast(localStorage, tmSession, kind, at);
+  try {
+    if (navigator.sendBeacon?.('/api/telemetry', new Blob([body], { type: 'text/plain' }))) return;
+  } catch {}
+  fetch('/api/telemetry', { method: 'POST', body, keepalive: true }).catch(() => {});
+}
+
+for (const type of ['visibilitychange', 'pagehide', 'pageshow', 'freeze', 'resume']) {
+  const target = type === 'visibilitychange' || type === 'freeze' || type === 'resume' ? document : window;
+  target.addEventListener(type, (e) => {
+    const kind = lifecycleKind(type, document.visibilityState);
+    if (kind) tmSend(kind, type === 'pagehide' || type === 'pageshow' ? { persisted: !!e.persisted } : {});
+  });
+}
+addEventListener('pointerdown', () => { tmTouched = Date.now(); }, { capture: true, passive: true });
+setInterval(() => tmSend('beat'), BEAT_MS);
+
 addEventListener('pointerup', () => {
   goFullscreen();
   armKeepAlive();
@@ -2821,3 +2860,4 @@ setInterval(loadPhotos, 30 * 60_000);   // the server swaps a few each hour
 setInterval(moveNight, NIGHT_MOVE_MS);
 connect();
 setInterval(watchLink, 5_000);
+tmSend('boot', { prev: tmPrev });

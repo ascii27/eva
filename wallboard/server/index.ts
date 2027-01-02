@@ -5,7 +5,7 @@
 // (type stripping), so deploy is "copy files, restart".
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir, appendFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
@@ -28,6 +28,7 @@ import {
   parseSuggestion, parseTarget, replaceWeek, requestSuggestion, setSlot, setStandard, setTarget, suggest, suggestMessage,
   upsertMeal, weekPlan, imagesWanted, setImageFile, type DayPlan, type MealsState, type Slot,
 } from './meals.ts';
+import { carryOver, closeGap, detectGap, emptyHealth, fold, healthSummary, parseClient, worthLogging, type Health, type Rec } from './telemetry.ts';
 import sharp from 'sharp';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,6 +80,65 @@ function save(s: BoardState): void {
     await writeFile(tmp, JSON.stringify(s));
     await rename(tmp, DATA);
   }).catch((e) => console.error('[state] save failed', e));
+}
+
+// ---- board telemetry (ASC-236) ------------------------------------------------
+//
+// Why the wall drops back to the Amazon home view: heartbeats and lifecycle
+// beacons from the page, gaps when they stop (server/telemetry.ts). An
+// append-only JSON-lines log next to the state file, replayed on start; past
+// TELEMETRY_MAX_BYTES it is rotated to .1 and the new file starts with the gap
+// history, so the count survives.
+
+const TELEMETRY = join(dirname(DATA), 'telemetry.jsonl');
+const TELEMETRY_MAX_BYTES = 2 * 1024 * 1024;
+let health: Health = emptyHealth();
+try {
+  for (const line of (await readFile(TELEMETRY, 'utf8')).split('\n')) {
+    if (!line) continue;
+    try { health = fold(health, JSON.parse(line) as Rec); } catch { /* a torn last line after a power cut */ }
+  }
+} catch {
+  // first run
+}
+
+let logging: Promise<void> = Promise.resolve();
+function record(r: Rec): void {
+  health = fold(health, r);
+  logging = logging.then(async () => {
+    await mkdir(dirname(TELEMETRY), { recursive: true });
+    await appendFile(TELEMETRY, JSON.stringify(r) + '\n');
+  }).catch((e) => console.error('[telemetry] write failed', e));
+}
+async function rotateTelemetry(): Promise<void> {
+  const size = await stat(TELEMETRY).then((s) => s.size, () => 0);
+  if (size <= TELEMETRY_MAX_BYTES) return;
+  await rename(TELEMETRY, `${TELEMETRY}.1`);
+  await writeFile(TELEMETRY, carryOver(health).map((r) => JSON.stringify(r) + '\n').join(''));
+}
+logging = logging.then(rotateTelemetry).catch((e) => console.error('[telemetry] rotate failed', e));
+record({ kind: 'server-start', at: Date.now() });
+setInterval(() => {
+  const g = detectGap(health, Date.now());
+  if (!g || g.kind !== 'gap') return;
+  record(g);
+  console.log(`[board] gap: not on screen since ${new Date(g.from).toISOString()} (${g.cause}; last ${g.last.kind}, goodbye ${g.last.goodbye ?? 'none'}, touched ${g.last.touch ?? '-'}s before)`);
+}, 30_000).unref();
+setInterval(() => { logging = logging.then(rotateTelemetry).catch((e) => console.error('[telemetry] rotate failed', e)); }, 6 * 3600_000).unref();
+
+function boardEvent(b: unknown): string | null {
+  const ev = parseClient(b);
+  if (typeof ev === 'string') return ev;
+  const at = Date.now();
+  const end = closeGap(health, ev, at);
+  if (end && end.kind === 'gap-end') {
+    record(end);
+    console.log(`[board] back after ${Math.round((at - end.from) / 60_000)} min (${ev.kind}${end.reloaded ? ', a new page' : ', the same page'})`);
+  }
+  if (ev.kind !== 'beat') console.log(`[board] ${ev.kind} ${ev.vis} up ${ev.up}s loads ${ev.loads} audio ${ev.audio}${ev.prev ? ` · previous page last said ${ev.prev.kind}` : ''}`);
+  if (worthLogging(health, ev, at)) record({ ...ev, at });
+  else health = fold(health, { ...ev, at });
+  return null;
 }
 
 const clients = new Set<ServerResponse>();
@@ -529,7 +589,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!isHermes(req, HERMES_TOKEN)) return json(res, 401, { error: 'unauthorized' });
     const at = Date.now();
 
-    if (pathname === '/api/eva/state' && method === 'GET') return json(res, 200, view(state, at, CADENCE_GOALS));
+    if (pathname === '/api/eva/state' && method === 'GET') return json(res, 200, { ...view(state, at, CADENCE_GOALS), boardHealth: healthSummary(health, at) });
+
+    // ASC-236: is the wall up, when was it last seen, and why did it drop out.
+    if (pathname === '/api/eva/board-health' && method === 'GET') return json(res, 200, healthSummary(health, at));
 
     if (pathname === '/api/eva/chores' && method === 'PUT') {
       const b = await body(req);
@@ -624,6 +687,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       console.log(`[sse] -1 (${clients.size} open) after ${Math.round((Date.now() - since) / 1000)}s ${ua}`);
     });
     return;
+  }
+
+  // Heartbeats and lifecycle beacons from the page (ASC-236; sendBeacon, so the answer is never read).
+  if (pathname === '/api/telemetry' && method === 'POST') {
+    const bad = boardEvent(await body(req));
+    if (bad) return json(res, 400, { error: bad });
+    res.writeHead(204);
+    return void res.end();
   }
 
   if (pathname === '/api/state' && method === 'GET') return json(res, 200, view(state, Date.now(), CADENCE_GOALS));
@@ -769,6 +840,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     for (const c of clients) c.end();
     server.close();
     await saving;
+    await logging;
     process.exit(0);
   });
 }
