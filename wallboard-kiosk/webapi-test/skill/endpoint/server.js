@@ -70,11 +70,13 @@ function buildResponse(env) {
     });
   }
 
-  if (type === 'Alexa.Presentation.HTML.HandleMessage') {
+  // Web app -> skill is Alexa.Presentation.HTML.Message; the directive back to the
+  // web app is Alexa.Presentation.HTML.HandleMessage (the names are counterintuitive).
+  if (type === 'Alexa.Presentation.HTML.Message') {
     const msg = env.request.message || {};
     log('web->skill message:', JSON.stringify(msg));
     return envelope({
-      directives: [{ type: 'Alexa.Presentation.HTML.Message', message: { type: 'ack', n: msg.n || 0 } }],
+      directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'ack', n: msg.n || 0 } }],
       shouldEndSession: false,
     });
   }
@@ -90,7 +92,10 @@ function buildResponse(env) {
     return envelope({});
   }
 
-  return speak('Unhandled request.', false);
+  // Anything else (e.g. Alexa.Presentation.HTML.RuntimeError): keep the session open,
+  // say nothing. A spoken line here would be read aloud in the room.
+  log('unhandled request type:', type);
+  return envelope({ shouldEndSession: false });
 }
 
 const server = http.createServer((req, res) => {

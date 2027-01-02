@@ -50,16 +50,18 @@ const LaunchRequestHandler = {
 // is live, and keep the session open.
 const HandleMessageHandler = {
   canHandle(handlerInput) {
+    // Web app -> skill is Alexa.Presentation.HTML.Message; the directive back is
+    // Alexa.Presentation.HTML.HandleMessage (the names are counterintuitive).
     return (
       Alexa.getRequestType(handlerInput.requestEnvelope) ===
-      'Alexa.Presentation.HTML.HandleMessage'
+      'Alexa.Presentation.HTML.Message'
     );
   },
   handle(handlerInput) {
     const msg = handlerInput.requestEnvelope.request.message || {};
     return handlerInput.responseBuilder
       .addDirective({
-        type: 'Alexa.Presentation.HTML.Message',
+        type: 'Alexa.Presentation.HTML.HandleMessage',
         message: { type: 'ack', n: msg.n || 0 },
       })
       .withShouldEndSession(false)
