@@ -21,7 +21,7 @@ firmware. Amazon's Web API for Games runtime gives a full-screen page with touch
   `echo-skill`, behind nginx `/echo-skill/`. The skill ID and board URL come from systemd drop-ins.
 - **Pages:** `/var/www/echo-test/` on the VM, from `web/`. `EVA_LAUNCH=diag` opens the test page.
 - **Skill:** "Eva Wallboard", development stage, managed with the ASK CLI (already signed in).
-- **Deploying the endpoint:** copy `server.js` **and** `verify.js`, then restart `echo-skill`. To try a
+- **Deploying the endpoint:** copy every `.js` in `skill/endpoint/` except the tests, then restart `echo-skill`. To try a
   change to the signature check safely, set `EVA_VERIFY=log` first: it reports what it would refuse.
 - **Logs:** `sudo journalctl -u echo-skill`. Each launch logs a `caller:` line with the locale, the
   end of the device ID, and whether it can show web pages. Redact `key=` when printing nginx logs.
@@ -47,8 +47,35 @@ firmware. Amazon's Web API for Games runtime gives a full-screen page with touch
 - A way to stay open without opening the microphone.
 - The board staying open overnight at the 2-minute heartbeat. If it drops, someone has to reopen it.
 - Touch on the real board inside the iframe (tap the weather card: it should turn to hourly).
-- Speech capture. The one "heard" phrase in the logs was a localhost test. The repo's
-  `en-US.json` has `CaptureIntent`; the live skill does not.
+
+## Voice tests (2027-01-02, throwaway)
+A **Test** button in the corner of `board.html` opens a panel (`web/voicetest.js`) that tries each way to
+speak and listen. It is hidden: set `EVA_VOICE_TEST=1` on `echo-skill`, restart it and reopen the board. Results and timings: `journalctl -u echo-skill | grep result`. The words
+are only shown on screen, never logged.
+
+- The page cannot use the microphone: Amazon disables `getUserMedia` and `SpeechRecognition`. Alexa
+  listens instead and sends our endpoint the text. The skill opens the microphone, silently, by
+  answering a page message with `shouldEndSession: false`.
+- Free speech needs a lead-in word ("what", "can", "say"), one `Capture_*` intent for each, so that
+  `skill/endpoint/voicetest.js` can put the word back. Anything else is `AMAZON.FallbackIntent`, with no text.
+- **Results on the Echo Show 15 (2027-01-02):** sound plays from the page; Alexa speaks 0.9 s after the
+  tap; Alexa's voice played by the page starts after 1.6 s; words reach the screen 0.2 s after the
+  microphone closes; a conversation ran 7 turns (5 phrases heard, 1 with no match, then "stop").
+  Not available: `speechSynthesis`, `getUserMedia` (`NotAllowedError`), and the SDK's own
+  `alexa.voice.requestMicrophoneOpen` (`permission-denied`; the panel falls back to the skill).
+- The heartbeat opens the microphone too, so words that arrive outside a test are dropped.
+- `en-US.json` is now the live model. Push **only en-US**: Amazon copies it to AU, CA, GB and IN (about
+  2 minutes), and refuses the others with a 412 while it does.
+- **Alarm tests on the Echo (2027-01-02):** "Alexa, stop" was heard over the alarm at full volume, 2 of 2,
+  and the board stayed open. A plain "stop" with the microphone open also worked, 3 of 3, but opening the
+  microphone makes the Echo itself turn the alarm down, which Michael does not want.
+
+## "Alexa, stop" closes an alarm
+The board tells the wrapper when an alert is up (`tellKiosk` in `wallboard/web/app.js`), the wrapper tells the
+endpoint, and for that long (plus 15 s) `skill/endpoint/alarm.js` answers any "stop" with `alarm-stop`, which
+goes back to the board: the card closes and the sound is cut. The microphone is never opened for it. At any
+other time "Alexa, stop" still closes the board. It needs both halves live: the endpoint and wrapper from
+here, and the board's own deploy.
 
 ## Next
 1. Read the logs after a night: did it drop, when, and with what reason?

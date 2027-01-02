@@ -18,6 +18,11 @@
 'use strict';
 const http = require('http');
 const { createVerifier } = require('./verify');
+const { createAlarm } = require('./alarm');
+const { createVoiceTest } = require('./voicetest');
+
+const alarm = createAlarm();
+const voiceTest = createVoiceTest();
 
 const PORT = process.env.PORT || 8090;
 const WEB_APP_URI = process.env.EVA_WEB_URI || 'https://eva-board.exe.xyz/echo-test/index.html';
@@ -30,6 +35,7 @@ const BOARD_URI = process.env.EVA_BOARD_URI || '';
 const LAUNCH = process.env.EVA_LAUNCH || 'board'; // 'board' (real board) | 'diag' (test page)
 const TIMEOUT_SECONDS = 300; // a device may honour up to 1800, or clamp lower.
 const PINNED_SKILL_ID = process.env.EVA_SKILL_ID || null;
+const VOICE_TEST = process.env.EVA_VOICE_TEST === '1'; // shows the board's Test button
 const VERIFY_ONLY_LOGS = process.env.EVA_VERIFY === 'log'; // anything else enforces
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -78,10 +84,9 @@ function buildResponse(env) {
     }
     const board = LAUNCH === 'board';
     // Cache-buster so the HTML runtime / edge can't resume a stale or empty entry.
-    const uri = (board ? BOARD_APP_URI : WEB_APP_URI) + '?v=' + Date.now();
+    const uri = (board ? BOARD_APP_URI : WEB_APP_URI) + '?v=' + Date.now() + (VOICE_TEST ? '&voicetest' : '');
     return envelope({
-      outputSpeech: { type: 'PlainText', text: board ? 'Opening the Eva board.' : 'Opening the Eva board test. Say something and I will show it on screen.' },
-      reprompt: board ? undefined : { outputSpeech: { type: 'PlainText', text: 'Say a phrase and I will show what I heard.' } },
+      outputSpeech: { type: 'PlainText', text: board ? 'Opening the Eva board.' : 'Opening the Eva board test.' },
       directives: [
         {
           type: 'Alexa.Presentation.HTML.Start',
@@ -112,6 +117,9 @@ function buildResponse(env) {
         directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'config', boardUri: BOARD_URI } }],
       });
     }
+    if (msg.type === 'alarm') return envelope(alarm.message(msg));
+    if (msg.type === 'test') return envelope(voiceTest.message(msg));
+    if (msg.type === 'result') return envelope({}); // the log line above is the record
     return envelope({
       directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'ack', n: msg.n || 0 } }],
       shouldEndSession: false,
@@ -121,19 +129,11 @@ function buildResponse(env) {
   if (type === 'IntentRequest') {
     const intent = env.request.intent || {};
     const name = intent.name;
-    if (name === 'AMAZON.StopIntent' || name === 'AMAZON.CancelIntent') return speak('Closing the test.', true);
-    // STT check: Alexa transcribed free speech into the query slot. Echo it back and
-    // push it to the web page, keeping the mic open (reprompt) for the next phrase.
-    if (name === 'CaptureIntent') {
-      const text = (intent.slots && intent.slots.query && intent.slots.query.value) || '';
-      log('STT heard:', JSON.stringify(text));
-      return envelope({
-        outputSpeech: { type: 'PlainText', text: text ? 'You said: ' + text : 'I did not catch that.' },
-        reprompt: { outputSpeech: { type: 'PlainText', text: 'Say another phrase, or say stop.' } },
-        directives: [{ type: 'Alexa.Presentation.HTML.HandleMessage', message: { type: 'heard', text: text } }],
-        shouldEndSession: false,
-      });
-    }
+    const alarmStop = alarm.intent(intent);
+    if (alarmStop) { log('alarm stopped by voice'); return envelope(alarmStop); }
+    const tested = voiceTest.intent(intent);
+    if (tested) return envelope(tested);
+    if (name === 'AMAZON.StopIntent' || name === 'AMAZON.CancelIntent') return speak('Closing the board.', true);
     return speak('Still running.', false); // Help / Fallback / KeepAlive keep it open
   }
 

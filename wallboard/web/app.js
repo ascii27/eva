@@ -2312,6 +2312,7 @@ function chimeCheck() {
 // The visual half. The warning is a banner that never takes a tap and leaves by
 // itself; the alarm covers the board until it is tapped (or ALARM_SHOW_MS).
 let alertTimer = null;
+let alertSound = null;   // its sound, so closing it cuts the sound short too
 function showAlert(cue, items, mins) {
   const el = $('ev-alert');
   clearTimeout(alertTimer);
@@ -2322,14 +2323,29 @@ function showAlert(cue, items, mins) {
   el.className = `ev-alert ev-${cue}`;
   el.innerHTML = alertHtml(cue, alertText(items, Math.max(0, mins)), avs);   // fresh elements: the entrance replays
   el.hidden = false;
-  alertTimer = setTimeout(hideAlert, big ? ALARM_SHOW_MS : WARNING_SHOW_MS);
+  const ms = big ? ALARM_SHOW_MS : WARNING_SHOW_MS;
+  alertTimer = setTimeout(hideAlert, ms);
+  alertSound = playing;
+  tellKiosk(ms);
 }
 function hideAlert() {
   clearTimeout(alertTimer);
+  alertSound?.pause();
+  alertSound = null;
+  tellKiosk(0);
   const el = $('ev-alert');
   el.hidden = true;
   el.innerHTML = '';
 }
+// On the Echo Show the board runs in a frame inside our Alexa skill's page
+// (wallboard-kiosk/webapi-test/web/board.html), which needs to know an alert is up
+// for "Alexa, stop" to close it. Anywhere else there is no frame, and no one to tell.
+function tellKiosk(ms) {
+  if (parent !== window) parent.postMessage({ type: 'alarm', ms }, location.origin);
+}
+addEventListener('message', (e) => {
+  if (parent !== window && e.source === parent && e.origin === location.origin && e.data?.type === 'alarm-stop') hideAlert();
+});
 /** Try one from the console or the URL: the next timed thing (or a made-up one), as if it were time. */
 function testAlert(cue = 'alarm') {
   const t = minutesOfDay(now());

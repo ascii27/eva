@@ -22,12 +22,18 @@
   -->
   <iframe id="board" allow="autoplay; fullscreen; camera; microphone"></iframe>
   <div id="status">starting…</div>
+  <div id="voicetest"></div>
   <script src="https://cdn.html.games.alexa.a2z.com/alexa-html/latest/alexa-html.js"></script>
+  <!-- Voice tests, hidden unless the page is opened with ?voicetest (EVA_VOICE_TEST=1 on the endpoint). To remove: this line, the div, and the voiceTest uses below. -->
+  <script src="voicetest.js"></script>
   <script>
     (function () {
       var statusEl = document.getElementById('status');
       var board = document.getElementById('board');
       var alexa = null, beats = 0;
+      // The board must open even if the tests do not load.
+      var voiceTest = { connect: function () {}, message: function () {}, busy: function () { return false; } };
+      try { if (/[?&]voicetest\b/.test(location.search)) voiceTest = window.EvaVoiceTest(document.getElementById('voicetest')); } catch (e) { status('voice tests: ' + e); }
       function status(s) { statusEl.textContent = s; }
 
       function applyConfig(m) {
@@ -37,8 +43,20 @@
         }
       }
 
+      // The board says when an alarm is up, so that "Alexa, stop" closes the alarm and
+      // not the board; the skill's answer goes back to it.
+      window.addEventListener('message', function (e) {
+        if (!alexa || e.source !== board.contentWindow || e.origin !== location.origin) return;
+        if (e.data && e.data.type === 'alarm') alexa.skill.sendMessage({ type: 'alarm', ms: e.data.ms });
+      });
+      function alarmStop(m) {
+        if (m && m.type === 'alarm-stop') board.contentWindow.postMessage({ type: 'alarm-stop' }, location.origin);
+      }
+
       function heartbeat() {
         if (!alexa) return;
+        // A beat opens the microphone, which would spoil a test that is listening.
+        if (voiceTest.busy()) { setTimeout(heartbeat, 15000); return; }
         beats++;
         try { alexa.skill.sendMessage({ type: 'heartbeat', n: beats }); } catch (e) {}
       }
@@ -49,7 +67,8 @@
         .then(function (args) {
           alexa = args.alexa;
           status('connected; requesting board…');
-          alexa.skill.onMessage(function (m) { applyConfig(m); });
+          alexa.skill.onMessage(function (m) { applyConfig(m); alarmStop(m); voiceTest.message(m); });
+          voiceTest.connect(alexa);
           applyConfig(args.message);               // in case Start data arrives here
           alexa.skill.sendMessage({ type: 'hello' }); // primary request for the URL
           // Each beat opens the microphone for a moment, so beat rarely; the session
